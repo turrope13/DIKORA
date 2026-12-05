@@ -7,16 +7,20 @@
 - Kotlin 2.0.21, Android Gradle Plugin 8.7.3, JDK 17.
 - Jetpack Compose, Material 3, Compose BOM 2024.12.01.
 - `minSdk 26`, `compileSdk/targetSdk 35`.
-- Локальные настройки и записи сохраняются через приватный `SharedPreferences` без сетевых разрешений. Это лёгкая реализация первого этапа; слой хранения изолирован в `LocalStore`, чтобы заменить его на Room без переписывания экранов.
+- JOURNAL хранит выезды, события и метаданные фото в Room/SQLite (схема v1, миграции без destructive fallback). Старые записи дневника из `SharedPreferences` импортируются при первом открытии базы и остаются в исходном хранилище.
+- Фотографии копируются в закрытый каталог приложения `files/journal_photos`; в Room сохраняется связь фото с выездом и событием. Настройки темы и раздел «Места» пока остаются в приватном `SharedPreferences`.
+- Приложение не запрашивает интернет или GPS для дневника.
 - Внешние API, реклама, аналитика, GPS и платные сервисы не подключены.
 
 ## Сборка
 
-Нужны JDK 17, Android SDK Platform 35 и Android SDK Build-Tools, а также Gradle 8.9 (или Gradle Wrapper той же версии). Из корня репозитория:
+Нужны JDK 17, Android SDK Platform 35 и Android SDK Build-Tools, а также Gradle 8.9. Из корня репозитория:
 
 ```bash
-gradle assembleDebug
+gradle testDebugUnitTest assembleDebug
 ```
+
+GitHub Actions workflow `.github/workflows/android-debug.yml` подготавливает SDK и Gradle 8.9, генерирует wrapper в runner, запускает тесты и сборку, затем загружает APK artifact.
 
 APK после успешной сборки: `app/build/outputs/apk/debug/app-debug.apk`.
 
@@ -38,16 +42,24 @@ app/
       MainActivity.kt
       DikoraApp.kt
       data/LocalStore.kt
+      data/journal/JournalDatabase.kt
+      data/journal/JournalRepository.kt
+      ui/screens/JournalScreen.kt
       ui/screens/Screens.kt
       ui/theme/DikoraTheme.kt
     res/drawable/ic_dikora.xml
     res/values/styles.xml
+  schemas/                          # Room schema exports from KSP builds
+  src/test/.../JournalRepositoryTest.kt
+.github/workflows/android-debug.yml
 ```
 
 ## Статус функций
 
-- Реализованы стартовый экран, приветствие, гостевой вход, нижняя навигация по четырём разделам, светлая/тёмная тема с сохранением настройки, локальное создание записей дневника и мест.
-- Резервное копирование помечено «Скоро».
-- Координаты и карты, редактирование/удаление записей, расписание и остальные отдельные продуктовые модули — не входят в этот базовый этап.
+- JOURNAL: тип и название выезда, дата/время начала, место и заметка; один активный выезд; пауза/продолжение/завершение; итоговый комментарий; просмотр, редактирование и подтверждаемое удаление.
+- События заметки, фото, результата рыбалки (вид, количество, вес, длина, приманка, снасти), наблюдения/добычи и места. Фото копируются в app-private storage и не теряются при редактировании события.
+- Состояние активного выезда и все записи Room переживают перезапуск приложения/устройства; старые SharedPreferences-записи импортируются.
+- Room repository tests проверяют singleton open outing, pause/resume, DB reopen, legacy import, рыбалку/охоту, событие/фото, редактирование и cascade delete. UI на физическом устройстве требует отдельного ручного прогона.
+- Резервное копирование по-прежнему помечено «Скоро»; GPS/координаты карты не используются.
 
 Планируемые независимые области развития описаны в [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).

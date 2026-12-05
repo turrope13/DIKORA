@@ -58,7 +58,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import ru.dikora.app.data.LocalStore
-import ru.dikora.app.ui.screens.DiaryScreen
+import ru.dikora.app.data.journal.InternalJournalPhotoStore
+import ru.dikora.app.data.journal.JournalDatabase
+import ru.dikora.app.data.journal.JournalRepository
+import ru.dikora.app.ui.screens.JournalScreen
 import ru.dikora.app.ui.screens.HomeScreen
 import ru.dikora.app.ui.screens.PlacesScreen
 import ru.dikora.app.ui.screens.ProfileScreen
@@ -75,6 +78,9 @@ enum class AppTab(val title: String, val icon: ImageVector) {
 fun DikoraApp() {
     val context = LocalContext.current
     val store = remember { LocalStore(context.applicationContext) }
+    val journalRepository = remember {
+        JournalRepository(JournalDatabase.get(context), InternalJournalPhotoStore(context))
+    }
     var darkTheme by remember { mutableStateOf(store.isDarkTheme) }
     var showSplash by remember { mutableStateOf(true) }
     var welcomeDone by remember { mutableStateOf(store.hasCompletedWelcome) }
@@ -228,7 +234,7 @@ private fun MainShell(
         ) { tab ->
             when (tab) {
                 AppTab.HOME -> HomeScreen(onNavigate = onSelectTab)
-                AppTab.DIARY -> DiaryScreen(store)
+                AppTab.DIARY -> JournalScreen(journalRepository)
                 AppTab.PLACES -> PlacesScreen(store)
                 AppTab.PROFILE -> ProfileScreen(darkTheme, onDarkThemeChange)
             }

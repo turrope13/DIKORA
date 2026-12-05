@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** Small offline-first persistence boundary. Can be replaced by Room repositories later. */
+/** Lightweight settings/places store; the JOURNAL data path now uses Room. */
 class LocalStore(context: Context) {
     private val preferences = context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE)
 

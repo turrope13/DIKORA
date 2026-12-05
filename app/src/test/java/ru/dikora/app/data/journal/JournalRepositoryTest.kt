@@ -1,0 +1,162 @@
+package ru.dikora.app.data.journal
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.UUID
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class JournalRepositoryTest {
+    private lateinit var context: Context
+    private lateinit var database: JournalDatabase
+    private lateinit var photoStore: FakePhotoStore
+    private lateinit var repository: JournalRepository
+    private lateinit var databaseName: String
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        databaseName = "journal-test-${UUID.randomUUID()}.db"
+        photoStore = FakePhotoStore()
+        database = newDatabase()
+        repository = JournalRepository(database, photoStore)
+    }
+
+    @After
+    fun tearDown() {
+        if (::database.isInitialized) database.close()
+        if (::databaseName.isInitialized) context.deleteDatabase(databaseName)
+        context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test
+    fun onlyOneOpenOutingCanExist_andPauseResumeIsPersisted() = runBlocking {
+        val fishing = repository.startOuting(OutingKind.FISHING, "Утро у реки", 1_700_000_000_000, null, null)
+        assertEquals(OutingStatus.ACTIVE, fishing.status)
+
+        val duplicate = runCatching {
+            repository.startOuting(OutingKind.HUNTING, "Лес", 1_700_000_000_100, null, null)
+        }
+        assertTrue("A second open outing must be rejected", duplicate.exceptionOrNull() is IllegalStateException)
+
+        repository.pauseOuting(fishing.id)
+        assertEquals(OutingStatus.PAUSED, database.journalDao().getOuting(fishing.id)?.status)
+        repository.resumeOuting(fishing.id)
+        assertEquals(OutingStatus.ACTIVE, database.journalDao().getOpenOuting()?.status)
+    }
+
+    @Test
+    fun activeOutingSurvivesClosingAndReopeningDatabase() = runBlocking {
+        val active = repository.startOuting(OutingKind.FISHING, "Ночная рыбалка", 1_700_000_000_000, "Озеро", "Тихо")
+        database.close()
+
+        database = newDatabase()
+        repository = JournalRepository(database, photoStore)
+        val restored = database.journalDao().getOpenOuting()
+
+        assertNotNull(restored)
+        assertEquals(active.id, restored?.id)
+        assertEquals(OutingStatus.ACTIVE, repository.observeOpenOuting().first()?.status)
+    }
+
+    @Test
+    fun outingTypesEventsCompletionEditingAndPhotoRelationsWorkOffline() = runBlocking {
+        val fishing = repository.startOuting(OutingKind.FISHING, "Спиннинг", 1_700_000_000_000, "Река", null)
+        var catchEvent = repository.addEvent(
+            fishing.id,
+            JournalEventDraft(
+                type = JournalEventType.FISHING_RESULT,
+                fishSpecies = "Щука",
+                fishCount = 2,
+                fishWeight = 1.4,
+                fishLength = 45.0,
+                lure = "Воблер",
+                tackle = "Спиннинг",
+                comment = "Утренний клёв"
+            ),
+            listOf(Uri.parse("content://test/photo/one"))
+        )
+        var detail = repository.observeOutingWithEvents(fishing.id).first()
+        assertEquals("Щука", detail?.events?.single()?.event?.fishSpecies)
+        assertEquals(1, detail?.events?.single()?.photos?.size)
+        val oldPhotoName = detail!!.events.single().photos.single().localFileName
+
+        // Editing event fields and appending no image must keep the existing photo linked.
+        catchEvent = catchEvent.copy(title = "Щучий выход")
+        repository.updateEvent(catchEvent)
+        detail = repository.observeOutingWithEvents(fishing.id).first()
+        assertEquals("Щучий выход", detail?.events?.single()?.event?.title)
+        assertEquals(oldPhotoName, detail?.events?.single()?.photos?.single()?.localFileName)
+
+        repository.completeOuting(fishing.id, "Хорошее утро")
+        repository.updateOuting(fishing.id, OutingKind.FISHING, "Рыбалка на реке", fishing.startedAt, "Большая река", "С берега", "Два улова")
+        val completed = database.journalDao().getOuting(fishing.id)
+        assertEquals(OutingStatus.COMPLETED, completed?.status)
+        assertEquals("Два улова", completed?.finalComment)
+        assertEquals("Большая река", completed?.place)
+
+        val hunting = repository.startOuting(OutingKind.HUNTING, "Выезд в лес", 1_700_000_100_000, null, null)
+        repository.addEvent(hunting.id, JournalEventDraft(type = JournalEventType.HUNT_OBSERVATION, animalSpecies = "Лось", huntOutcome = HuntOutcome.OBSERVATION))
+        assertEquals(OutingKind.HUNTING, database.journalDao().getOuting(hunting.id)?.kind)
+        assertEquals(1, repository.observeOutingWithEvents(hunting.id).first()?.events?.size)
+
+        // Deleting the outing cascades the event/photo rows and removes private files.
+        repository.deleteOuting(fishing.id)
+        assertNull(database.journalDao().getOuting(fishing.id))
+        assertTrue(photoStore.deleted.contains(oldPhotoName))
+        assertFalse(database.journalDao().getEvents(fishing.id).isNotEmpty())
+    }
+
+    @Test
+    fun appDoesNotRequestInternetPermissionForOfflineJournal() {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        assertFalse(info.requestedPermissions.orEmpty().contains(Manifest.permission.INTERNET))
+    }
+
+    @Test
+    fun firstRoomOpenImportsPreviousSharedPreferencesJournalWithoutDeletingIt() = runBlocking {
+        val prefs = context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE)
+        val oldJson = """[{"id":"legacy-1","title":"Старый выезд","kind":"HUNTING","createdAt":1700000000000}]"""
+        prefs.edit().putString("journal_entries", oldJson).commit()
+
+        val imported = database.journalDao().getOuting("legacy-1")
+        assertNotNull(imported)
+        assertEquals(OutingKind.HUNTING, imported?.kind)
+        assertEquals(OutingStatus.COMPLETED, imported?.status)
+        assertEquals(oldJson, prefs.getString("journal_entries", null))
+    }
+
+    private fun newDatabase(): JournalDatabase = JournalDatabase.create(context, databaseName)
+
+    private class FakePhotoStore : JournalPhotoStore {
+        private var next = 0
+        val deleted = mutableSetOf<String>()
+        private val directory = File(System.getProperty("java.io.tmpdir"), "dikora-test-photos").apply { mkdirs() }
+
+        override suspend fun copyIntoPrivateStorage(uri: Uri): StoredJournalPhoto {
+            next += 1
+            return StoredJournalPhoto("test-$next.jpg", "image/jpeg")
+        }
+
+        override fun delete(localFileName: String) { deleted += localFileName }
+        override fun file(localFileName: String): File = File(directory, localFileName)
+    }
+}
