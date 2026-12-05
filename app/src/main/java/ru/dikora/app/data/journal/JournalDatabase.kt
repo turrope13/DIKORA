@@ -149,13 +149,13 @@ data class JournalPhotoEntity(
 
 data class JournalEventWithPhotos(
     @Embedded val event: JournalEventEntity,
-    @Relation(parentColumn = "id", entityColumn = "eventId")
+    @Relation(parentColumn = "id", entityColumn = "eventId", entity = JournalPhotoEntity::class)
     val photos: List<JournalPhotoEntity>
 )
 
 data class OutingWithEvents(
     @Embedded val outing: OutingEntity,
-    @Relation(parentColumn = "id", entityColumn = "outingId")
+    @Relation(parentColumn = "id", entityColumn = "outingId", entity = JournalEventEntity::class)
     val events: List<JournalEventWithPhotos>
 )
 
