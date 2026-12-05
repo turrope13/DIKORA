@@ -18,6 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -256,7 +256,7 @@ fun SafetyScreen(repository: SafetyRepository, reminderScheduler: SafetyReminder
 }
 
 @Composable
-private fun PlansSection(
+private fun ColumnScope.PlansSection(
     plans: List<SafetyPlan>, busy: Boolean,
     onAdd: () -> Unit, onEdit: (SafetyPlan) -> Unit, onReturned: (SafetyPlan) -> Unit,
     onCancel: (SafetyPlan) -> Unit, onDelete: (SafetyPlan) -> Unit, onExtend: (SafetyPlan) -> Unit
@@ -354,7 +354,7 @@ private fun SafetyPlanDialog(plan: SafetyPlan?, onDismiss: () -> Unit, onSave: (
 }
 
 @Composable
-private fun ContactsSection(contacts: List<SafetyContact>, busy: Boolean, onAdd: () -> Unit, onEdit: (SafetyContact) -> Unit, onDelete: (SafetyContact) -> Unit, onDial: (String) -> Unit) {
+private fun ColumnScope.ContactsSection(contacts: List<SafetyContact>, busy: Boolean, onAdd: () -> Unit, onEdit: (SafetyContact) -> Unit, onDelete: (SafetyContact) -> Unit, onDial: (String) -> Unit) {
     var deleteTarget by remember { mutableStateOf<SafetyContact?>(null) }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
         Button(onClick = onAdd, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(7.dp)); Text("Добавить контакт") }
@@ -399,7 +399,7 @@ private fun SafetyContactDialog(contact: SafetyContact?, onDismiss: () -> Unit, 
 }
 
 @Composable
-private fun ChecklistsSection(groups: List<SafetyChecklistGroup>, busy: Boolean, onToggle: (SafetyChecklistKind, SafetyChecklistItem) -> Unit, onAdd: (SafetyChecklistKind) -> Unit, onEdit: (SafetyChecklistKind, SafetyChecklistItem) -> Unit, onDelete: (SafetyChecklistKind, SafetyChecklistItem) -> Unit, onRestore: () -> Unit) {
+private fun ColumnScope.ChecklistsSection(groups: List<SafetyChecklistGroup>, busy: Boolean, onToggle: (SafetyChecklistKind, SafetyChecklistItem) -> Unit, onAdd: (SafetyChecklistKind) -> Unit, onEdit: (SafetyChecklistKind, SafetyChecklistItem) -> Unit, onDelete: (SafetyChecklistKind, SafetyChecklistItem) -> Unit, onRestore: () -> Unit) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
         TextButton(onClick = onRestore, modifier = Modifier.align(Alignment.End)) { Icon(Icons.Rounded.Restore, null, Modifier.size(17.dp)); Spacer(Modifier.width(4.dp)); Text("Восстановить стандартные") }
         groups.sortedBy { it.kind.ordinal }.forEach { group ->
@@ -433,7 +433,7 @@ private fun SafetyChecklistTextDialog(title: String, label: String, initial: Str
 }
 
 @Composable
-private fun SafetyGuidesSection() {
+private fun ColumnScope.SafetyGuidesSection() {
     val guides = listOf(
         "Потерялся в лесу или незнакомой местности" to "Остановись в безопасном месте, оцени обстановку и постарайся связаться с доверенным лицом или местной экстренной службой. Не продолжай путь наугад. Береги заряд телефона и сообщи ориентиры, если можешь.",
         "Переохлаждение" to "Перейди в укрытие от ветра и влаги, попроси помощи и свяжись с экстренной службой при ухудшении состояния. Не оставляй человека одного; следуй указаниям диспетчера или медицинского специалиста.",
