@@ -17,10 +17,10 @@
 Нужны JDK 17, Android SDK Platform 35 и Android SDK Build-Tools, а также Gradle 8.9. Из корня репозитория:
 
 ```bash
-gradle testDebugUnitTest assembleDebug
+gradle testDebugUnitTest lintDebug assembleDebug
 ```
 
-GitHub Actions workflow `.github/workflows/android-debug.yml` подготавливает SDK и Gradle 8.9, генерирует wrapper в runner, запускает тесты и сборку, затем загружает APK artifact.
+GitHub Actions workflow `.github/workflows/android-debug.yml` проверяет Actions/YAML/XML конфигурацию, подготавливает SDK и Gradle 8.9, генерирует wrapper в runner, запускает unit-тесты и Android lint, затем собирает APK и загружает отчёты.
 
 APK после успешной сборки: `app/build/outputs/apk/debug/app-debug.apk`.
 
@@ -30,7 +30,7 @@ APK после успешной сборки: `app/build/outputs/apk/debug/app-d
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-В текущей среде на момент создания этапа отсутствовали Java, Gradle и Android SDK; доступ к Google Maven и Maven Central также не проходит. Поэтому APK здесь не собран и не приложен. Сборка должна считаться подтверждённой только после появления и проверки файла APK.
+Java, Gradle и Android SDK не установлены в локальном Arena-терминале, поэтому локальную CLI-сборку здесь выполнить нельзя. Облачная GitHub Actions-сборка — проверенный способ: APK сохраняется в artifact `dikora-debug-apk` на 7 дней; не следует считать сборку успешной без статуса `success` и подтверждённой загрузки артефакта.
 
 ## Структура
 
@@ -62,4 +62,4 @@ app/
 - Room repository tests проверяют singleton open outing, pause/resume, DB reopen, legacy import, рыбалку/охоту, событие/фото, редактирование и cascade delete. UI на физическом устройстве требует отдельного ручного прогона.
 - Резервное копирование по-прежнему помечено «Скоро»; GPS/координаты карты не используются.
 
-Планируемые независимые области развития описаны в [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Планируемые независимые области развития описаны в [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Процесс и утверждённые решения: [`DEVELOPMENT_WORKFLOW.md`](docs/DEVELOPMENT_WORKFLOW.md), [`DECISIONS.md`](docs/DECISIONS.md), [`ROADMAP.md`](docs/ROADMAP.md), [`ARENA_AGENT_GUIDE.md`](docs/ARENA_AGENT_GUIDE.md).

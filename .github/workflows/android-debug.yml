@@ -1,26 +1,62 @@
-name: Android debug APK
+name: Android debug APK and checks
 
 on:
   push:
     branches:
+      - main
       - arena/2eba2d1b-dikora
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-debug-${{ github.ref }}
+  group: dikora-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build-debug-apk:
-    name: Build debug APK
+    name: Validate, test and build debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Check out source
         uses: actions/checkout@v7.0.1
+
+      - name: Validate GitHub Actions workflow
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 .github/workflows/*.yml
+
+      - name: Validate issue forms and Android XML
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/config-venv"
+          "$RUNNER_TEMP/config-venv/bin/pip" install --disable-pip-version-check --no-cache-dir PyYAML==6.0.2
+          "$RUNNER_TEMP/config-venv/bin/python" - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          import yaml
+
+          forms = sorted(Path(".github/ISSUE_TEMPLATE").glob("*.yml"))
+          if len(forms) < 2:
+              raise SystemExit("Expected feature and bug issue forms in .github/ISSUE_TEMPLATE")
+          allowed = {"markdown", "input", "textarea", "dropdown", "checkboxes"}
+          for path in forms:
+              data = yaml.safe_load(path.read_text(encoding="utf-8"))
+              if not isinstance(data, dict) or not data.get("name") or not isinstance(data.get("body"), list):
+                  raise SystemExit(f"Invalid GitHub issue form structure: {path}")
+              for field in data["body"]:
+                  if field.get("type") not in allowed:
+                      raise SystemExit(f"Unknown field type in {path}: {field.get('type')}")
+              print(f"Valid issue form: {path}")
+
+          xml_files = sorted(Path("app/src/main").rglob("*.xml"))
+          for path in xml_files:
+              ET.parse(path)
+          print(f"Valid Android XML resources: {len(xml_files)} files")
+          PY
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6.3.0
@@ -36,8 +72,8 @@ jobs:
       - name: Install Android platform and build tools
         run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
 
-      # AGP 8.7.3 requires Gradle 8.9+. The project has no checked-in wrapper yet,
-      # so create a matching wrapper in the runner before building with it.
+      # AGP 8.7.3 requires Gradle 8.9+. Generate the wrapper in the runner
+      # because no wrapper binary is checked into this repository yet.
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v6.4.1
         with:
@@ -47,11 +83,11 @@ jobs:
       - name: Generate Gradle wrapper
         run: gradle wrapper --gradle-version 8.9
 
-      - name: Run journal tests and build debug APK
+      - name: Run unit tests, Android lint and build debug APK
         shell: bash
         run: |
           set +e
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug --stacktrace --console=plain > "$RUNNER_TEMP/gradle-output.log" 2>&1
+          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug --stacktrace --console=plain > "$RUNNER_TEMP/gradle-output.log" 2>&1
           result=$?
           grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/gradle-output.log" | tail -n 25 | while IFS= read -r line; do
             line=${line//'%'/'%25'}
@@ -65,7 +101,19 @@ jobs:
           fi
           exit "$result"
 
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dikora-ci-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload debug APK
+        if: success()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: dikora-debug-apk

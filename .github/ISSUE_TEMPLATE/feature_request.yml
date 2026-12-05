@@ -1,0 +1,67 @@
+name: Запрос функции
+description: Предложить продуктовую возможность для DIKORA
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Опишите пользовательскую проблему и ожидаемый результат. Не добавляйте персональные данные, токены или ключи.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Область продукта
+      options:
+        - JOURNAL
+        - MAP / Places
+        - GEAR
+        - PLANNER
+        - KNOWLEDGE
+        - WEATHER
+        - SAFETY
+        - COMMUNITY
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую проблему решаем?
+      description: Кому и в каком сценарии нужна функция?
+      placeholder: Сейчас я не могу...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Предлагаемое поведение
+      description: Что должен сделать пользователь и что должно произойти?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Критерии приёмки
+      description: Перечислите проверяемые результаты.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
+  - type: dropdown
+    id: offline
+    attributes:
+      label: Требуется ли функция без интернета?
+      options:
+        - Да
+        - Нет
+        - Не уверен
+    validations:
+      required: true
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Данные и приватность
+      description: Какие данные используются? Нужны ли разрешения, сеть или внешние сервисы?
+    validations:
+      required: true
