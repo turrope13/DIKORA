@@ -101,6 +101,41 @@ jobs:
           fi
           exit "$result"
 
+      - name: Publish Android Lint diagnostics
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          report = Path("app/build/reports/lint-results-debug.xml")
+          if not report.is_file():
+              print(f"Android Lint XML report not found: {report}")
+              raise SystemExit(0)
+
+          root = ET.parse(report).getroot()
+          issues = root.findall(".//issue")
+          print(f"Android Lint reported {len(issues)} issue(s)")
+          for issue in issues:
+              severity = (issue.get("severity") or "warning").lower()
+              command = "error" if severity in {"error", "fatal"} else "warning" if severity == "warning" else "notice"
+              location = issue.find("location")
+              path = location.get("file", "") if location is not None else ""
+              line = location.get("line", "") if location is not None else ""
+              issue_id = issue.get("id", "Unknown")
+              message = issue.get("message", "Android Lint issue")
+              text = f"[{issue_id}] {message}"
+              text = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              properties = []
+              if path:
+                  properties.append(f"file={path}")
+              if line:
+                  properties.append(f"line={line}")
+              properties.append(f"title=Android Lint {issue_id}")
+              print(f"::{command} {','.join(properties)}::{text}")
+          PY
+
       - name: Upload test and lint reports
         if: always()
         uses: actions/upload-artifact@v7.0.2
