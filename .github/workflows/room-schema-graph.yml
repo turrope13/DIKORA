@@ -1,0 +1,97 @@
+name: Inspect Room KSP task graph
+
+on:
+  # This diagnostic workflow is deliberately manual-only.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-task-graph:
+    name: Inspect :app:kspDebugKotlin task graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install Android platform and build tools
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      # The init script prints the complete resolved graph, then aborts in
+      # whenReady before Gradle can begin executing any task actions.
+      - name: Capture task graph and intentionally stop before task actions
+        shell: bash
+        run: |
+          set -euo pipefail
+          guard="$RUNNER_TEMP/room-schema-task-graph.init.gradle"
+          log="$RUNNER_TEMP/room-schema-task-graph.log"
+          trap 'rm -f "$guard"' EXIT
+
+          cat > "$guard" <<'GROOVY'
+          import org.gradle.api.GradleException
+
+          gradle.taskGraph.whenReady { taskGraph ->
+              def paths = taskGraph.allTasks
+                  .collect { task -> task.path }
+                  .sort()
+
+              println("ROOM_SCHEMA_TASK_GRAPH_BEGIN")
+              paths.each { path -> println(path) }
+              println("ROOM_SCHEMA_TASK_GRAPH_END")
+
+              throw new GradleException(
+                  "Intentional graph-only abort: no task actions were allowed to run."
+              )
+          }
+          GROOVY
+
+          # Capture Gradle's expected non-zero result but keep the log for upload.
+          set +e
+          gradle --no-daemon --no-configuration-cache --init-script "$guard" :app:kspDebugKotlin --console=plain 2>&1 | tee "$log"
+          gradle_status=${PIPESTATUS[0]}
+          set -e
+
+          # Fail if Gradle did not reach the callback and abort for the intended reason.
+          if ! grep -Fq 'ROOM_SCHEMA_TASK_GRAPH_BEGIN' "$log" || \
+             ! grep -Fq 'ROOM_SCHEMA_TASK_GRAPH_END' "$log" || \
+             ! grep -Fq 'Intentional graph-only abort: no task actions were allowed to run.' "$log"; then
+            echo "::error::Task graph callback did not complete its intentional abort."
+            exit 1
+          fi
+          if [[ "$gradle_status" -eq 0 ]]; then
+            echo "::error::Gradle unexpectedly succeeded; expected the graph-only abort."
+            exit 1
+          fi
+
+          echo "Gradle exited with status $gradle_status after the intentional graph-only abort."
+          exit "$gradle_status"
+
+      # always() ensures the graph log is uploaded even though the diagnostic
+      # Gradle step intentionally exits non-zero after the callback.
+      - name: Upload task graph log
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: room-schema-task-graph
+          path: ${{ runner.temp }}/room-schema-task-graph.log
+          if-no-files-found: error
+          retention-days: 7
