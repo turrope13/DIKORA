@@ -114,6 +114,7 @@ fun DikoraApp() {
                 selectedTab = selectedTab,
                 onSelectTab = { selectedTab = it },
                 store = store,
+                journalRepository = journalRepository,
                 darkTheme = darkTheme,
                 onDarkThemeChange = {
                     darkTheme = it
@@ -201,6 +202,7 @@ private fun MainShell(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
     store: LocalStore,
+    journalRepository: JournalRepository,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
