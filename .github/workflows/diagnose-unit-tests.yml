@@ -1,0 +1,133 @@
+name: DIKORA unit test failure diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dikora-unit-test-diagnostics-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  diagnose-unit-tests:
+    name: Run unit tests and print every JUnit failure
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install Android platform and build tools
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      - name: Generate Gradle wrapper
+        run: gradle wrapper --gradle-version 8.9
+
+      - name: Run :app:testDebugUnitTest with detailed output
+        shell: bash
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace --info --console=plain
+
+      - name: Print complete JUnit failure details and totals
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import uuid
+          import xml.etree.ElementTree as ET
+
+          results_dir = Path("app/build/test-results/testDebugUnitTest")
+          xml_files = sorted(results_dir.rglob("*.xml")) if results_dir.is_dir() else []
+          token = "DIKORA_DIAGNOSTICS_" + uuid.uuid4().hex
+          print(f"::stop-commands::{token}", flush=True)
+          print("=== DIKORA JUnit diagnostics ===", flush=True)
+          print(f"JUnit results directory: {results_dir}", flush=True)
+          print(f"XML files found: {len(xml_files)}", flush=True)
+
+          total = passed = failed = skipped = 0
+          suite_level_failures = 0
+          for xml_path in xml_files:
+              print(f"JUnit XML: {xml_path}", flush=True)
+              try:
+                  root = ET.parse(xml_path).getroot()
+              except (ET.ParseError, OSError) as error:
+                  print(f"Could not parse this JUnit XML: {error}", flush=True)
+                  continue
+
+              suites = [element for element in root.iter() if element.tag == "testsuite"]
+              testcase_nodes = [element for element in root.iter() if element.tag == "testcase"]
+              total += len(testcase_nodes)
+              for testcase in testcase_nodes:
+                  issues = [child for child in testcase.iter() if child is not testcase and child.tag in {"failure", "error"}]
+                  skipped_nodes = [child for child in testcase.iter() if child is not testcase and child.tag == "skipped"]
+                  if issues:
+                      failed += 1
+                      class_name = testcase.get("classname", "<unknown class>")
+                      test_name = testcase.get("name", "<unknown test>")
+                      for issue_number, issue in enumerate(issues, 1):
+                          issue_kind = "ASSERTION FAILURE" if issue.tag == "failure" else "ERROR"
+                          print("", flush=True)
+                          print(f"FAILED TEST: {class_name}.{test_name}", flush=True)
+                          print(f"TEST CLASS: {class_name}", flush=True)
+                          print(f"TEST NAME: {test_name}", flush=True)
+                          print(f"FAILURE {issue_number} TYPE: {issue_kind}", flush=True)
+                          print(f"FAILURE MESSAGE: {issue.get('message', '<no message attribute>')}", flush=True)
+                          print(f"FAILURE EXCEPTION TYPE: {issue.get('type', '<not specified>')}", flush=True)
+                          trace = (issue.text or "").rstrip()
+                          print("FULL STACK TRACE / FAILURE DETAIL:", flush=True)
+                          print(trace if trace else "<JUnit XML contains no failure text>", flush=True)
+                      for tag in ("system-out", "system-err"):
+                          output = testcase.find(tag)
+                          if output is not None and (output.text or "").strip():
+                              print(f"CAPTURED {tag.upper()} FOR {class_name}.{test_name}:", flush=True)
+                              print(output.text.rstrip(), flush=True)
+                  elif skipped_nodes:
+                      skipped += 1
+                  else:
+                      passed += 1
+
+              # Also report suite-level failures that are not nested under a testcase.
+              for suite in suites:
+                  suite_name = suite.get("name", "<unknown suite>")
+                  for issue in list(suite):
+                      if issue.tag in {"failure", "error"}:
+                          suite_level_failures += 1
+                          print("", flush=True)
+                          print(f"SUITE-LEVEL {issue.tag.upper()}: {suite_name}", flush=True)
+                          print(f"FAILURE MESSAGE: {issue.get('message', '<no message attribute>')}", flush=True)
+                          print(f"FAILURE EXCEPTION TYPE: {issue.get('type', '<not specified>')}", flush=True)
+                          trace = (issue.text or "").rstrip()
+                          print("FULL STACK TRACE / FAILURE DETAIL:", flush=True)
+                          print(trace if trace else "<JUnit XML contains no failure text>", flush=True)
+
+          if not xml_files:
+              print("No JUnit XML files were produced; test-level totals are unavailable.", flush=True)
+          print("", flush=True)
+          print("=== OVERALL TEST RESULT ===", flush=True)
+          print(f"Tests total: {total}", flush=True)
+          print(f"Passed: {passed}", flush=True)
+          print(f"Failed: {failed}", flush=True)
+          print(f"Skipped: {skipped}", flush=True)
+          print(f"Suite-level failures/errors: {suite_level_failures}", flush=True)
+          print("=== END DIKORA JUnit diagnostics ===", flush=True)
+          print(f"::{token}::", flush=True)
+          PY
