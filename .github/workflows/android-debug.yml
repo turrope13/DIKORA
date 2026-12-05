@@ -48,7 +48,22 @@ jobs:
         run: gradle wrapper --gradle-version 8.9
 
       - name: Run journal tests and build debug APK
-        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+        shell: bash
+        run: |
+          set +e
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug --stacktrace --console=plain > "$RUNNER_TEMP/gradle-output.log" 2>&1
+          result=$?
+          grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/gradle-output.log" | tail -n 25 | while IFS= read -r line; do
+            line=${line//'%'/'%25'}
+            line=${line//$'\r'/'%0D'}
+            line=${line//$'\n'/'%0A'}
+            echo "::error::$line"
+          done
+          if [ "$result" -ne 0 ]; then
+            echo "Gradle diagnostics (last 80 lines):"
+            tail -n 80 "$RUNNER_TEMP/gradle-output.log"
+          fi
+          exit "$result"
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7.0.2
