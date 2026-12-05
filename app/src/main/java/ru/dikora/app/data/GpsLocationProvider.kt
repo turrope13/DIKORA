@@ -1,0 +1,67 @@
+package ru.dikora.app.data
+
+import android.content.Context
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
+import android.os.SystemClock
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** One-shot, fresh GPS-only request. Caller must first obtain fine location permission. */
+object GpsFixPolicy {
+    const val MAX_ACCEPTED_ACCURACY_METERS = 100f
+
+    fun isAcceptableAccuracy(accuracyMeters: Float?): Boolean =
+        accuracyMeters != null && accuracyMeters.isFinite() &&
+            accuracyMeters >= 0f && accuracyMeters <= MAX_ACCEPTED_ACCURACY_METERS
+}
+
+class GpsLocationProvider(context: Context) {
+    private val locationManager = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+
+    suspend fun requestSingleFix(): Location = withContext(Dispatchers.Main.immediate) {
+        val manager = locationManager ?: error("Сервис геолокации недоступен на устройстве.")
+        val gpsEnabled = manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        check(gpsEnabled) { "Включи GPS в настройках устройства и повтори попытку." }
+        val requestStartedAt = SystemClock.elapsedRealtimeNanos()
+
+        suspendCancellableCoroutine { continuation ->
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    // Ignore stale cached callbacks and never fall back to network/coarse providers.
+                    if (location.provider != LocationManager.GPS_PROVIDER ||
+                        location.elapsedRealtimeNanos < requestStartedAt ||
+                        !continuation.isActive
+                    ) return
+                    runCatching { manager.removeUpdates(this) }
+                    continuation.resume(location)
+                }
+
+                @Deprecated("Required for the API 26 LocationListener contract")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) = Unit
+            }
+            continuation.invokeOnCancellation { runCatching { manager.removeUpdates(listener) } }
+            try {
+                manager.requestLocationUpdates(
+                    LocationManager.GPS_PROVIDER,
+                    0L,
+                    0f,
+                    listener,
+                    Looper.getMainLooper()
+                )
+            } catch (error: Throwable) {
+                runCatching { manager.removeUpdates(listener) }
+                if (continuation.isActive) continuation.resumeWithException(error)
+            }
+        }
+    }
+}

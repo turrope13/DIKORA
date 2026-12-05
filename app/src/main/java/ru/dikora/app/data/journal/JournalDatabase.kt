@@ -212,7 +212,7 @@ interface JournalDao {
 }
 
 enum class OutingKind(val label: String) {
-    FISHING("Рыбалка"), HUNTING("Охота")
+    FISHING("Рыбалка"), HUNTING("Охота"), REST("Отдых")
 }
 
 enum class OutingStatus(val label: String) {

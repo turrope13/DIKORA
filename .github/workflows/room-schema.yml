@@ -1,0 +1,93 @@
+name: Export Room schema v1
+
+on:
+  # Keep schema export separate from the normal test, lint and APK workflow.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-room-schema:
+    name: Export Room schema v1
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Check out only the current source; this workflow never writes back to the repository.
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      # AGP 8.7.3 and this project's Java/Kotlin targets use JDK 17.
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Install the Android platform required to configure the app's debug variant.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install Android platform and build tools
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
+
+      # AGP 8.7.3 requires Gradle 8.9 or newer. Use the installed Gradle directly,
+      # without invoking the wrapper-generation task or the general APK workflow.
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      # A direct KSP task request can have transitive prerequisites. Inspect the
+      # resolved task graph first and fail closed unless KSP is its only task.
+      # This intentionally refuses to proceed if Gradle/AGP/KSP adds any dependency,
+      # including compile, test, lint, packaging or APK tasks.
+      - name: Verify KSP task graph contains no other tasks
+        shell: bash
+        run: |
+          set -euo pipefail
+          graph_log="$RUNNER_TEMP/room-schema-task-graph.log"
+          gradle --no-daemon --dry-run :app:kspDebugKotlin --console=plain | tee "$graph_log"
+          python3 - "$graph_log" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+
+          log = Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+          tasks = re.findall(r"^\s*(?:> Task )?(:[^\s]+)\s+SKIPPED\s*$", log, re.MULTILINE)
+          expected = [":app:kspDebugKotlin"]
+          if tasks != expected:
+              print("Refusing to run KSP: dry-run task graph was not exactly the requested task.")
+              print("Expected: " + ", ".join(expected))
+              print("Found: " + (", ".join(tasks) if tasks else "no parseable Gradle task lines"))
+              raise SystemExit(1)
+          print("Task graph is safe: only :app:kspDebugKotlin is scheduled.")
+          PY
+
+      # Run the same single task only after the strict graph gate passes.
+      - name: Generate the Room schema with KSP
+        run: gradle --no-daemon :app:kspDebugKotlin --stacktrace --console=plain
+
+      # Require the expected database's version-1 JSON before trying to publish it.
+      - name: Verify Room schema v1 was created
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="app/schemas/ru.dikora.app.data.journal.JournalDatabase/1.json"
+          if [[ ! -s "$expected" ]]; then
+            echo "::error::Expected non-empty Room schema file was not created: $expected"
+            exit 1
+          fi
+          echo "Verified generated schema: $expected"
+
+      # Publish only version-1 schema JSON files; never upload build outputs or APKs.
+      - name: Upload Room schema v1 artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: room-schema-v1
+          path: app/schemas/**/1.json
+          if-no-files-found: error
+          retention-days: 7

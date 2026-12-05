@@ -5,6 +5,9 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.room.withTransaction
+import ru.dikora.app.data.PlaceLinkChange
+import ru.dikora.app.data.PlaceVisitMutationResult
+import ru.dikora.app.data.PlaceVisitStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -14,7 +17,8 @@ import java.util.UUID
 
 class JournalRepository(
     private val database: JournalDatabase,
-    private val photoStore: JournalPhotoStore
+    private val photoStore: JournalPhotoStore,
+    private val placeVisitStore: PlaceVisitStore? = null
 ) {
     private val dao = database.journalDao()
 
@@ -28,18 +32,36 @@ class JournalRepository(
         title: String,
         startedAt: Long,
         place: String?,
-        note: String?
-    ): OutingEntity = database.withTransaction {
-        check(dao.getOpenOuting() == null) { "Сначала заверши или приостанови текущий выезд." }
-        OutingEntity(
-            kind = kind,
-            title = title.trim(),
-            startedAt = startedAt,
-            place = place.cleanOrNull(),
-            note = note.cleanOrNull(),
-            status = OutingStatus.ACTIVE,
-            openSlot = "OPEN"
-        ).also { dao.insertOuting(it) }
+        note: String?,
+        savedPlaceId: String? = null
+    ): OutingEntity {
+        var staged: Pair<String, Long>? = null
+        val outing = try {
+            database.withTransaction {
+                check(dao.getOpenOuting() == null) { "Сначала заверши или приостанови текущий выезд." }
+                val created = OutingEntity(
+                    kind = kind,
+                    title = title.trim(),
+                    startedAt = startedAt,
+                    place = place.cleanOrNull(),
+                    note = note.cleanOrNull(),
+                    status = OutingStatus.ACTIVE,
+                    openSlot = "OPEN"
+                )
+                if (savedPlaceId != null) {
+                    val store = requireNotNull(placeVisitStore) { "Связь с сохранённым местом недоступна." }
+                    requireMutation(store.prepareChange(created.id, null, created.updatedAt, savedPlaceId))
+                    staged = created.id to created.updatedAt
+                }
+                dao.insertOuting(created)
+                created
+            }
+        } catch (error: Throwable) {
+            staged?.let { (id, version) -> placeVisitStore?.rollbackChange(id, version) }
+            throw error
+        }
+        staged?.let { (id, version) -> placeVisitStore?.finishChange(id, version) }
+        return outing
     }
 
     suspend fun pauseOuting(id: String) = changeOpenOuting(id, OutingStatus.ACTIVE) { outing ->
@@ -54,6 +76,7 @@ class JournalRepository(
         database.withTransaction {
             val outing = requireNotNull(dao.getOuting(id)) { "Выезд не найден." }
             check(outing.status == expected) { "Статус выезда уже изменился." }
+            reconcilePlaceLinkIfReadable(id, outing.updatedAt)
             dao.updateOuting(transform(outing))
         }
     }
@@ -62,6 +85,7 @@ class JournalRepository(
         database.withTransaction {
             val outing = requireNotNull(dao.getOuting(id)) { "Выезд не найден." }
             check(outing.status != OutingStatus.COMPLETED) { "Выезд уже завершён." }
+            reconcilePlaceLinkIfReadable(id, outing.updatedAt)
             val now = System.currentTimeMillis()
             dao.updateOuting(
                 outing.copy(
@@ -82,22 +106,45 @@ class JournalRepository(
         startedAt: Long,
         place: String?,
         note: String?,
-        finalComment: String?
+        finalComment: String?,
+        placeLinkChange: PlaceLinkChange = PlaceLinkChange.Keep
     ) {
-        database.withTransaction {
-            val old = requireNotNull(dao.getOuting(id)) { "Выезд не найден." }
-            dao.updateOuting(
-                old.copy(
-                    kind = kind,
-                    title = title.trim(),
-                    startedAt = startedAt,
-                    place = place.cleanOrNull(),
-                    note = note.cleanOrNull(),
-                    finalComment = finalComment.cleanOrNull(),
-                    updatedAt = System.currentTimeMillis()
+        var staged: Pair<String, Long>? = null
+        try {
+            database.withTransaction {
+                val old = requireNotNull(dao.getOuting(id)) { "Выезд не найден." }
+                reconcilePlaceLinkIfReadable(old.id, old.updatedAt)
+                val updatedAt = nextUpdatedAt(old.updatedAt)
+                val store = placeVisitStore
+                if (placeLinkChange is PlaceLinkChange.Set) {
+                    requireNotNull(store) { "Связь с сохранённым местом недоступна." }
+                    val links = when (val loaded = store.load()) {
+                        is ru.dikora.app.data.PlaceVisitLoadResult.Success -> loaded.links
+                        is ru.dikora.app.data.PlaceVisitLoadResult.Failure -> error(loaded.message)
+                    }
+                    val currentLink = store.effectivePlaceId(links, old.id, old.updatedAt)
+                    if (currentLink != placeLinkChange.placeId) {
+                        requireMutation(store.prepareChange(old.id, old.updatedAt, updatedAt, placeLinkChange.placeId))
+                        staged = old.id to updatedAt
+                    }
+                }
+                dao.updateOuting(
+                    old.copy(
+                        kind = kind,
+                        title = title.trim(),
+                        startedAt = startedAt,
+                        place = place.cleanOrNull(),
+                        note = note.cleanOrNull(),
+                        finalComment = finalComment.cleanOrNull(),
+                        updatedAt = updatedAt
+                    )
                 )
-            )
+            }
+        } catch (error: Throwable) {
+            staged?.let { (outingId, version) -> placeVisitStore?.rollbackChange(outingId, version) }
+            throw error
         }
+        staged?.let { (outingId, version) -> placeVisitStore?.finishChange(outingId, version) }
     }
 
     suspend fun addEvent(outingId: String, draft: JournalEventDraft, photoUris: List<Uri> = emptyList()): JournalEventEntity {
@@ -145,8 +192,28 @@ class JournalRepository(
     suspend fun deleteOuting(outingId: String) {
         val photos = dao.getOutingPhotos(outingId)
         database.withTransaction { dao.deleteOuting(outingId) }
+        // If the isolated link store is damaged, the live-outing join still hides this edge.
+        placeVisitStore?.removeOuting(outingId)
         photos.forEach { photoStore.delete(it.localFileName) }
     }
+
+    private fun requireMutation(result: PlaceVisitMutationResult) {
+        if (result is PlaceVisitMutationResult.Failure) error(result.message)
+    }
+
+    /** Don't strand a committed pending edge by advancing Room after a readable-store write failure. */
+    private fun reconcilePlaceLinkIfReadable(outingId: String, updatedAt: Long) {
+        val store = placeVisitStore ?: return
+        when (val result = store.reconcileOuting(outingId, updatedAt)) {
+            PlaceVisitMutationResult.Updated -> Unit
+            is PlaceVisitMutationResult.Failure -> {
+                if (store.load() is ru.dikora.app.data.PlaceVisitLoadResult.Success) error(result.message)
+                // Corrupt/unreadable link data remains untouched; ordinary JOURNAL edits still work.
+            }
+        }
+    }
+
+    private fun nextUpdatedAt(previous: Long): Long = maxOf(System.currentTimeMillis(), previous + 1L)
 
     private suspend fun copyPhotos(uris: List<Uri>): List<StoredJournalPhoto> = withContext(Dispatchers.IO) {
         val result = mutableListOf<StoredJournalPhoto>()

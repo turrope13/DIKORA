@@ -1,0 +1,140 @@
+package ru.dikora.app.data.planner
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+class PlannerRepository(private val storage: PlannerStorage) {
+    private val mutex = PLANNER_MUTATION_MUTEX
+
+    fun load(): PlannerLoadResult = storage.load()
+
+    suspend fun save(draft: PlannerPlanDraft): Result<PlannerPlan> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            capture {
+                validateDraft(draft)
+                var saved: PlannerPlan? = null
+                when (val update = storage.update { current ->
+                    val existing = draft.id?.let { id ->
+                        val matches = current.filter { it.id == id }
+                        require(matches.size == 1) { "План не найден или его ID неоднозначен." }
+                        matches.single()
+                    }
+                    if (existing == null) {
+                        val plan = draft.toPlan(null)
+                        require(current.none { it.id == plan.id }) { "Не удалось назначить уникальный ID плану." }
+                        saved = plan
+                        listOf(plan) + current
+                    } else {
+                        val edited = draft.toPlan(existing)
+                        require(current.singleOrNull { it.id == existing.id } == existing) { "План изменился. Обнови список и повтори попытку." }
+                        saved = edited
+                        current.map { if (it.id == existing.id) edited else it }
+                    }
+                }) {
+                    is PlannerUpdateResult.Updated -> requireNotNull(saved)
+                    is PlannerUpdateResult.Rejected -> error(update.message)
+                    is PlannerUpdateResult.WriteFailed -> error(update.message)
+                }
+            }
+        }
+    }
+
+    suspend fun setStatus(planId: String, status: PlannerStatus): Result<PlannerPlan> = mutatePlan(planId) { it.copy(status = status) }
+
+    suspend fun setGearKits(planId: String, kitIds: Set<String>): Result<PlannerPlan> = mutatePlan(planId) {
+        it.copy(gearKitIds = kitIds.toList())
+    }
+
+    suspend fun addChecklistEntry(planId: String, title: String, kind: PlannerChecklistKind): Result<PlannerPlan> = mutatePlan(planId) { plan ->
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty()) { "Укажи название пункта." }
+        plan.copy(checklist = plan.checklist + PlannerChecklistEntry(title = cleanTitle, kind = kind))
+    }
+
+    suspend fun updateChecklistEntry(planId: String, entryId: String, title: String, isCompleted: Boolean): Result<PlannerPlan> =
+        mutatePlan(planId) { plan ->
+            val cleanTitle = title.trim()
+            require(cleanTitle.isNotEmpty()) { "Название пункта не может быть пустым." }
+            require(plan.checklist.any { it.id == entryId }) { "Пункт чек-листа не найден." }
+            plan.copy(checklist = plan.checklist.map { entry ->
+                if (entry.id == entryId) entry.copy(title = cleanTitle, isCompleted = isCompleted) else entry
+            })
+        }
+
+    suspend fun setChecklistCompleted(planId: String, entryId: String, completed: Boolean): Result<PlannerPlan> =
+        mutatePlan(planId) { plan ->
+            require(plan.checklist.any { it.id == entryId }) { "Пункт чек-листа не найден." }
+            plan.copy(checklist = plan.checklist.map { if (it.id == entryId) it.copy(isCompleted = completed) else it })
+        }
+
+    suspend fun deleteChecklistEntry(planId: String, entryId: String): Result<PlannerPlan> = mutatePlan(planId) { plan ->
+        require(plan.checklist.any { it.id == entryId }) { "Пункт чек-листа не найден." }
+        plan.copy(checklist = plan.checklist.filterNot { it.id == entryId })
+    }
+
+    /** Adds JOURNAL IDs only. Multiple factual outings per plan are supported. */
+    suspend fun linkOuting(planId: String, outingId: String): Result<PlannerPlan> = mutatePlan(planId) { plan ->
+        require(outingId.isNotBlank()) { "ID выезда указан неверно." }
+        if (outingId in plan.linkedOutingIds) plan else plan.copy(linkedOutingIds = plan.linkedOutingIds + outingId)
+    }
+
+    suspend fun deletePlan(planId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            capture {
+                when (val update = storage.update { plans ->
+                    require(plans.count { it.id == planId } == 1) { "План не найден или его ID неоднозначен." }
+                    plans.filterNot { it.id == planId }
+                }) {
+                    is PlannerUpdateResult.Updated -> Unit
+                    is PlannerUpdateResult.Rejected -> error(update.message)
+                    is PlannerUpdateResult.WriteFailed -> error(update.message)
+                }
+            }
+        }
+    }
+
+    private suspend fun mutatePlan(planId: String, transform: (PlannerPlan) -> PlannerPlan): Result<PlannerPlan> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                capture {
+                    var resultPlan: PlannerPlan? = null
+                    when (val update = storage.update { plans ->
+                        val matches = plans.filter { it.id == planId }
+                        require(matches.size == 1) { "План не найден или его ID неоднозначен." }
+                        val before = matches.single()
+                        val changed = transform(before).copy(updatedAt = maxOf(System.currentTimeMillis(), before.updatedAt + 1L))
+                        resultPlan = changed
+                        plans.map { if (it.id == planId) changed else it }
+                    }) {
+                        is PlannerUpdateResult.Updated -> requireNotNull(resultPlan)
+                        is PlannerUpdateResult.Rejected -> error(update.message)
+                        is PlannerUpdateResult.WriteFailed -> error(update.message)
+                    }
+                }
+            }
+        }
+
+    private fun validateDraft(draft: PlannerPlanDraft) {
+        require(draft.title.isNotBlank()) { "Укажи название плана." }
+        require(draft.startsAt > 0L) { "Укажи дату и время начала." }
+        require(draft.durationMinutes in 1..525_600) { "Длительность должна быть от 1 минуты до года." }
+        require(draft.gearKitIds.none(String::isBlank)) { "ID комплекта указан неверно." }
+        require(draft.checklist.all { it.id.isNotBlank() && it.title.isNotBlank() }) { "Пункты чек-листа должны иметь ID и название." }
+    }
+
+    private inline fun <T> capture(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Result.failure(error)
+    }
+
+    private companion object {
+        val PLANNER_MUTATION_MUTEX = Mutex()
+    }
+}

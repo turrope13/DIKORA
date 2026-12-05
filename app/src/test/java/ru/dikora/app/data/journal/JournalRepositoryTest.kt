@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import ru.dikora.app.data.PlaceLinkChange
+import ru.dikora.app.data.PlaceVisitLoadResult
+import ru.dikora.app.data.PlaceVisitStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -27,6 +30,7 @@ class JournalRepositoryTest {
     private lateinit var context: Context
     private lateinit var database: JournalDatabase
     private lateinit var photoStore: FakePhotoStore
+    private lateinit var placeVisitStore: PlaceVisitStore
     private lateinit var repository: JournalRepository
     private lateinit var databaseName: String
 
@@ -35,8 +39,10 @@ class JournalRepositoryTest {
         context = ApplicationProvider.getApplicationContext()
         databaseName = "journal-test-${UUID.randomUUID()}.db"
         photoStore = FakePhotoStore()
+        context.getSharedPreferences(PlaceVisitStore.PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        placeVisitStore = PlaceVisitStore(context)
         database = newDatabase()
-        repository = JournalRepository(database, photoStore)
+        repository = JournalRepository(database, photoStore, placeVisitStore)
     }
 
     @After
@@ -44,6 +50,7 @@ class JournalRepositoryTest {
         if (::database.isInitialized) database.close()
         if (::databaseName.isInitialized) context.deleteDatabase(databaseName)
         context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences(PlaceVisitStore.PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test
@@ -68,7 +75,7 @@ class JournalRepositoryTest {
         database.close()
 
         database = newDatabase()
-        repository = JournalRepository(database, photoStore)
+        repository = JournalRepository(database, photoStore, placeVisitStore)
         val restored = database.journalDao().getOpenOuting()
 
         assertNotNull(restored)
@@ -122,6 +129,46 @@ class JournalRepositoryTest {
         assertNull(database.journalDao().getOuting(fishing.id))
         assertTrue(photoStore.deleted.contains(oldPhotoName))
         assertFalse(database.journalDao().getEvents(fishing.id).isNotEmpty())
+    }
+
+    @Test
+    fun savedPlaceLinksSurviveOutingEditsAndMultipleVisits_butDeletedOutingsLeaveNoHistory() = runBlocking {
+        val stablePlaceId = "stable-place-id"
+        val first = repository.startOuting(OutingKind.FISHING, "Первый выезд", 1_700_000_000_000, null, null, stablePlaceId)
+        repository.completeOuting(first.id, null)
+        val second = repository.startOuting(OutingKind.HUNTING, "Второй выезд", 1_700_000_100_000, null, null, stablePlaceId)
+        repository.completeOuting(second.id, null)
+
+        val beforeDelete = (placeVisitStore.load() as PlaceVisitLoadResult.Success).links
+        assertEquals(stablePlaceId, placeVisitStore.effectivePlaceId(beforeDelete, first.id, database.journalDao().getOuting(first.id)!!.updatedAt))
+        assertEquals(stablePlaceId, placeVisitStore.effectivePlaceId(beforeDelete, second.id, database.journalDao().getOuting(second.id)!!.updatedAt))
+
+        repository.deleteOuting(first.id)
+        val remaining = (placeVisitStore.load() as PlaceVisitLoadResult.Success).links
+        val liveVersions = listOfNotNull(database.journalDao().getOuting(first.id), database.journalDao().getOuting(second.id))
+            .associate { it.id to it.updatedAt }
+        assertEquals(listOf(second.id), placeVisitStore.linkedOutingIds(remaining, stablePlaceId, setOf(stablePlaceId), liveVersions))
+
+        val legacyOuting = repository.startOuting(OutingKind.FISHING, "Старая запись без связи", 1_700_000_200_000, null, null)
+        assertNull(placeVisitStore.effectivePlaceId(remaining, legacyOuting.id, legacyOuting.updatedAt))
+    }
+
+    @Test
+    fun corruptedVisitStoreRejectsOnlyTheRequestedLinkAndDoesNotCreatePartialOuting() = runBlocking {
+        val existing = repository.startOuting(OutingKind.FISHING, "Существующий выезд", 1_699_999_000_000, null, null)
+        repository.completeOuting(existing.id, null)
+        val prefs = context.getSharedPreferences(PlaceVisitStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val damaged = "not a link document"
+        prefs.edit().putString("link_v1:outing:pendingAt", damaged).commit()
+
+        val failure = runCatching {
+            repository.startOuting(OutingKind.FISHING, "Не должно сохраниться частично", 1_700_000_000_000, null, null, "place-id")
+        }.exceptionOrNull()
+
+        assertNotNull(failure)
+        assertNull(database.journalDao().getOpenOuting())
+        assertEquals(existing.id, database.journalDao().getOuting(existing.id)?.id)
+        assertEquals(damaged, prefs.getString("link_v1:outing:pendingAt", null))
     }
 
     @Test

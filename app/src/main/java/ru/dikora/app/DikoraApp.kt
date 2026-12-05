@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,9 +38,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -58,14 +61,40 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import ru.dikora.app.data.LocalStore
+import ru.dikora.app.data.LocalPlaceRepository
+import ru.dikora.app.data.InternalPlacePhotoStorage
+import ru.dikora.app.data.PlaceRepository
+import ru.dikora.app.data.PlaceVisitStore
+import ru.dikora.app.data.JournalPlaceVisitHistorySource
+import ru.dikora.app.data.PlaceVisitHistorySource
+import ru.dikora.app.data.gear.GearRepository
+import ru.dikora.app.data.gear.InternalGearPhotoStorage
+import ru.dikora.app.data.gear.SharedPreferencesGearStorage
+import ru.dikora.app.data.planner.PlannerJournalLaunch
+import ru.dikora.app.data.planner.PlannerOutingSummary
+import ru.dikora.app.data.planner.PlannerRepository
+import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
+import ru.dikora.app.data.knowledge.AssetKnowledgeCatalogProvider
+import ru.dikora.app.data.knowledge.KnowledgeRepository
+import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgeCatalogStorage
+import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgePersonalStorage
+import ru.dikora.app.data.safety.SafetyReminderScheduler
+import ru.dikora.app.data.safety.SafetyRepository
+import ru.dikora.app.data.safety.SharedPreferencesSafetyStorage
 import ru.dikora.app.data.journal.InternalJournalPhotoStore
 import ru.dikora.app.data.journal.JournalDatabase
 import ru.dikora.app.data.journal.JournalRepository
+import ru.dikora.app.ui.screens.GearScreen
 import ru.dikora.app.ui.screens.JournalScreen
 import ru.dikora.app.ui.screens.HomeScreen
 import ru.dikora.app.ui.screens.PlacesScreen
 import ru.dikora.app.ui.screens.ProfileScreen
+import ru.dikora.app.ui.screens.PlannerScreen
+import ru.dikora.app.ui.screens.KnowledgeScreen
+import ru.dikora.app.ui.screens.SafetyScreen
 import ru.dikora.app.ui.theme.DikoraTheme
+import ru.dikora.app.ui.theme.DikoraPalette
+import ru.dikora.app.ui.theme.DikoraTokens
 
 enum class AppTab(val title: String, val icon: ImageVector) {
     HOME("Главная", Icons.Rounded.Home),
@@ -78,13 +107,32 @@ enum class AppTab(val title: String, val icon: ImageVector) {
 fun DikoraApp() {
     val context = LocalContext.current
     val store = remember { LocalStore(context.applicationContext) }
-    val journalRepository = remember {
-        JournalRepository(JournalDatabase.get(context), InternalJournalPhotoStore(context))
+    val placeRepository = remember {
+        LocalPlaceRepository(store, InternalPlacePhotoStorage(context.applicationContext))
     }
+    val placeVisitStore = remember { PlaceVisitStore(context.applicationContext) }
+    val journalRepository = remember {
+        JournalRepository(JournalDatabase.get(context), InternalJournalPhotoStore(context), placeVisitStore)
+    }
+    val placeVisitHistorySource = remember(journalRepository) { JournalPlaceVisitHistorySource(journalRepository) }
+    val gearRepository = remember {
+        GearRepository(SharedPreferencesGearStorage(context.applicationContext), InternalGearPhotoStorage(context.applicationContext))
+    }
+    val plannerRepository = remember { PlannerRepository(SharedPreferencesPlannerStorage(context.applicationContext)) }
+    val knowledgeRepository = remember {
+        KnowledgeRepository(
+            SharedPreferencesKnowledgeCatalogStorage(context.applicationContext),
+            SharedPreferencesKnowledgePersonalStorage(context.applicationContext),
+            AssetKnowledgeCatalogProvider(context.applicationContext)
+        )
+    }
+    val safetyRepository = remember { SafetyRepository(SharedPreferencesSafetyStorage(context.applicationContext)) }
+    val safetyReminderScheduler = remember { SafetyReminderScheduler(context.applicationContext) }
     var darkTheme by remember { mutableStateOf(store.isDarkTheme) }
     var showSplash by remember { mutableStateOf(true) }
     var welcomeDone by remember { mutableStateOf(store.hasCompletedWelcome) }
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
+    var journalDestinationId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         delay(1000)
@@ -113,8 +161,21 @@ fun DikoraApp() {
             else -> MainShell(
                 selectedTab = selectedTab,
                 onSelectTab = { selectedTab = it },
-                store = store,
+                placeRepository = placeRepository,
                 journalRepository = journalRepository,
+                placeVisitHistorySource = placeVisitHistorySource,
+                placeVisitStore = placeVisitStore,
+                gearRepository = gearRepository,
+                plannerRepository = plannerRepository,
+                knowledgeRepository = knowledgeRepository,
+                safetyRepository = safetyRepository,
+                safetyReminderScheduler = safetyReminderScheduler,
+                journalDestinationId = journalDestinationId,
+                onJournalDestinationConsumed = { journalDestinationId = null },
+                onOpenJournalOuting = { id ->
+                    journalDestinationId = id
+                    selectedTab = AppTab.DIARY
+                },
                 darkTheme = darkTheme,
                 onDarkThemeChange = {
                     darkTheme = it
@@ -129,16 +190,16 @@ fun DikoraApp() {
 private fun SplashScreen() {
     Box(
         modifier = Modifier.fillMaxSize().background(
-            Brush.linearGradient(listOf(Color(0xFF123D2B), Color(0xFF1D5737), Color(0xFF123D2B)))
+            Brush.linearGradient(listOf(DikoraPalette.ForestGreen, DikoraPalette.NatureGreen, DikoraPalette.ForestGreen))
         ).windowInsetsPadding(WindowInsets.safeDrawing),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             LogoMark(size = 74.dp, inverse = true)
-            Spacer(Modifier.height(20.dp))
-            Text("DIKORA", color = Color(0xFFF1EEDD), fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
-            Spacer(Modifier.height(7.dp))
-            Text("БЛИЖЕ К ПРИРОДЕ", color = Color(0xFFB9CCAA), fontSize = 11.sp, letterSpacing = 2.2.sp)
+            Spacer(Modifier.height(DikoraTokens.pageGutter))
+            Text("DIKORA", color = DikoraPalette.WarmIvory, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
+            Spacer(Modifier.height(DikoraTokens.spaceSmall))
+            Text("ЛИЧНЫЕ ИНСТРУМЕНТЫ ДЛЯ ВЫЕЗДОВ", color = DikoraPalette.MistGreen, fontSize = 11.sp, letterSpacing = 1.4.sp)
         }
     }
 }
@@ -159,26 +220,26 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
             }
             Spacer(Modifier.height(30.dp))
             Surface(
-                modifier = Modifier.fillMaxWidth().height(260.dp),
-                shape = RoundedCornerShape(34.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp),
+                shape = DikoraTokens.heroRadius,
                 color = colors.primary
             ) {
-                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF123D2B), Color(0xFF367B35))))) {
-                    Box(Modifier.align(Alignment.TopEnd).padding(24.dp).size(110.dp).background(Color(0x22A3CC35), CircleShape))
-                    Box(Modifier.align(Alignment.BottomStart).padding(start = 34.dp, bottom = 30.dp).size(78.dp).background(Color(0x24F1EEDD), CircleShape))
+                Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(DikoraPalette.ForestGreen, DikoraPalette.NatureGreen)))) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(24.dp).size(110.dp).background(DikoraPalette.LimeAccent.copy(alpha = 0.13f), CircleShape))
+                    Box(Modifier.align(Alignment.BottomStart).padding(start = 34.dp, bottom = 30.dp).size(78.dp).background(DikoraPalette.WarmIvory.copy(alpha = 0.14f), CircleShape))
                     Column(Modifier.align(Alignment.Center).padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         LogoMark(size = 62.dp, inverse = true)
                         Spacer(Modifier.height(16.dp))
-                        Text("ОТКРЫВАЙ СВОЁ", color = Color.White, fontSize = 12.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.SemiBold)
-                        Text("дикое рядом", color = Color(0xFFDCE8C9), fontSize = 26.sp, fontWeight = FontWeight.Medium)
+                        Text("DIKORA", color = Color.White, fontSize = 12.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Работает офлайн", color = DikoraPalette.SoftIvory, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
             Spacer(Modifier.height(30.dp))
-            Text("Твои маршруты.\nТвои истории.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, lineHeight = 35.sp)
+            Text("Личные инструменты\nдля выездов на природу.", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, lineHeight = 35.sp)
             Spacer(Modifier.height(12.dp))
             Text(
-                "DIKORA — личное пространство для выездов на природу. Сохраняй заметки и любимые места прямо на устройстве.",
+                "Планируй выезды, сохраняй места и записи. Личные данные остаются на устройстве.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.onSurfaceVariant,
                 lineHeight = 25.sp
@@ -186,8 +247,8 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
             Spacer(Modifier.height(28.dp))
             androidx.compose.material3.Button(
                 onClick = onContinue,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(18.dp)
+                modifier = Modifier.fillMaxWidth().height(DikoraTokens.controlHeight),
+                shape = DikoraTokens.controlRadius
             ) {
                 Text("Продолжить как гость", fontWeight = FontWeight.SemiBold)
             }
@@ -201,43 +262,101 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
 private fun MainShell(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
-    store: LocalStore,
+    placeRepository: PlaceRepository,
     journalRepository: JournalRepository,
+    placeVisitHistorySource: PlaceVisitHistorySource,
+    placeVisitStore: PlaceVisitStore,
+    gearRepository: GearRepository,
+    plannerRepository: PlannerRepository,
+    knowledgeRepository: KnowledgeRepository,
+    safetyRepository: SafetyRepository,
+    safetyReminderScheduler: SafetyReminderScheduler,
+    journalDestinationId: String?,
+    onJournalDestinationConsumed: () -> Unit,
+    onOpenJournalOuting: (String) -> Unit,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
+    var showGear by remember { mutableStateOf(false) }
+    var showPlanner by remember { mutableStateOf(false) }
+    var showKnowledge by remember { mutableStateOf(false) }
+    var showSafety by remember { mutableStateOf(false) }
+    var plannerLaunch by remember { mutableStateOf<PlannerJournalLaunch?>(null) }
+    val liveOutingEntities by journalRepository.observeOutings().collectAsState(initial = emptyList())
+    val liveOutings = remember(liveOutingEntities) {
+        liveOutingEntities.map { outing -> PlannerOutingSummary(outing.id, outing.title, outing.startedAt, outing.status.label) }
+    }
+    BackHandler(enabled = showGear || showPlanner || showKnowledge || showSafety) {
+        showGear = false
+        showPlanner = false
+        showKnowledge = false
+        showSafety = false
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                AppTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = selectedTab == tab,
-                        onClick = { onSelectTab(tab) },
-                        icon = { Icon(tab.icon, contentDescription = tab.title) },
-                        label = { Text(tab.title) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
-                }
+            if (!showGear && !showPlanner && !showKnowledge && !showSafety) {
+                DikoraBottomNavigation(selectedTab, onSelectTab)
             }
         }
     ) { padding ->
-        AnimatedContent(
+        if (showGear) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                GearScreen(repository = gearRepository, onBack = { showGear = false })
+            }
+        } else if (showPlanner) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                PlannerScreen(
+                    repository = plannerRepository,
+                    placeRepository = placeRepository,
+                    gearRepository = gearRepository,
+                    liveOutings = liveOutings,
+                    onBack = { showPlanner = false },
+                    onStartOuting = { launch ->
+                        plannerLaunch = launch
+                        showPlanner = false
+                        onSelectTab(AppTab.DIARY)
+                    }
+                )
+            }
+        } else if (showKnowledge) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                KnowledgeScreen(repository = knowledgeRepository, onBack = { showKnowledge = false })
+            }
+        } else if (showSafety) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                SafetyScreen(repository = safetyRepository, reminderScheduler = safetyReminderScheduler, onBack = { showSafety = false })
+            }
+        } else AnimatedContent(
             targetState = selectedTab,
             modifier = Modifier.fillMaxSize().padding(padding),
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             label = "tab_transition"
         ) { tab ->
             when (tab) {
-                AppTab.HOME -> HomeScreen(onNavigate = onSelectTab)
-                AppTab.DIARY -> JournalScreen(journalRepository)
-                AppTab.PLACES -> PlacesScreen(store)
+                AppTab.HOME -> HomeScreen(
+                    onNavigate = onSelectTab,
+                    onOpenGear = { showGear = true },
+                    onOpenPlanner = { showPlanner = true },
+                    onOpenKnowledge = { showKnowledge = true },
+                    onOpenSafety = { showSafety = true }
+                )
+                AppTab.DIARY -> JournalScreen(
+                    repository = journalRepository,
+                    placeRepository = placeRepository,
+                    placeVisitStore = placeVisitStore,
+                    initialOutingId = journalDestinationId,
+                    onInitialOutingConsumed = onJournalDestinationConsumed,
+                    plannerLaunch = plannerLaunch,
+                    onPlannerLaunchConsumed = { plannerLaunch = null },
+                    onPlannerOutingCreated = { planId, outingId -> plannerRepository.linkOuting(planId, outingId).map { Unit } }
+                )
+                AppTab.PLACES -> PlacesScreen(
+                    repository = placeRepository,
+                    historySource = placeVisitHistorySource,
+                    placeVisitStore = placeVisitStore,
+                    onOpenOuting = onOpenJournalOuting
+                )
                 AppTab.PROFILE -> ProfileScreen(darkTheme, onDarkThemeChange)
             }
         }
@@ -245,14 +364,35 @@ private fun MainShell(
 }
 
 @Composable
+private fun DikoraBottomNavigation(selectedTab: AppTab, onSelectTab: (AppTab) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+        AppTab.entries.forEach { tab ->
+            NavigationBarItem(
+                selected = selectedTab == tab,
+                onClick = { onSelectTab(tab) },
+                icon = { Icon(tab.icon, contentDescription = tab.title) },
+                label = { Text(tab.title) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            )
+        }
+    }
+}
+
+@Composable
 fun LogoMark(size: androidx.compose.ui.unit.Dp, inverse: Boolean = false) {
-    val background = if (inverse) Color(0xFFF1EEDD) else Color(0xFF123D2B)
-    val foreground = if (inverse) Color(0xFF123D2B) else Color(0xFFF1EEDD)
+    val background = if (inverse) DikoraPalette.WarmIvory else DikoraPalette.ForestGreen
+    val foreground = if (inverse) DikoraPalette.ForestGreen else DikoraPalette.WarmIvory
     Box(
         modifier = Modifier.size(size).background(background, RoundedCornerShape(size * 0.29f)),
         contentAlignment = Alignment.Center
     ) {
         Text("D", color = foreground, fontSize = (size.value * 0.62f).sp, fontWeight = FontWeight.Black, lineHeight = (size.value * 0.72f).sp)
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = size * 0.16f, bottom = size * 0.14f).size(size * 0.12f).background(Color(0xFFA3CC35), CircleShape))
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = size * 0.16f, bottom = size * 0.14f).size(size * 0.12f).background(DikoraPalette.LimeAccent, CircleShape))
     }
 }

@@ -1,0 +1,150 @@
+package ru.dikora.app.data.knowledge
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class KnowledgeRepositoryTest {
+    private lateinit var context: Context
+    private lateinit var catalogPreferences: android.content.SharedPreferences
+    private lateinit var personalPreferences: android.content.SharedPreferences
+    private lateinit var catalog: KnowledgeCatalog
+    private lateinit var repository: KnowledgeRepository
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        catalogPreferences = context.getSharedPreferences(SharedPreferencesKnowledgeCatalogStorage.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        personalPreferences = context.getSharedPreferences(SharedPreferencesKnowledgePersonalStorage.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        catalogPreferences.edit().clear().commit()
+        personalPreferences.edit().clear().commit()
+        catalog = KnowledgeCatalog(1, listOf(
+            article("fish-perch-eu", "Окунь", KnowledgeCategory.FISH, "Пресная рыба", "Полосатая рыба; сезонные признаки."),
+            article("mammal-fox", "Лисица", KnowledgeCategory.MAMMALS, "Лесной зверь", "Следы лисицы на снегу."),
+            article("safety-water", "Безопасность у воды", KnowledgeCategory.SAFETY, "План действий", "Холодная вода требует осторожности.")
+        ))
+        repository = newRepository(catalog)
+    }
+
+    @After
+    fun tearDown() {
+        catalogPreferences.edit().clear().commit()
+        personalPreferences.edit().clear().commit()
+    }
+
+    @Test
+    fun searchFindsTitlesAndFullArticleContent_andCategoryFilterWorks() {
+        val entries = (repository.load() as KnowledgeLoadResult.Success).entries
+
+        assertEquals(listOf("fish-perch-eu"), searchKnowledge(entries, query = "окун").map { it.article.id })
+        assertEquals(listOf("mammal-fox"), searchKnowledge(entries, query = "следы лисицы").map { it.article.id })
+        assertEquals(listOf("safety-water"), searchKnowledge(entries, category = KnowledgeCategory.SAFETY).map { it.article.id })
+    }
+
+    @Test
+    fun favoriteAndPersonalNoteAreStoredAndCanBeReopened() {
+        repository.setFavorite("fish-perch-eu", true).getOrThrow()
+        repository.saveNote("fish-perch-eu", "Наблюдал у каменистого берега").getOrThrow()
+
+        val reopened = newRepository(catalog)
+        val entry = (reopened.load() as KnowledgeLoadResult.Success).entries.single { it.article.id == "fish-perch-eu" }
+        assertTrue(entry.personal.isFavorite)
+        assertEquals("Наблюдал у каменистого берега", entry.personal.note)
+        assertEquals(listOf("fish-perch-eu"), searchKnowledge((reopened.load() as KnowledgeLoadResult.Success).entries, favoritesOnly = true).map { it.article.id })
+    }
+
+    @Test
+    fun openingArticleAddsItToRecentlyViewed() {
+        repository.openArticle("mammal-fox").getOrThrow()
+        val entries = (repository.load() as KnowledgeLoadResult.Success).entries
+        assertEquals("mammal-fox", recentKnowledge(entries).single().article.id)
+    }
+
+    @Test
+    fun catalogueUpdatePreservesStableIdsAndPersonalData() {
+        repository.setFavorite("fish-perch-eu", true).getOrThrow()
+        repository.saveNote("fish-perch-eu", "Моя заметка").getOrThrow()
+        val updated = KnowledgeCatalog(2, listOf(
+            article("fish-perch-eu", "Окунь речной", KnowledgeCategory.FISH, "Обновлённое описание", "Новое содержание", revision = 2),
+            article("plant-pine", "Сосна", KnowledgeCategory.PLANTS, "Хвойное дерево", "Новая базовая заметка", revision = 2)
+        ))
+
+        repository.updateCatalog(updated).getOrThrow()
+        val entries = (repository.load() as KnowledgeLoadResult.Success).entries
+        val perch = entries.single { it.article.id == "fish-perch-eu" }
+
+        assertEquals("fish-perch-eu", perch.article.id)
+        assertEquals("Новое содержание", perch.article.body)
+        assertTrue(perch.personal.isFavorite)
+        assertEquals("Моя заметка", perch.personal.note)
+        assertTrue(entries.any { it.article.id == "mammal-fox" && it.article.isArchived })
+    }
+
+    @Test
+    fun personalStorageReopenKeepsOfflineBookmarkAndRecentTimestamp() {
+        repository.setSavedOffline("safety-water", true).getOrThrow()
+        repository.openArticle("safety-water").getOrThrow()
+        val entry = (newRepository(catalog).load() as KnowledgeLoadResult.Success).entries.single { it.article.id == "safety-water" }
+
+        assertTrue(entry.personal.isSavedOffline)
+        assertTrue((entry.personal.lastViewedAt ?: 0L) > 0L)
+    }
+
+    @Test
+    fun stableIdsDoNotChangeAcrossContentUpdate() {
+        val before = (repository.load() as KnowledgeLoadResult.Success).entries.map { it.article.id }.toSet()
+        repository.updateCatalog(KnowledgeCatalog(2, listOf(article("fish-perch-eu", "Окунь", KnowledgeCategory.FISH, "Изменено", "Текст", revision = 2)))).getOrThrow()
+        val after = (repository.load() as KnowledgeLoadResult.Success).entries.map { it.article.id }.toSet()
+
+        assertTrue("Updated article retains its ID", "fish-perch-eu" in before && "fish-perch-eu" in after)
+        assertNotEquals(before, after)
+    }
+
+    @Test
+    fun corruptedCatalogueAndPersonalDataAreNotOverwritten() {
+        val damagedCatalog = "{broken catalogue"
+        val damagedPersonal = "{broken personal data"
+        catalogPreferences.edit().putString("catalog_v1", damagedCatalog).commit()
+        personalPreferences.edit().putString("personal_v1", damagedPersonal).commit()
+
+        val loaded = repository.load() as KnowledgeLoadResult.Success
+        assertTrue(loaded.entries.isNotEmpty()) // Bundled catalogue remains readable without repairing the damaged snapshot.
+        assertTrue(loaded.personalWarning != null)
+        assertTrue(repository.setFavorite("fish-perch-eu", true).isFailure)
+        assertEquals(damagedCatalog, catalogPreferences.getString("catalog_v1", null))
+        assertEquals(damagedPersonal, personalPreferences.getString("personal_v1", null))
+        assertFalse(loaded.entries.single { it.article.id == "fish-perch-eu" }.personal.isFavorite)
+    }
+
+    private fun newRepository(seed: KnowledgeCatalog) = KnowledgeRepository(
+        catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
+        personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
+        catalogProvider = KnowledgeCatalogProvider { Result.success(seed) }
+    )
+
+    private fun article(
+        id: String,
+        title: String,
+        category: KnowledgeCategory,
+        summary: String,
+        body: String,
+        revision: Int = 1
+    ) = KnowledgeArticle(
+        id = id, title = title, category = category, summary = summary, body = body,
+        imageAssetPath = null, regionalNotes = "Уточняй местные особенности.", seasonalNotes = "Проверь сезонные сведения.",
+        sourceTitle = "Тестовая официальная справка; требует проверки", sourceUrl = "https://example.org/source",
+        sourceStatus = KnowledgeSourceStatus.NEEDS_VERIFICATION, verifiedAt = null,
+        isOfflineAvailable = true, catalogRevision = revision
+    )
+}

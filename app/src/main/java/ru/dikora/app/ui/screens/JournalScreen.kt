@@ -1,5 +1,9 @@
 package ru.dikora.app.ui.screens
 
+import ru.dikora.app.ui.theme.DikoraTokens
+import ru.dikora.app.ui.theme.DikoraPageHeading
+import ru.dikora.app.ui.theme.DikoraSecondaryButton
+
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,6 +50,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -82,6 +88,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import ru.dikora.app.data.PlaceEntry
+import ru.dikora.app.data.PlaceLinkChange
+import ru.dikora.app.data.PlaceLoadResult
+import ru.dikora.app.data.PlaceRepository
+import ru.dikora.app.data.PlaceVisitLoadResult
+import ru.dikora.app.data.PlaceVisitStore
 import ru.dikora.app.data.journal.HuntOutcome
 import ru.dikora.app.data.journal.InternalJournalPhotoStore
 import ru.dikora.app.data.journal.JournalEventDraft
@@ -93,6 +105,7 @@ import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.data.journal.OutingEntity
 import ru.dikora.app.data.journal.OutingKind
 import ru.dikora.app.data.journal.OutingStatus
+import ru.dikora.app.data.planner.PlannerJournalLaunch
 import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
@@ -104,14 +117,40 @@ import java.util.Locale
 private typealias JournalAction = suspend () -> Unit
 
 @Composable
-fun JournalScreen(repository: JournalRepository) {
+fun JournalScreen(
+    repository: JournalRepository,
+    placeRepository: PlaceRepository,
+    placeVisitStore: PlaceVisitStore,
+    initialOutingId: String? = null,
+    onInitialOutingConsumed: () -> Unit = {},
+    plannerLaunch: PlannerJournalLaunch? = null,
+    onPlannerLaunchConsumed: () -> Unit = {},
+    onPlannerOutingCreated: suspend (String, String) -> Result<Unit> = { _, _ -> Result.success(Unit) }
+) {
     val outings by repository.observeOutings().collectAsState(initial = emptyList())
+    val savedPlacesResult = remember(placeRepository) { placeRepository.loadPlaces() }
+    val savedPlaces = (savedPlacesResult as? PlaceLoadResult.Success)?.places.orEmpty()
+    var selectedOutingId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(initialOutingId) {
+        if (initialOutingId != null) {
+            selectedOutingId = initialOutingId
+            onInitialOutingConsumed()
+        }
+    }
     val openOuting by repository.observeOpenOuting().collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var selectedKind by remember { mutableStateOf(OutingKind.FISHING) }
-    var selectedOutingId by remember { mutableStateOf<String?>(null) }
     var showStartForm by remember { mutableStateOf(false) }
+    var plannerLaunchForForm by remember { mutableStateOf<PlannerJournalLaunch?>(null) }
+    LaunchedEffect(plannerLaunch?.planId) {
+        plannerLaunch?.let { launch ->
+            plannerLaunchForForm = launch
+            selectedKind = launch.type.toJournalKind()
+            showStartForm = true
+            onPlannerLaunchConsumed()
+        }
+    }
 
     val perform: (JournalAction, (() -> Unit)?) -> Unit = { action, onSuccess ->
         scope.launch {
@@ -147,6 +186,8 @@ fun JournalScreen(repository: JournalRepository) {
             JournalDetailScreen(
                 outingId = selectedOutingId!!,
                 repository = repository,
+                savedPlaces = savedPlaces,
+                placeVisitStore = placeVisitStore,
                 onBack = { selectedOutingId = null },
                 perform = perform
             )
@@ -159,11 +200,20 @@ fun JournalScreen(repository: JournalRepository) {
         OutingFormDialog(
             initial = null,
             defaultKind = selectedKind,
-            onDismiss = { showStartForm = false },
+            savedPlaces = savedPlaces,
+            initialPlaceId = plannerLaunchForForm?.placeId,
+            initialLinkKnown = true,
+            prefill = plannerLaunchForForm,
+            onDismiss = { showStartForm = false; plannerLaunchForForm = null },
             onSave = { values ->
                 perform({
-                    repository.startOuting(values.kind, values.title, values.startedAt, values.place, values.note)
-                }) { showStartForm = false }
+                    val outing = repository.startOuting(values.kind, values.title, values.startedAt, values.place, values.note, values.savedPlaceId)
+                    plannerLaunchForForm?.let { launch ->
+                        val linked = onPlannerOutingCreated(launch.planId, outing.id)
+                        if (linked.isFailure) snackbar.showSnackbar("Выезд создан, но связь с планом не сохранилась: ${linked.exceptionOrNull()?.message ?: "ошибка записи"}")
+                    }
+                    selectedOutingId = outing.id
+                }) { showStartForm = false; plannerLaunchForForm = null }
             }
         )
     }
@@ -180,11 +230,8 @@ private fun JournalListScreen(
     onPauseResume: (OutingEntity) -> Unit,
     onComplete: (OutingEntity) -> Unit
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-        Column(Modifier.padding(top = 23.dp, bottom = 18.dp)) {
-            Text("Мои выезды", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("Локальный дневник рыбалки и охоты", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
+        DikoraPageHeading("Мои выезды", "Локальный дневник рыбалки и охоты", modifier = Modifier.padding(top = DikoraTokens.spaceTight))
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             OutingKind.entries.forEach { kind ->
                 FilterChip(
@@ -210,24 +257,24 @@ private fun JournalListScreen(
         Button(
             onClick = onStart,
             enabled = openOuting == null,
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            shape = RoundedCornerShape(17.dp)
+            modifier = Modifier.fillMaxWidth().height(DikoraTokens.controlHeight),
+            shape = DikoraTokens.controlRadius
         ) {
             Icon(Icons.Rounded.Add, null)
             Spacer(Modifier.width(8.dp))
             Text(if (openOuting == null) "Начать выезд" else "Сначала заверши текущий выезд", fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(DikoraTokens.pageGutter))
 
         val visible = outings.filter { it.kind == selectedKind }
         Text("${selectedKind.label.uppercase(Locale("ru"))} · ${visible.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.1.sp)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(DikoraTokens.spaceSmall))
         if (visible.isEmpty()) {
             JournalEmptyState(selectedKind)
         } else {
             visible.forEach { outing ->
                 OutingListCard(outing, onOpen = { onOpen(outing) })
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(DikoraTokens.spaceSmall))
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -242,31 +289,31 @@ private fun ActiveOutingCard(
     onFinish: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = colors.primary)) {
+    Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = colors.primaryContainer)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(kindIcon(outing.kind), null, tint = ColorWhite)
+                Icon(kindIcon(outing.kind), null, tint = colors.onPrimaryContainer)
                 Text(
                     if (outing.status == OutingStatus.PAUSED) "  ВЫЕЗД НА ПАУЗЕ" else "  АКТИВНЫЙ ВЫЕЗД",
                     style = MaterialTheme.typography.labelMedium,
-                    color = ColorWhite,
+                    color = colors.onPrimaryContainer,
                     letterSpacing = 1.2.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Text(outing.title, style = MaterialTheme.typography.titleLarge, color = ColorWhite, fontWeight = FontWeight.Bold)
-            Text("${outing.kind.label} · ${formatDateTime(outing.startedAt)}", color = ColorWhite.copy(alpha = 0.82f), style = MaterialTheme.typography.bodySmall)
-            outing.place?.let { Text("⌖  $it", color = ColorWhite.copy(alpha = 0.82f), style = MaterialTheme.typography.bodySmall) }
+            Text(outing.title, style = MaterialTheme.typography.titleLarge, color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
+            Text("${outing.kind.label} · ${formatDateTime(outing.startedAt)}", color = colors.onPrimaryContainer.copy(alpha = 0.82f), style = MaterialTheme.typography.bodySmall)
+            outing.place?.let { Text("⌖  $it", color = colors.onPrimaryContainer.copy(alpha = 0.82f), style = MaterialTheme.typography.bodySmall) }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onPauseResume, shape = RoundedCornerShape(13.dp)) {
+                OutlinedButton(onClick = onPauseResume, shape = DikoraTokens.controlRadius) {
                     Icon(if (outing.status == OutingStatus.ACTIVE) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
                     Spacer(Modifier.width(4.dp))
                     Text(if (outing.status == OutingStatus.ACTIVE) "Пауза" else "Продолжить")
                 }
-                OutlinedButton(onClick = onOpen, shape = RoundedCornerShape(13.dp)) { Text("Подробнее") }
-                TextButton(onClick = onFinish) { Text("Завершить", color = ColorWhite) }
+                OutlinedButton(onClick = onOpen, shape = DikoraTokens.controlRadius) { Text("Подробнее") }
+                TextButton(onClick = onFinish) { Text("Завершить", color = colors.onPrimaryContainer) }
             }
         }
     }
@@ -274,9 +321,9 @@ private fun ActiveOutingCard(
 
 @Composable
 private fun OutingListCard(outing: OutingEntity, onOpen: () -> Unit) {
-    Card(onClick = onOpen, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(onClick = onOpen, shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius), contentAlignment = Alignment.Center) {
                 Icon(kindIcon(outing.kind), null, tint = MaterialTheme.colorScheme.primary)
             }
             Column(Modifier.padding(start = 13.dp).weight(1f)) {
@@ -290,7 +337,7 @@ private fun OutingListCard(outing: OutingEntity, onOpen: () -> Unit) {
 
 @Composable
 private fun JournalEmptyState(kind: OutingKind) {
-    Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(kindIcon(kind), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
             Spacer(Modifier.height(12.dp))
@@ -304,6 +351,8 @@ private fun JournalEmptyState(kind: OutingKind) {
 private fun JournalDetailScreen(
     outingId: String,
     repository: JournalRepository,
+    savedPlaces: List<PlaceEntry>,
+    placeVisitStore: PlaceVisitStore,
     onBack: () -> Unit,
     perform: (JournalAction, (() -> Unit)?) -> Unit
 ) {
@@ -317,15 +366,23 @@ private fun JournalDetailScreen(
     var viewingPhoto by remember { mutableStateOf<JournalPhotoEntity?>(null) }
 
     val outing = detail?.outing
+    val outingLinkResult = remember(outing?.id, outing?.updatedAt, placeVisitStore) {
+        outing?.let { current ->
+            when (val loaded = placeVisitStore.load()) {
+                is PlaceVisitLoadResult.Success -> Pair(true, placeVisitStore.effectivePlaceId(loaded.links, current.id, current.updatedAt))
+                is PlaceVisitLoadResult.Failure -> Pair(false, null)
+            }
+        }
+    }
     if (outing == null) {
-        Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Column(Modifier.fillMaxSize().padding(DikoraTokens.pageGutter)) {
             TextButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, null); Text("  К дневнику") }
             Text("Запись не найдена.", style = MaterialTheme.typography.titleMedium)
         }
         return
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, null); Text("  Дневник") }
             Spacer(Modifier.weight(1f))
@@ -343,28 +400,28 @@ private fun JournalDetailScreen(
         }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { editingOuting = true }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+            OutlinedButton(onClick = { editingOuting = true }, modifier = Modifier.weight(1f), shape = DikoraTokens.controlRadius) {
                 Icon(Icons.Rounded.Edit, null); Spacer(Modifier.width(5.dp)); Text("Редактировать")
             }
             if (outing.status == OutingStatus.ACTIVE) {
-                OutlinedButton(onClick = { perform({ repository.pauseOuting(outing.id) }, null) }, shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.Pause, null); Text("Пауза") }
+                OutlinedButton(onClick = { perform({ repository.pauseOuting(outing.id) }, null) }, shape = DikoraTokens.controlRadius) { Icon(Icons.Rounded.Pause, null); Text("Пауза") }
             } else if (outing.status == OutingStatus.PAUSED) {
-                OutlinedButton(onClick = { perform({ repository.resumeOuting(outing.id) }, null) }, shape = RoundedCornerShape(14.dp)) { Icon(Icons.Rounded.PlayArrow, null); Text("Продолжить") }
+                OutlinedButton(onClick = { perform({ repository.resumeOuting(outing.id) }, null) }, shape = DikoraTokens.controlRadius) { Icon(Icons.Rounded.PlayArrow, null); Text("Продолжить") }
             }
         }
         if (outing.status != OutingStatus.COMPLETED) {
-            Button(onClick = { creatingEvent = true }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(52.dp), shape = RoundedCornerShape(16.dp)) {
+            Button(onClick = { creatingEvent = true }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
                 Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(7.dp)); Text("Добавить событие")
             }
-            OutlinedButton(onClick = { showFinish = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(16.dp)) {
+            DikoraSecondaryButton(onClick = { showFinish = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Icon(Icons.Rounded.CheckCircle, null); Spacer(Modifier.width(7.dp)); Text("Завершить выезд")
             }
         }
         Spacer(Modifier.height(22.dp))
         Text("ХРОНОЛОГИЯ · ${detail?.events?.size ?: 0}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.1.sp)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(DikoraTokens.spaceSmall))
         if (detail?.events.isNullOrEmpty()) {
-            Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Text("События выезда появятся здесь. Добавляй заметки, результаты и фотографии.", modifier = Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
@@ -375,26 +432,29 @@ private fun JournalDetailScreen(
                     onDelete = { deletingEvent = eventWithPhotos.event },
                     onPhotoClick = { viewingPhoto = it }
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(DikoraTokens.spaceSmall))
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(DikoraTokens.pageGutter))
         TextButton(onClick = { showDeleteOuting = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.DeleteOutline, null, tint = MaterialTheme.colorScheme.error)
             Text("  Удалить выезд", color = MaterialTheme.colorScheme.error)
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(DikoraTokens.pageGutter))
     }
 
     if (editingOuting) OutingFormDialog(
         initial = outing,
         defaultKind = outing.kind,
+        savedPlaces = savedPlaces,
+        initialPlaceId = outingLinkResult?.second,
+        initialLinkKnown = outingLinkResult?.first == true,
         onDismiss = { editingOuting = false },
         onSave = { values ->
-            perform({ repository.updateOuting(outing.id, values.kind, values.title, values.startedAt, values.place, values.note, values.finalComment) }) { editingOuting = false }
+            perform({ repository.updateOuting(outing.id, values.kind, values.title, values.startedAt, values.place, values.note, values.finalComment, values.placeLinkChange) }) { editingOuting = false }
         },
         onAutoSave = { values ->
-            perform({ repository.updateOuting(outing.id, values.kind, values.title, values.startedAt, values.place, values.note, values.finalComment) }, null)
+            perform({ repository.updateOuting(outing.id, values.kind, values.title, values.startedAt, values.place, values.note, values.finalComment, values.placeLinkChange) }, null)
         }
     )
     if (showFinish) FinishOutingDialog(outing.finalComment.orEmpty(), onDismiss = { showFinish = false }) { comment ->
@@ -453,7 +513,7 @@ private fun JournalEventCard(
     onPhotoClick: (JournalPhotoEntity) -> Unit
 ) {
     val event = item.event
-    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(15.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(event.type.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -469,7 +529,7 @@ private fun JournalEventCard(
                     item.photos.forEachIndexed { index, photo ->
                         Surface(
                             onClick = { onPhotoClick(photo) },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = DikoraTokens.subtleRadius,
                             color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
                         ) {
                             Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -505,21 +565,31 @@ private fun eventSummary(event: JournalEventEntity): List<String> = buildList {
 private fun OutingFormDialog(
     initial: OutingEntity?,
     defaultKind: OutingKind,
+    savedPlaces: List<PlaceEntry>,
+    initialPlaceId: String?,
+    initialLinkKnown: Boolean,
+    prefill: PlannerJournalLaunch? = null,
     onDismiss: () -> Unit,
     onSave: (OutingFormValues) -> Unit,
     onAutoSave: ((OutingFormValues) -> Unit)? = null
 ) {
-    var kind by remember(initial?.id) { mutableStateOf(initial?.kind ?: defaultKind) }
-    var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
-    var place by remember(initial?.id) { mutableStateOf(initial?.place.orEmpty()) }
+    var kind by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.kind ?: prefill?.type?.toJournalKind() ?: defaultKind) }
+    var title by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.title ?: prefill?.title.orEmpty()) }
+    var place by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.place ?: prefill?.placeName.orEmpty()) }
     var note by remember(initial?.id) { mutableStateOf(initial?.note.orEmpty()) }
     var finalComment by remember(initial?.id) { mutableStateOf(initial?.finalComment.orEmpty()) }
     var startedAt by remember(initial?.id) { mutableLongStateOf(initial?.startedAt ?: System.currentTimeMillis()) }
+    var selectedSavedPlaceId by remember(initial?.id, initialPlaceId) { mutableStateOf(initialPlaceId) }
+    var savedPlaceTouched by remember(initial?.id) { mutableStateOf(false) }
+    var showSavedPlaceMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
-    fun currentValues() = OutingFormValues(kind, title.trim(), startedAt, place, note, finalComment)
+    fun currentValues() = OutingFormValues(
+        kind, title.trim(), startedAt, place, note, finalComment, selectedSavedPlaceId,
+        if (initial == null || savedPlaceTouched) PlaceLinkChange.Set(selectedSavedPlaceId) else PlaceLinkChange.Keep
+    )
 
-    LaunchedEffect(initial?.id, kind, title, startedAt, place, note, finalComment) {
+    LaunchedEffect(initial?.id, kind, title, startedAt, place, note, finalComment, selectedSavedPlaceId) {
         if (initial != null && initial.status != OutingStatus.COMPLETED && title.isNotBlank()) {
             delay(700)
             onAutoSave?.invoke(currentValues())
@@ -537,13 +607,48 @@ private fun OutingFormDialog(
                     }
                 }
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Название выезда *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                OutlinedButton(onClick = { showDatePicker = true }, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
                     Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.width(8.dp)); Text("Начало: ${formatDateTime(startedAt)}")
                 }
-                OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
                     Icon(Icons.Rounded.Timer, null); Spacer(Modifier.width(8.dp)); Text("Изменить время")
                 }
                 OutlinedTextField(value = place, onValueChange = { place = it }, label = { Text("Место (необязательно)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Box {
+                    OutlinedButton(onClick = { showSavedPlaceMenu = true }, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
+                        Text(
+                            selectedSavedPlaceId?.let { id ->
+                                savedPlaces.firstOrNull { it.id == id }?.name ?: "Сохранённое место недоступно"
+                            } ?: "Без связи с сохранённым местом",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    DropdownMenu(expanded = showSavedPlaceMenu, onDismissRequest = { showSavedPlaceMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Без связи с сохранённым местом") },
+                            onClick = {
+                                selectedSavedPlaceId = null
+                                savedPlaceTouched = true
+                                showSavedPlaceMenu = false
+                            }
+                        )
+                        savedPlaces.forEach { savedPlace ->
+                            DropdownMenuItem(
+                                text = { Text(savedPlace.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = {
+                                    selectedSavedPlaceId = savedPlace.id
+                                    savedPlaceTouched = true
+                                    showSavedPlaceMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Text("Связь с местом хранится отдельно от дневника и остаётся на устройстве.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (initial != null && !initialLinkKnown) {
+                    Text("Хранилище связей не читается. Текущая связь будет сохранена без изменений.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Заметка (необязательно)") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
                 if (initial?.status == OutingStatus.COMPLETED) {
                     OutlinedTextField(value = finalComment, onValueChange = { finalComment = it }, label = { Text("Итоговый комментарий") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
@@ -599,7 +704,9 @@ private data class OutingFormValues(
     val startedAt: Long,
     val place: String,
     val note: String,
-    val finalComment: String
+    val finalComment: String,
+    val savedPlaceId: String?,
+    val placeLinkChange: PlaceLinkChange
 )
 
 @Composable
@@ -611,7 +718,7 @@ private fun FinishOutingDialog(initialComment: String, onDismiss: () -> Unit, on
         text = {
             Column {
                 Text("Запись и события останутся в дневнике. Добавь итог, если хочешь.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(DikoraTokens.spaceSmall))
                 OutlinedTextField(value = comment, onValueChange = { comment = it }, label = { Text("Итоговый комментарий") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
             }
         },
@@ -628,10 +735,10 @@ private fun EventEditorDialog(
     onDismiss: () -> Unit,
     onSave: (JournalEventDraft, List<Uri>) -> Unit
 ) {
-    val options = if (kind == OutingKind.FISHING) {
-        listOf(JournalEventType.NOTE, JournalEventType.PHOTO, JournalEventType.FISHING_RESULT, JournalEventType.PLACE)
-    } else {
-        listOf(JournalEventType.NOTE, JournalEventType.PHOTO, JournalEventType.HUNT_OBSERVATION, JournalEventType.PLACE)
+    val options = when (kind) {
+        OutingKind.FISHING -> listOf(JournalEventType.NOTE, JournalEventType.PHOTO, JournalEventType.FISHING_RESULT, JournalEventType.PLACE)
+        OutingKind.HUNTING -> listOf(JournalEventType.NOTE, JournalEventType.PHOTO, JournalEventType.HUNT_OBSERVATION, JournalEventType.PLACE)
+        OutingKind.REST -> listOf(JournalEventType.NOTE, JournalEventType.PHOTO, JournalEventType.PLACE)
     }
     var type by remember(event?.id) { mutableStateOf(event?.type ?: JournalEventType.NOTE) }
     var title by remember(event?.id) { mutableStateOf(event?.title.orEmpty()) }
@@ -680,7 +787,7 @@ private fun EventEditorDialog(
                     else -> Unit
                 }
                 OutlinedTextField(value = comment, onValueChange = { comment = it }, label = { Text("Комментарий / заметка") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
-                OutlinedButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+                OutlinedButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
                     Icon(Icons.Rounded.Image, null); Spacer(Modifier.width(8.dp)); Text("Добавить фотографии")
                 }
                 val totalPhotos = existingPhotoCount + photoUris.size
@@ -744,7 +851,7 @@ private fun PhotoViewerDialog(file: File, onDismiss: () -> Unit) {
         }.getOrNull()
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.94f).heightIn(max = 680.dp), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface) {
+        Surface(Modifier.fillMaxWidth(0.94f).heightIn(max = 680.dp), shape = DikoraTokens.cardRadius, color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("Закрыть") }
                 if (bitmap != null) Image(bitmap = bitmap, contentDescription = "Фотография выезда", modifier = Modifier.fillMaxWidth().weight(1f))
@@ -754,8 +861,11 @@ private fun PhotoViewerDialog(file: File, onDismiss: () -> Unit) {
     }
 }
 
-private fun kindIcon(kind: OutingKind) = if (kind == OutingKind.FISHING) Icons.Rounded.Water else Icons.Rounded.Terrain
-private val ColorWhite get() = androidx.compose.ui.graphics.Color.White
+private fun kindIcon(kind: OutingKind) = when (kind) {
+    OutingKind.FISHING -> Icons.Rounded.Water
+    OutingKind.HUNTING -> Icons.Rounded.Terrain
+    OutingKind.REST -> Icons.Rounded.Place
+}
 private val dateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale("ru"))
 private fun formatDateTime(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(dateTimeFormatter)
 
