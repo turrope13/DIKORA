@@ -54,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -316,6 +317,10 @@ private fun KnowledgeEmptyState(title: String) {
     }
 }
 
+private fun assignProducedBitmap(scope: MutableState<Bitmap?>, bitmap: Bitmap?) {
+    scope.value = bitmap
+}
+
 @Composable
 private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -324,9 +329,10 @@ private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
         key1 = path,
         producer = {
             value = null
-            value = withContext(Dispatchers.IO) {
+            val loadedBitmap = withContext(Dispatchers.IO) {
                 runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
             }
+            assignProducedBitmap(this, loadedBitmap)
         }
     )
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)

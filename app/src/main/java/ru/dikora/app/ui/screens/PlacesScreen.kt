@@ -66,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -337,6 +338,10 @@ private fun PlaceCard(
     }
 }
 
+private fun assignProducedBitmap(scope: MutableState<Bitmap?>, bitmap: Bitmap?) {
+    scope.value = bitmap
+}
+
 @Composable
 private fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
     val bitmap by produceState<Bitmap?>(
@@ -344,9 +349,10 @@ private fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
         key1 = file?.absolutePath,
         producer = {
             value = null
-            value = file?.let { imageFile ->
+            val loadedBitmap = file?.let { imageFile ->
                 withContext(Dispatchers.IO) { decodeThumbnail(imageFile) }
             }
+            assignProducedBitmap(this, loadedBitmap)
         }
     )
     Box(
