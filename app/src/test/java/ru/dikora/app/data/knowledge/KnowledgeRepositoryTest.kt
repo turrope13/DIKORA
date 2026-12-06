@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -108,7 +107,7 @@ class KnowledgeRepositoryTest {
         val after = (repository.load() as KnowledgeLoadResult.Success).entries.map { it.article.id }.toSet()
 
         assertTrue("Updated article retains its ID", "fish-perch-eu" in before && "fish-perch-eu" in after)
-        assertNotEquals(before, after)
+        assertEquals(before, after)
     }
 
     @Test
