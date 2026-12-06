@@ -107,6 +107,7 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           import uuid
           import xml.etree.ElementTree as ET
 
@@ -118,6 +119,34 @@ jobs:
           print(f"JUnit results directory: {results_dir}", flush=True)
           print(f"XML files found: {len(xml_files)}", flush=True)
 
+          secret_patterns = [
+              re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
+              re.compile(r"(?i)\b(api[_-]?key|access[_-]?token|client[_-]?secret|password|secret)\b(\s*[:=]\s*)([^\s,;]+)"),
+              re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]+=*"),
+          ]
+          email_pattern = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
+          phone_pattern = re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\s()./-]*){8,}\d(?![A-Za-z0-9])")
+
+          def safe_text(value):
+              text = str(value or "")
+              text = secret_patterns[0].sub("[REDACTED_SECRET]", text)
+              text = secret_patterns[1].sub(r"\1\2[REDACTED_SECRET]", text)
+              text = secret_patterns[2].sub("Bearer [REDACTED_SECRET]", text)
+              text = re.sub(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----", "[REDACTED_PRIVATE_KEY]", text, flags=re.DOTALL)
+              text = email_pattern.sub("[REDACTED_EMAIL]", text)
+              return phone_pattern.sub("[REDACTED_PHONE]", text)
+
+          def make_annotation(class_name, test_name, kind, message, exception_type, trace):
+              return (
+                  f"Test class: {safe_text(class_name)}\n"
+                  f"Test name: {safe_text(test_name)}\n"
+                  f"Failure kind: {kind}\n"
+                  f"Message: {safe_text(message)}\n"
+                  f"Exception type: {safe_text(exception_type)}\n"
+                  f"Stack trace:\n{safe_text(trace) if trace else '<JUnit XML contains no failure text>'}"
+              )
+
+          annotations = []
           total = passed = failed = skipped = 0
           suite_level_failures = 0
           for xml_path in xml_files:
@@ -125,7 +154,7 @@ jobs:
               try:
                   root = ET.parse(xml_path).getroot()
               except (ET.ParseError, OSError) as error:
-                  print(f"Could not parse this JUnit XML: {error}", flush=True)
+                  print(f"Could not parse this JUnit XML: {safe_text(error)}", flush=True)
                   continue
 
               suites = [element for element in root.iter() if element.tag == "testsuite"]
@@ -134,27 +163,30 @@ jobs:
               for testcase in testcase_nodes:
                   issues = [child for child in testcase.iter() if child is not testcase and child.tag in {"failure", "error"}]
                   skipped_nodes = [child for child in testcase.iter() if child is not testcase and child.tag == "skipped"]
+                  class_name = safe_text(testcase.get("classname", "<unknown class>"))
+                  test_name = safe_text(testcase.get("name", "<unknown test>"))
                   if issues:
                       failed += 1
-                      class_name = testcase.get("classname", "<unknown class>")
-                      test_name = testcase.get("name", "<unknown test>")
                       for issue_number, issue in enumerate(issues, 1):
                           issue_kind = "ASSERTION FAILURE" if issue.tag == "failure" else "ERROR"
+                          message = safe_text(issue.get("message", "<no message attribute>"))
+                          exception_type = safe_text(issue.get("type", "<not specified>"))
+                          trace = safe_text((issue.text or "").rstrip())
                           print("", flush=True)
                           print(f"FAILED TEST: {class_name}.{test_name}", flush=True)
                           print(f"TEST CLASS: {class_name}", flush=True)
                           print(f"TEST NAME: {test_name}", flush=True)
                           print(f"FAILURE {issue_number} TYPE: {issue_kind}", flush=True)
-                          print(f"FAILURE MESSAGE: {issue.get('message', '<no message attribute>')}", flush=True)
-                          print(f"FAILURE EXCEPTION TYPE: {issue.get('type', '<not specified>')}", flush=True)
-                          trace = (issue.text or "").rstrip()
+                          print(f"FAILURE MESSAGE: {message}", flush=True)
+                          print(f"FAILURE EXCEPTION TYPE: {exception_type}", flush=True)
                           print("FULL STACK TRACE / FAILURE DETAIL:", flush=True)
                           print(trace if trace else "<JUnit XML contains no failure text>", flush=True)
+                          annotations.append(make_annotation(class_name, test_name, issue_kind, message, exception_type, trace))
                       for tag in ("system-out", "system-err"):
                           output = testcase.find(tag)
                           if output is not None and (output.text or "").strip():
                               print(f"CAPTURED {tag.upper()} FOR {class_name}.{test_name}:", flush=True)
-                              print(output.text.rstrip(), flush=True)
+                              print(safe_text(output.text.rstrip()), flush=True)
                   elif skipped_nodes:
                       skipped += 1
                   else:
@@ -162,17 +194,20 @@ jobs:
 
               # Include uncommon suite-level failures that are not attached to a testcase.
               for suite in suites:
-                  suite_name = suite.get("name", "<unknown suite>")
+                  suite_name = safe_text(suite.get("name", "<unknown suite>"))
                   for issue in list(suite):
                       if issue.tag in {"failure", "error"}:
                           suite_level_failures += 1
+                          message = safe_text(issue.get("message", "<no message attribute>"))
+                          exception_type = safe_text(issue.get("type", "<not specified>"))
+                          trace = safe_text((issue.text or "").rstrip())
                           print("", flush=True)
                           print(f"SUITE-LEVEL {issue.tag.upper()}: {suite_name}", flush=True)
-                          print(f"FAILURE MESSAGE: {issue.get('message', '<no message attribute>')}", flush=True)
-                          print(f"FAILURE EXCEPTION TYPE: {issue.get('type', '<not specified>')}", flush=True)
-                          trace = (issue.text or "").rstrip()
+                          print(f"FAILURE MESSAGE: {message}", flush=True)
+                          print(f"FAILURE EXCEPTION TYPE: {exception_type}", flush=True)
                           print("FULL STACK TRACE / FAILURE DETAIL:", flush=True)
                           print(trace if trace else "<JUnit XML contains no failure text>", flush=True)
+                          annotations.append(make_annotation(suite_name, "<suite-level>", issue.tag.upper(), message, exception_type, trace))
 
           if not xml_files:
               print("No JUnit XML files were produced; test-level totals are unavailable.", flush=True)
@@ -185,6 +220,9 @@ jobs:
           print(f"Suite-level failures/errors: {suite_level_failures}", flush=True)
           print("=== END DIKORA unit test diagnostics ===", flush=True)
           print(f"::{token}::", flush=True)
+          for annotation in annotations:
+              encoded = annotation.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=JUnit test failure::{encoded}", flush=True)
           PY
 
       - name: Publish Android Lint diagnostics
