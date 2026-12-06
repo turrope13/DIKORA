@@ -89,6 +89,8 @@ import ru.dikora.app.data.safety.SafetyPlanStatus
 import ru.dikora.app.data.safety.SafetyReminderScheduler
 import ru.dikora.app.data.safety.SafetyReminderState
 import ru.dikora.app.data.safety.SafetyRepository
+import ru.dikora.app.data.export.safetyPlanExportRecord
+import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.safety.SafetySnapshot
 import ru.dikora.app.data.safety.SafetyTripType
 import java.text.SimpleDateFormat
@@ -187,7 +189,7 @@ fun SafetyScreen(repository: SafetyRepository, reminderScheduler: SafetyReminder
             }
             else -> when (section) {
                 SafetySection.PLANS -> PlansSection(
-                    plans = snapshot!!.plans, busy = busy,
+                    plans = snapshot!!.plans, busy = busy, repository = repository,
                     onAdd = { planToEdit = null; showPlanForm = true },
                     onEdit = { planToEdit = it; showPlanForm = true },
                     onReturned = { plan -> mutate({ repository.setPlanStatus(plan.id, SafetyPlanStatus.RETURNED) }, { reminderScheduler.cancel(plan.id) }) },
@@ -257,7 +259,7 @@ fun SafetyScreen(repository: SafetyRepository, reminderScheduler: SafetyReminder
 
 @Composable
 private fun ColumnScope.PlansSection(
-    plans: List<SafetyPlan>, busy: Boolean,
+    plans: List<SafetyPlan>, busy: Boolean, repository: SafetyRepository,
     onAdd: () -> Unit, onEdit: (SafetyPlan) -> Unit, onReturned: (SafetyPlan) -> Unit,
     onCancel: (SafetyPlan) -> Unit, onDelete: (SafetyPlan) -> Unit, onExtend: (SafetyPlan) -> Unit
 ) {
@@ -284,6 +286,9 @@ private fun ColumnScope.PlansSection(
                     if (plan.participants.isNotBlank()) Text("Участники: ${plan.participants}", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                     if (plan.trustedContact.isNotBlank()) Text("Доверенное лицо: ${plan.trustedContact}", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                     if (plan.notes.isNotBlank()) Text(plan.notes, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LocalExportButton(
+                        request = ru.dikora.app.data.export.LocalExportRequest("SAFETY", "PLAN", plan.id, "SAFETY-${plan.title}")
+                    )
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (plan.status == SafetyPlanStatus.ACTIVE) {
                             TextButton(enabled = !busy, onClick = { onReturned(plan) }) { Icon(Icons.Rounded.CheckCircle, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Я вернулся") }

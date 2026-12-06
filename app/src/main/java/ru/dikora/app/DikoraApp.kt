@@ -83,6 +83,8 @@ import ru.dikora.app.data.safety.SafetyRepository
 import ru.dikora.app.data.safety.SharedPreferencesSafetyStorage
 import ru.dikora.app.data.journal.InternalJournalPhotoStore
 import ru.dikora.app.data.journal.JournalDatabase
+import ru.dikora.app.data.journal.JournalGearRepository
+import ru.dikora.app.data.journal.SharedPreferencesJournalGearStorage
 import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.ui.screens.GearScreen
 import ru.dikora.app.ui.screens.JournalScreen
@@ -92,6 +94,7 @@ import ru.dikora.app.ui.screens.ProfileScreen
 import ru.dikora.app.ui.screens.PlannerScreen
 import ru.dikora.app.ui.screens.KnowledgeScreen
 import ru.dikora.app.ui.screens.SafetyScreen
+import ru.dikora.app.ui.components.LocalExportCoordinatorHost
 import ru.dikora.app.ui.theme.DikoraTheme
 import ru.dikora.app.ui.theme.DikoraPalette
 import ru.dikora.app.ui.theme.DikoraTokens
@@ -113,6 +116,9 @@ fun DikoraApp() {
     val placeVisitStore = remember { PlaceVisitStore(context.applicationContext) }
     val journalRepository = remember {
         JournalRepository(JournalDatabase.get(context), InternalJournalPhotoStore(context), placeVisitStore)
+    }
+    val journalGearRepository = remember {
+        JournalGearRepository(SharedPreferencesJournalGearStorage(context.applicationContext))
     }
     val placeVisitHistorySource = remember(journalRepository) { JournalPlaceVisitHistorySource(journalRepository) }
     val gearRepository = remember {
@@ -139,7 +145,20 @@ fun DikoraApp() {
         showSplash = false
     }
 
-    DikoraTheme(darkTheme = darkTheme) {
+    LocalExportCoordinatorHost(
+        prepare = { request ->
+            when (request.module) {
+                "JOURNAL" -> ru.dikora.app.data.export.resolveJournalExport(request, journalRepository, journalGearRepository)
+                "MAP" -> ru.dikora.app.data.export.resolveMapExport(request, placeRepository)
+                "GEAR" -> ru.dikora.app.data.export.resolveGearExport(request, gearRepository)
+                "PLANNER" -> ru.dikora.app.data.export.resolvePlannerExport(request, plannerRepository)
+                "KNOWLEDGE" -> ru.dikora.app.data.export.resolveKnowledgeExport(request, knowledgeRepository)
+                "SAFETY" -> ru.dikora.app.data.export.resolveSafetyExport(request, safetyRepository)
+                else -> error("Неизвестный модуль экспорта.")
+            }
+        }
+    ) {
+      DikoraTheme(darkTheme = darkTheme) {
         val activity = context as? Activity
         val colorScheme = MaterialTheme.colorScheme
         SideEffect {
@@ -163,6 +182,7 @@ fun DikoraApp() {
                 onSelectTab = { selectedTab = it },
                 placeRepository = placeRepository,
                 journalRepository = journalRepository,
+                journalGearRepository = journalGearRepository,
                 placeVisitHistorySource = placeVisitHistorySource,
                 placeVisitStore = placeVisitStore,
                 gearRepository = gearRepository,
@@ -183,6 +203,7 @@ fun DikoraApp() {
                 }
             )
         }
+      }
     }
 }
 
@@ -264,6 +285,7 @@ private fun MainShell(
     onSelectTab: (AppTab) -> Unit,
     placeRepository: PlaceRepository,
     journalRepository: JournalRepository,
+    journalGearRepository: JournalGearRepository,
     placeVisitHistorySource: PlaceVisitHistorySource,
     placeVisitStore: PlaceVisitStore,
     gearRepository: GearRepository,
@@ -343,6 +365,8 @@ private fun MainShell(
                 )
                 AppTab.DIARY -> JournalScreen(
                     repository = journalRepository,
+                    gearRepository = gearRepository,
+                    journalGearRepository = journalGearRepository,
                     placeRepository = placeRepository,
                     placeVisitStore = placeVisitStore,
                     initialOutingId = journalDestinationId,

@@ -15,6 +15,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +112,8 @@ import ru.dikora.app.data.PlaceVisitHistoryOuting
 import ru.dikora.app.data.PlaceVisitHistorySource
 import ru.dikora.app.data.PlaceVisitLoadResult
 import ru.dikora.app.data.PlaceVisitStore
+import ru.dikora.app.data.export.mapExportRecord
+import ru.dikora.app.ui.components.LocalExportButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -222,6 +225,7 @@ fun PlacesScreen(
                         PlaceCard(
                             place = place,
                             photoFile = place.photoFileNames.firstOrNull()?.let(repository::photoFile),
+                            repository = repository,
                             onOpen = {
                                 visitLinks = placeVisitStore.load()
                                 selectedPlace = place
@@ -306,34 +310,36 @@ private suspend fun loadPlacesOnIo(repository: PlaceRepository): PlaceLoadResult
 private fun PlaceCard(
     place: PlaceEntry,
     photoFile: java.io.File?,
+    repository: PlaceRepository,
     onOpen: () -> Unit,
     onFavorite: () -> Unit
 ) {
-    Card(
-        onClick = onOpen,
-        shape = DikoraTokens.cardRadius,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            PlacePhoto(photoFile, Modifier.size(width = 82.dp, height = 76.dp))
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text(place.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(place.category.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                Text(
-                    place.description.ifBlank { place.latitude?.let { "Координаты сохранены" } ?: formatPlaceDate(place.createdAt) },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlacePhoto(photoFile, Modifier.size(width = 82.dp, height = 76.dp))
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text(place.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(place.category.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        place.description.ifBlank { place.latitude?.let { "Координаты сохранены" } ?: formatPlaceDate(place.createdAt) },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onFavorite) {
+                    Icon(
+                        if (place.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = if (place.isFavorite) "Убрать из избранного" else "В избранное",
+                        tint = if (place.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            IconButton(onClick = onFavorite) {
-                Icon(
-                    if (place.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = if (place.isFavorite) "Убрать из избранного" else "В избранное",
-                    tint = if (place.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            LocalExportButton(
+                request = ru.dikora.app.data.export.LocalExportRequest("MAP", "PLACE", place.id, "MAP-${place.name}")
+            )
         }
     }
 }

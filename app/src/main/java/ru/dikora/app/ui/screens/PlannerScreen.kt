@@ -3,6 +3,7 @@ package ru.dikora.app.ui.screens
 import ru.dikora.app.ui.theme.DikoraTokens
 import ru.dikora.app.ui.theme.DikoraModuleHeader
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,6 +90,8 @@ import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.planner.PlannerPlan
 import ru.dikora.app.data.planner.PlannerPlanDraft
 import ru.dikora.app.data.planner.PlannerRepository
+import ru.dikora.app.data.export.plannerExportRecord
+import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.planner.PlannerStatus
 import ru.dikora.app.data.planner.PlannerTripType
 import ru.dikora.app.data.planner.activePlannerGearItems
@@ -234,18 +237,18 @@ fun PlannerScreen(
                     }.sortedBy { it.startsAt }
                     Text(formatPlannerDay(selectedCalendarDate), modifier = Modifier.padding(top = 14.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     if (dayPlans.isEmpty()) PlannerEmptyState("На эту дату планов нет", "Выбери другой день или создай новый план.")
-                    dayPlans.forEach { plan -> PlannerPlanCard(plan, places, liveOutings, onOpen = { selectedPlanId = plan.id }); Spacer(Modifier.height(8.dp)) }
+                    dayPlans.forEach { plan -> PlannerPlanCard(plan, places, liveOutings, repository, onOpen = { selectedPlanId = plan.id }); Spacer(Modifier.height(8.dp)) }
                 } else {
                     Text("БЛИЖАЙШИЕ · ${visible.first.size}", modifier = Modifier.padding(top = 8.dp, bottom = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     if (visible.first.isEmpty()) PlannerEmptyState("Планов впереди нет", "Создай план поездки, добавь комплект и собери чек-лист.")
                     visible.first.forEach { plan ->
-                        PlannerPlanCard(plan, places, liveOutings, onOpen = { selectedPlanId = plan.id })
+                        PlannerPlanCard(plan, places, liveOutings, repository, onOpen = { selectedPlanId = plan.id })
                         Spacer(Modifier.height(9.dp))
                     }
                     Text("ПРОШЕДШИЕ · ${visible.second.size}", modifier = Modifier.padding(top = 15.dp, bottom = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     if (visible.second.isEmpty() && visible.first.isEmpty()) PlannerEmptyState("История пока пуста", "Прошедшие планы останутся здесь.")
                     visible.second.forEach { plan ->
-                        PlannerPlanCard(plan, places, liveOutings, onOpen = { selectedPlanId = plan.id })
+                        PlannerPlanCard(plan, places, liveOutings, repository, onOpen = { selectedPlanId = plan.id })
                         Spacer(Modifier.height(9.dp))
                     }
                 }
@@ -341,19 +344,24 @@ fun PlannerScreen(
 }
 
 @Composable
-private fun PlannerPlanCard(plan: PlannerPlan, places: List<PlaceEntry>, liveOutings: List<PlannerOutingSummary>, onOpen: () -> Unit) {
+private fun PlannerPlanCard(plan: PlannerPlan, places: List<PlaceEntry>, liveOutings: List<PlannerOutingSummary>, repository: PlannerRepository, onOpen: () -> Unit) {
     val placeName = plan.placeId?.let { id -> places.firstOrNull { it.id == id }?.name ?: "Место больше недоступно" }
-    Card(onClick = onOpen, shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(15.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(plan.type.label.uppercase(Locale("ru")), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
-                Text(plan.status.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(plan.type.label.uppercase(Locale("ru")), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+                    Text(plan.status.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(plan.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                placeName?.let { Text("⌖  $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                val outingCount = visiblePlannerOutings(plan, liveOutings).size
+                if (outingCount > 0) Text("Фактических выездов: $outingCount", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
-            Text(plan.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            placeName?.let { Text("⌖  $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            val outingCount = visiblePlannerOutings(plan, liveOutings).size
-            if (outingCount > 0) Text("Фактических выездов: $outingCount", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            LocalExportButton(
+                request = ru.dikora.app.data.export.LocalExportRequest("PLANNER", "PLAN", plan.id, "PLANNER-${plan.title}")
+            )
         }
     }
 }

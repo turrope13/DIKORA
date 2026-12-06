@@ -26,6 +26,9 @@ class JournalRepository(
     fun observeOpenOuting(): Flow<OutingEntity?> = dao.observeOpenOuting()
     fun observeOuting(id: String): Flow<OutingEntity?> = dao.observeOuting(id)
     fun observeOutingWithEvents(id: String): Flow<OutingWithEvents?> = dao.observeOutingWithEvents(id)
+    suspend fun loadOutingWithEventsForExport(id: String): OutingWithEvents? = dao.getOutingWithEventsForExport(id)
+    suspend fun loadOutingPhotosForExport(id: String): List<JournalPhotoEntity> = dao.getOutingPhotos(id)
+    fun photoFile(localFileName: String): File = photoStore.file(localFileName)
 
     suspend fun startOuting(
         kind: OutingKind,

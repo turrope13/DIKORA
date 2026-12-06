@@ -94,6 +94,8 @@ import ru.dikora.app.data.gear.GearKit
 import ru.dikora.app.data.gear.GearKitDraft
 import ru.dikora.app.data.gear.GearLoadResult
 import ru.dikora.app.data.gear.GearRepository
+import ru.dikora.app.data.export.gearKitExportRecord
+import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.gear.GearSnapshot
 import ru.dikora.app.data.gear.GearSort
 import ru.dikora.app.data.gear.filterGear
@@ -199,6 +201,8 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 GearKitsPanel(
                     kits = kits,
+                    items = snapshot?.items.orEmpty(),
+                    repository = repository,
                     onCreate = { creatingKit = true },
                     onEdit = { editingKit = it },
                     onDelete = { deletingKit = it }
@@ -368,6 +372,8 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
 @Composable
 private fun GearKitsPanel(
     kits: List<GearKit>,
+    items: List<GearItem>,
+    repository: GearRepository,
     onCreate: () -> Unit,
     onEdit: (GearKit) -> Unit,
     onDelete: (GearKit) -> Unit
@@ -390,6 +396,9 @@ private fun GearKitsPanel(
                             }
                         }
                     }
+                    LocalExportButton(
+                        request = ru.dikora.app.data.export.LocalExportRequest("GEAR", "KIT", kit.id, "GEAR-${kit.name}")
+                    )
                     if (!kit.isBuiltIn) {
                         IconButton(onClick = { onDelete(kit) }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить комплект", tint = MaterialTheme.colorScheme.error)

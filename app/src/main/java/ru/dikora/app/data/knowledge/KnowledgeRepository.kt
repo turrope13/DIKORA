@@ -26,6 +26,25 @@ class KnowledgeRepository(
         )
     }
 
+    /** Reads raw personal rows independently of the catalogue, preserving retired article IDs. */
+    fun loadPersonalRecords(): Result<List<KnowledgePersonalRecord>> = when (val loaded = personalStorage.load()) {
+        is KnowledgePersonalLoadResult.Success -> Result.success(loaded.records)
+        is KnowledgePersonalLoadResult.Failure -> Result.failure(IllegalStateException(loaded.message))
+    }
+
+    /** Reads the raw personal record by stable ID, including records whose article left the catalogue. */
+    fun loadPersonalRecord(articleId: String): Result<KnowledgePersonalRecord> {
+        if (articleId.isBlank()) return Result.failure(IllegalArgumentException("ID статьи указан неверно."))
+        return when (val loaded = personalStorage.load()) {
+            is KnowledgePersonalLoadResult.Success -> {
+                val matches = loaded.records.filter { it.articleId == articleId }
+                if (matches.size > 1) Result.failure(IllegalStateException("Личная запись имеет неоднозначный ID."))
+                else Result.success(matches.singleOrNull() ?: KnowledgePersonalRecord(articleId))
+            }
+            is KnowledgePersonalLoadResult.Failure -> Result.failure(IllegalStateException(loaded.message))
+        }
+    }
+
     fun openArticle(articleId: String): Result<KnowledgeEntry> {
         val article = when (val loaded = load()) {
             is KnowledgeLoadResult.Success -> loaded.entries.firstOrNull { it.article.id == articleId }?.article

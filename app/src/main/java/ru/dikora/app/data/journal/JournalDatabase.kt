@@ -180,6 +180,10 @@ interface JournalDao {
     @Query("SELECT * FROM journal_outings WHERE id = :id LIMIT 1")
     fun observeOutingWithEvents(id: String): Flow<OutingWithEvents?>
 
+    @Transaction
+    @Query("SELECT * FROM journal_outings WHERE id = :id LIMIT 1")
+    suspend fun getOutingWithEventsForExport(id: String): OutingWithEvents?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertOuting(outing: OutingEntity)
 

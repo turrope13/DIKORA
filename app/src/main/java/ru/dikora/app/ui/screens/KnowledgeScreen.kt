@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,9 @@ import ru.dikora.app.data.knowledge.KnowledgeCategory
 import ru.dikora.app.data.knowledge.KnowledgeEntry
 import ru.dikora.app.data.knowledge.KnowledgeLoadResult
 import ru.dikora.app.data.knowledge.KnowledgeRepository
+import ru.dikora.app.data.knowledge.KnowledgePersonalRecord
+import ru.dikora.app.data.export.knowledgePersonalExportRecord
+import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.knowledge.recentKnowledge
 import ru.dikora.app.data.knowledge.searchKnowledge
 import java.text.SimpleDateFormat
@@ -93,6 +97,7 @@ fun KnowledgeScreen(repository: KnowledgeRepository, onBack: () -> Unit) {
     var entries by remember(repository) { mutableStateOf<List<KnowledgeEntry>?>(null) }
     var catalogRevision by remember(repository) { mutableStateOf(0) }
     var personalWarning by remember(repository) { mutableStateOf<String?>(null) }
+    var rawPersonalRecords by remember(repository) { mutableStateOf<List<KnowledgePersonalRecord>>(emptyList()) }
     var catalogWarning by remember(repository) { mutableStateOf<String?>(null) }
     var loadError by remember(repository) { mutableStateOf<String?>(null) }
     var selectedArticleId by remember { mutableStateOf<String?>(null) }
@@ -111,6 +116,11 @@ fun KnowledgeScreen(repository: KnowledgeRepository, onBack: () -> Unit) {
                 entries = result.entries
                 catalogRevision = result.catalogRevision
                 personalWarning = result.personalWarning
+                val rawPersonal = withContext(Dispatchers.IO) { repository.loadPersonalRecords() }
+                rawPersonalRecords = rawPersonal.getOrElse { error ->
+                    personalWarning = error.message ?: "Не удалось прочитать личные записи."
+                    emptyList()
+                }
                 catalogWarning = result.catalogWarning
                 loadError = null
             }
@@ -201,6 +211,7 @@ fun KnowledgeScreen(repository: KnowledgeRepository, onBack: () -> Unit) {
                 visibleEntries.forEach { entry ->
                     KnowledgeArticleCard(
                         entry = entry,
+                        repository = repository,
                         personalWritable = personalWarning == null,
                         onOpen = {
                             scope.launch {
@@ -217,6 +228,24 @@ fun KnowledgeScreen(repository: KnowledgeRepository, onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(9.dp))
                 }
+                val currentArticleIds = allEntries.mapTo(mutableSetOf()) { it.article.id }
+                val retiredRecords = rawPersonalRecords.filterNot { it.articleId in currentArticleIds }
+                if (retiredRecords.isNotEmpty()) {
+                    Text("ЛИЧНЫЕ ЗАПИСИ БЕЗ СТАТЬИ В ТЕКУЩЕМ КАТАЛОГЕ", modifier = Modifier.padding(top = 12.dp, bottom = 7.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    retiredRecords.forEach { record ->
+                        Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                            Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                                Text("ID статьи: ${record.articleId}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("${if (record.isFavorite) "В избранном" else "Не в избранном"} · ${if (record.isSavedOffline) "сохранено офлайн" else "не сохранено офлайн"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (record.note.isNotBlank()) Text(record.note, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                LocalExportButton(
+                                    request = ru.dikora.app.data.export.LocalExportRequest("KNOWLEDGE", "PERSONAL_RECORD", record.articleId, "KNOWLEDGE-${record.articleId}", requiresStoredPersonalRow = true)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -227,24 +256,34 @@ fun KnowledgeScreen(repository: KnowledgeRepository, onBack: () -> Unit) {
 @Composable
 private fun KnowledgeArticleCard(
     entry: KnowledgeEntry,
+    repository: KnowledgeRepository,
     personalWritable: Boolean,
     onOpen: () -> Unit,
     onFavorite: (Boolean) -> Unit
 ) {
-    Card(onClick = onOpen, shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 5.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(shape = DikoraTokens.controlRadius, color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)) {
-                Icon(categoryIcon(entry.article.category), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(10.dp).size(22.dp))
+    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 5.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    onClick = onOpen,
+                    shape = DikoraTokens.controlRadius,
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
+                ) {
+                    Icon(categoryIcon(entry.article.category), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(10.dp).size(22.dp))
+                }
+                Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(horizontal = 11.dp)) {
+                    Text(entry.article.category.label.uppercase(Locale("ru")), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(entry.article.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(entry.article.summary, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (entry.article.isArchived) Text("Архивная версия", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(enabled = personalWritable, onClick = { onFavorite(!entry.personal.isFavorite) }) {
+                    Text(if (entry.personal.isFavorite) "★" else "☆", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                }
             }
-            Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
-                Text(entry.article.category.label.uppercase(Locale("ru")), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(entry.article.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(entry.article.summary, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (entry.article.isArchived) Text("Архивная версия", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-            }
-            TextButton(enabled = personalWritable, onClick = { onFavorite(!entry.personal.isFavorite) }) {
-                Text(if (entry.personal.isFavorite) "★" else "☆", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-            }
+            LocalExportButton(
+                request = ru.dikora.app.data.export.LocalExportRequest("KNOWLEDGE", "PERSONAL_RECORD", entry.article.id, "KNOWLEDGE-${entry.article.id}")
+            )
         }
     }
 }
