@@ -320,9 +320,10 @@ private fun KnowledgeEmptyState(title: String) {
 private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
-        value = withContext(Dispatchers.IO) {
+        val loadedBitmap = withContext(Dispatchers.IO) {
             runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
         }
+        this.value = loadedBitmap
     }
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
 }

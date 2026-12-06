@@ -711,7 +711,8 @@ private fun GearKitEditorDialog(
 @Composable
 private fun GearPhotoThumb(file: File?, modifier: Modifier = Modifier) {
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = file?.absolutePath) {
-        value = file?.let { photo -> withContext(Dispatchers.IO) { decodeGearThumbnail(photo) } }
+        val loadedBitmap = file?.let { photo -> withContext(Dispatchers.IO) { decodeGearThumbnail(photo) } }
+        this.value = loadedBitmap
     }
     Box(modifier.background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.1f), DikoraTokens.controlRadius), contentAlignment = Alignment.Center) {
         if (bitmap != null) {

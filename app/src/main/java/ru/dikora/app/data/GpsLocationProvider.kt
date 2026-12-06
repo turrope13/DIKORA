@@ -1,12 +1,15 @@
 package ru.dikora.app.data
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -23,9 +26,13 @@ object GpsFixPolicy {
 }
 
 class GpsLocationProvider(context: Context) {
-    private val locationManager = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    private val appContext = context.applicationContext
+    private val locationManager = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
 
     suspend fun requestSingleFix(): Location = withContext(Dispatchers.Main.immediate) {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException("Нет разрешения на точную геолокацию.")
+        }
         val manager = locationManager ?: error("Сервис геолокации недоступен на устройстве.")
         val gpsEnabled = manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
         check(gpsEnabled) { "Включи GPS в настройках устройства и повтори попытку." }
@@ -58,6 +65,9 @@ class GpsLocationProvider(context: Context) {
                     listener,
                     Looper.getMainLooper()
                 )
+            } catch (error: SecurityException) {
+                runCatching { manager.removeUpdates(listener) }
+                if (continuation.isActive) continuation.resumeWithException(error)
             } catch (error: Throwable) {
                 runCatching { manager.removeUpdates(listener) }
                 if (continuation.isActive) continuation.resumeWithException(error)

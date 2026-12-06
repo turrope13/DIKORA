@@ -125,6 +125,9 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                 }
                 val scheduler = SafetyReminderScheduler(context)
                 if (!scheduler.notificationsAllowed()) return@Thread
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) return@Thread
                 val notificationManager = NotificationManagerCompat.from(context)
                 val openIntent = Intent(context, MainActivity::class.java)
                 val content = PendingIntent.getActivity(context, planId.hashCode(), openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -138,7 +141,13 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .build()
-                runCatching { notificationManager.notify((planId + kind).hashCode(), notification) }
+                try {
+                    notificationManager.notify((planId + kind).hashCode(), notification)
+                } catch (_: SecurityException) {
+                    // Permission can be revoked after the check above.
+                } catch (_: Exception) {
+                    // A failed reminder must not crash the receiver.
+                }
             } finally {
                 pending.finish()
             }
