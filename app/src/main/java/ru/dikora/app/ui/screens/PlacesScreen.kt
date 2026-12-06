@@ -352,7 +352,7 @@ private fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
             val loadedBitmap = file?.let { imageFile ->
                 withContext(Dispatchers.IO) { decodeThumbnail(imageFile) }
             }
-            assignProducedBitmap(this, loadedBitmap)
+            value = loadedBitmap
         }
     )
     Box(
