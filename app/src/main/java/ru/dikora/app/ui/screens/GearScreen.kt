@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProduceStateScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -708,11 +709,14 @@ private fun GearKitEditorDialog(
     )
 }
 
+private suspend fun produceGearBitmap(scope: ProduceStateScope<Bitmap?>, file: File?) {
+    scope.value = file?.let { photo -> withContext(Dispatchers.IO) { decodeGearThumbnail(photo) } }
+}
+
 @Composable
 private fun GearPhotoThumb(file: File?, modifier: Modifier = Modifier) {
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = file?.absolutePath) {
-        val loadedBitmap = file?.let { photo -> withContext(Dispatchers.IO) { decodeGearThumbnail(photo) } }
-        this.value = loadedBitmap
+        produceGearBitmap(this, file)
     }
     Box(modifier.background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.1f), DikoraTokens.controlRadius), contentAlignment = Alignment.Center) {
         if (bitmap != null) {

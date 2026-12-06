@@ -7,6 +7,7 @@ import ru.dikora.app.ui.theme.DikoraInputField
 import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraErrorState
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
@@ -54,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProduceStateScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -316,14 +318,17 @@ private fun KnowledgeEmptyState(title: String) {
     }
 }
 
+private suspend fun produceKnowledgeBitmap(scope: ProduceStateScope<Bitmap?>, context: Context, path: String) {
+    scope.value = withContext(Dispatchers.IO) {
+        runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
+    }
+}
+
 @Composable
 private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
-        val loadedBitmap = withContext(Dispatchers.IO) {
-            runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
-        }
-        this.value = loadedBitmap
+        produceKnowledgeBitmap(this, context, path)
     }
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
 }

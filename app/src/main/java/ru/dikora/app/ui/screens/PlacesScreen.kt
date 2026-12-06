@@ -66,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProduceStateScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -337,13 +338,16 @@ private fun PlaceCard(
     }
 }
 
+private suspend fun producePlaceBitmap(scope: ProduceStateScope<Bitmap?>, file: java.io.File?) {
+    scope.value = file?.let { imageFile ->
+        withContext(Dispatchers.IO) { decodeThumbnail(imageFile) }
+    }
+}
+
 @Composable
 private fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
     val bitmap by produceState<Bitmap?>(initialValue = null, key1 = file?.absolutePath) {
-        val loadedBitmap = file?.let { imageFile ->
-            withContext(Dispatchers.IO) { decodeThumbnail(imageFile) }
-        }
-        this.value = loadedBitmap
+        producePlaceBitmap(this, file)
     }
     Box(
         modifier.clip(DikoraTokens.controlRadius).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)),
