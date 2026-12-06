@@ -9,6 +9,15 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Checks to run'
+        required: true
+        default: full
+        type: choice
+        options:
+          - full
+          - lint_only
 
 permissions:
   contents: read
@@ -81,9 +90,20 @@ jobs:
           cache-provider: basic
 
       - name: Generate Gradle wrapper
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'full' }}
         run: gradle wrapper --gradle-version 8.9
 
+      # The lint-only path uses the Gradle 8.9 distribution installed above and must not run
+      # the separate `gradle wrapper` task.
+      - name: Prepare Gradle launcher for lint-only mode
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'lint_only' }}
+        shell: bash
+        run: |
+          printf '%s\n' '#!/usr/bin/env sh' 'exec gradle "$@"' > ./gradlew
+          chmod +x ./gradlew
+
       - name: Run unit tests, Android lint and build debug APK
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'full' }}
         shell: bash
         run: |
           set +e
@@ -100,6 +120,13 @@ jobs:
             tail -n 80 "$RUNNER_TEMP/gradle-output.log"
           fi
           exit "$result"
+
+      - name: Run Android Lint only
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'lint_only' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/lint-only-gradle-output.log"
 
       - name: Print all unit test failures and totals
         if: always()
@@ -272,7 +299,7 @@ jobs:
           retention-days: 7
 
       - name: Upload debug APK
-        if: success()
+        if: ${{ success() && (github.event_name != 'workflow_dispatch' || inputs.mode == 'full') }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: dikora-debug-apk
