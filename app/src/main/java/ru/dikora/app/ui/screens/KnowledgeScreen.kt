@@ -319,12 +319,16 @@ private fun KnowledgeEmptyState(title: String) {
 @Composable
 private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = path) {
-        value = null
-        value = withContext(Dispatchers.IO) {
-            runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
+    val bitmap by produceState<Bitmap?>(
+        initialValue = null,
+        key1 = path,
+        producer = {
+            value = null
+            value = withContext(Dispatchers.IO) {
+                runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            }
         }
-    }
+    )
     if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
 }
 

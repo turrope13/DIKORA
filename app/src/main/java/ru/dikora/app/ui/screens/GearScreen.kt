@@ -710,10 +710,14 @@ private fun GearKitEditorDialog(
 
 @Composable
 private fun GearPhotoThumb(file: File?, modifier: Modifier = Modifier) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = file?.absolutePath) {
-        value = null
-        value = file?.let { photo -> withContext(Dispatchers.IO) { decodeGearThumbnail(photo) } }
-    }
+    val bitmap by produceState<Bitmap?>(
+        initialValue = null,
+        key1 = file?.absolutePath,
+        producer = {
+            value = null
+            value = file?.let { photo -> withContext(Dispatchers.IO) { decodeGearThumbnail(photo) } }
+        }
+    )
     Box(modifier.background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.1f), DikoraTokens.controlRadius), contentAlignment = Alignment.Center) {
         if (bitmap != null) {
             Image(bitmap!!.asImageBitmap(), contentDescription = "Фото снаряжения", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

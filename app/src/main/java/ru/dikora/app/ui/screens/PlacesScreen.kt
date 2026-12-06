@@ -339,12 +339,16 @@ private fun PlaceCard(
 
 @Composable
 private fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = file?.absolutePath) {
-        value = null
-        value = file?.let { imageFile ->
-            withContext(Dispatchers.IO) { decodeThumbnail(imageFile) }
+    val bitmap by produceState<Bitmap?>(
+        initialValue = null,
+        key1 = file?.absolutePath,
+        producer = {
+            value = null
+            value = file?.let { imageFile ->
+                withContext(Dispatchers.IO) { decodeThumbnail(imageFile) }
+            }
         }
-    }
+    )
     Box(
         modifier.clip(DikoraTokens.controlRadius).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center
