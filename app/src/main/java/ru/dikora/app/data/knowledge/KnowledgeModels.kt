@@ -9,8 +9,33 @@ enum class KnowledgeCategory(val label: String) {
 }
 
 enum class KnowledgeSourceStatus(val label: String) {
-    REFERENCE("Справочный материал; проверь региональные сведения"),
-    NEEDS_VERIFICATION("Требует проверки по официальному источнику")
+    REFERENCE("Справочный материал · не подтверждён как проверенный"),
+    NEEDS_VERIFICATION("Требует проверки"),
+    PARTIALLY_VERIFIED("Проверен частично"),
+    VERIFIED("Проверен по указанным источникам"),
+    OUTDATED("Устарел · требуется актуализация"),
+    WITHDRAWN("Снят с публикации")
+}
+
+enum class KnowledgeMaterialType(val label: String) {
+    SPECIES_PROFILE("Профиль вида"),
+    IDENTIFICATION_GUIDE("Определение и признаки"),
+    GEAR_GUIDE("Снаряжение"),
+    PRACTICAL_GUIDE("Практическое руководство"),
+    SEASONAL_OVERVIEW("Сезонный обзор"),
+    SAFETY_GUIDE("Безопасность"),
+    REGULATORY_GUIDE("Правила и законодательство")
+}
+
+/** A presentation classification derived from the existing V1 category; no catalog data is invented. */
+fun KnowledgeCategory.materialType(): KnowledgeMaterialType = when (this) {
+    KnowledgeCategory.FISH, KnowledgeCategory.BIRDS, KnowledgeCategory.MAMMALS, KnowledgeCategory.PLANTS -> KnowledgeMaterialType.SPECIES_PROFILE
+    KnowledgeCategory.TRACKS -> KnowledgeMaterialType.IDENTIFICATION_GUIDE
+    KnowledgeCategory.GEAR -> KnowledgeMaterialType.GEAR_GUIDE
+    KnowledgeCategory.GUIDES -> KnowledgeMaterialType.PRACTICAL_GUIDE
+    KnowledgeCategory.SEASONAL -> KnowledgeMaterialType.SEASONAL_OVERVIEW
+    KnowledgeCategory.SAFETY -> KnowledgeMaterialType.SAFETY_GUIDE
+    KnowledgeCategory.REGULATIONS -> KnowledgeMaterialType.REGULATORY_GUIDE
 }
 
 data class KnowledgeArticle(
@@ -73,17 +98,29 @@ fun searchKnowledge(
     query: String = "",
     category: KnowledgeCategory? = null,
     favoritesOnly: Boolean = false,
-    offlineOnly: Boolean = false
+    offlineOnly: Boolean = false,
+    materialType: KnowledgeMaterialType? = null,
+    regionQuery: String = "",
+    seasonQuery: String = "",
+    sourceStatus: KnowledgeSourceStatus? = null
 ): List<KnowledgeEntry> {
     val normalized = query.trim().lowercase(Locale.ROOT)
+    val normalizedRegion = regionQuery.trim().lowercase(Locale.ROOT)
+    val normalizedSeason = seasonQuery.trim().lowercase(Locale.ROOT)
     return entries.asSequence()
         .filter { category == null || it.article.category == category }
+        .filter { materialType == null || it.article.category.materialType() == materialType }
+        .filter { sourceStatus == null || it.article.sourceStatus == sourceStatus }
         .filter { !favoritesOnly || it.personal.isFavorite }
         .filter { !offlineOnly || it.personal.isSavedOffline }
+        .filter { entry -> normalizedRegion.isBlank() || entry.article.regionalNotes.lowercase(Locale.ROOT).contains(normalizedRegion) }
+        .filter { entry -> normalizedSeason.isBlank() || entry.article.seasonalNotes.lowercase(Locale.ROOT).contains(normalizedSeason) }
         .filter { entry ->
             normalized.isBlank() || listOf(
-                entry.article.title, entry.article.summary, entry.article.body,
-                entry.article.regionalNotes, entry.article.seasonalNotes, entry.article.sourceTitle
+                entry.article.id, entry.article.title, entry.article.category.label,
+                entry.article.category.materialType().label, entry.article.summary, entry.article.body,
+                entry.article.regionalNotes, entry.article.seasonalNotes, entry.article.sourceTitle,
+                entry.article.sourceUrl.orEmpty(), entry.article.sourceStatus.label, entry.personal.note
             ).any { it.lowercase(Locale.ROOT).contains(normalized) }
         }
         .sortedWith(compareBy<KnowledgeEntry> { it.article.category.ordinal }.thenBy { it.article.title.lowercase(Locale.ROOT) })

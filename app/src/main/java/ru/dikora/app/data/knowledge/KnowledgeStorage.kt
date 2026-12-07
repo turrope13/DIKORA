@@ -219,6 +219,9 @@ private fun validateCatalog(catalog: KnowledgeCatalog) {
         require(article.sourceUrl == null || article.sourceUrl.startsWith("https://")) { "Ссылка источника должна использовать HTTPS." }
         require(article.catalogRevision in 1..catalog.revision) { "Версия статьи не соответствует каталогу." }
         require(article.verifiedAt == null || article.verifiedAt > 0L) { "Дата проверки источника указана неверно." }
+        if (article.sourceStatus == KnowledgeSourceStatus.VERIFIED) {
+            require(article.sourceUrl != null && article.verifiedAt != null) { "Проверенный материал должен иметь ссылку на источник и дату проверки." }
+        }
     }
 }
 

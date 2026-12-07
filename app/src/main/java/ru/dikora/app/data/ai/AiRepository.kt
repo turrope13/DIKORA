@@ -1,0 +1,101 @@
+package ru.dikora.app.data.ai
+
+import java.util.UUID
+
+/** AI Core: coordinates permission-aware context reads, deterministic local analysis and history writes. */
+class AiRepository(
+    private val storage: AiStorage,
+    private val gateway: AiContextGateway,
+    private val engine: AiLocalEngine = AiLocalEngine()
+) {
+    fun load(): AiLoadResult = storage.load()
+
+    fun updatePreferences(transform: (AiPreferences) -> AiPreferences): AiWriteResult = storage.update { snapshot ->
+        val next = transform(snapshot.preferences)
+        require(next.maxConversations in 5..AiStorage.MAX_CONVERSATIONS) { "Лимит истории должен быть от 5 до ${AiStorage.MAX_CONVERSATIONS} диалогов." }
+        require(snapshot.conversations.size <= next.maxConversations) { "Сначала удали диалоги вручную или установи лимит выше; история не очищается автоматически." }
+        snapshot.copy(preferences = next)
+    }
+
+    fun createConversation(context: AiLaunchContext = AiLaunchContext()): AiWriteResult = storage.update { snapshot ->
+        val now = System.currentTimeMillis()
+        val fresh = AiConversation(context = context, title = context.title?.take(100)?.ifBlank { null } ?: "Новый диалог", createdAt = now, updatedAt = now)
+        require(snapshot.conversations.size < snapshot.preferences.maxConversations) { "Достигнут лимит диалогов. Удали ненужный диалог вручную перед созданием нового." }
+        snapshot.copy(conversations = listOf(fresh) + snapshot.conversations)
+    }
+
+    fun deleteConversation(id: String): AiWriteResult = storage.update { snapshot ->
+        require(snapshot.conversations.count { it.id == id } == 1) { "Диалог не найден или его ID неоднозначен." }
+        snapshot.copy(conversations = snapshot.conversations.filterNot { it.id == id })
+    }
+
+    fun clearConversationContext(id: String): AiWriteResult = storage.update { snapshot ->
+        val conversation = snapshot.conversations.singleOrNull { it.id == id } ?: error("Диалог не найден.")
+        val now = System.currentTimeMillis()
+        val resetAt = maxOf(now, (conversation.messages.maxOfOrNull { it.createdAt } ?: 0L) + 1L)
+        val changed = conversation.copy(context = AiLaunchContext(), contextResetAt = resetAt, updatedAt = maxOf(resetAt, conversation.updatedAt + 1L))
+        snapshot.copy(conversations = snapshot.conversations.map { if (it.id == id) changed else it })
+    }
+
+    fun clearHistory(): AiWriteResult = storage.clearHistory()
+
+    fun hideInsight(key: String, hidden: Boolean): AiWriteResult = storage.update { snapshot ->
+        require(key.length in 1..80) { "ID вывода AI некорректен." }
+        val changed = if (hidden) snapshot.preferences.hiddenInsightKeys + key else snapshot.preferences.hiddenInsightKeys - key
+        snapshot.copy(preferences = snapshot.preferences.copy(hiddenInsightKeys = changed))
+    }
+
+    fun rateAnswer(conversationId: String, messageId: String, rating: AiAnswerRating): AiWriteResult = storage.update { snapshot ->
+        val conversation = snapshot.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог не найден.")
+        require(conversation.messages.count { it.id == messageId && it.role == AiMessageRole.ASSISTANT } == 1) { "Ответ AI не найден." }
+        val changed = conversation.copy(messages = conversation.messages.map { if (it.id == messageId) it.copy(rating = rating) else it }, updatedAt = System.currentTimeMillis())
+        snapshot.copy(conversations = snapshot.conversations.map { if (it.id == conversationId) changed else it })
+    }
+
+    suspend fun ask(conversationId: String, prompt: String, mode: AiMode): AiWriteResult {
+        val question = sanitizeAiText(prompt).trim()
+        require(question.isNotBlank()) { "Напиши вопрос." }
+        val before = (storage.load() as? AiLoadResult.Success)?.snapshot ?: return AiWriteResult.Failure((storage.load() as? AiLoadResult.Failure)?.message ?: "Не удалось прочитать историю AI.")
+        val conversation = before.conversations.singleOrNull { it.id == conversationId }
+            ?: return AiWriteResult.Failure("Диалог AI больше не найден. Создай новый диалог.")
+        if (conversation.messages.size + 2 > AiStorage.MAX_MESSAGES_PER_CONVERSATION) return AiWriteResult.Failure("Диалог достиг лимита ${AiStorage.MAX_MESSAGES_PER_CONVERSATION} сообщений. Создай новый диалог; история не удалена.")
+        val preferences = before.preferences.copy(mode = mode)
+        val requested = engine.requestedModule(question, mode, conversation.context)
+        val context = try { gateway.read(preferences, conversation.context, requested, analyzeAll = mode == AiMode.DATA, relatedModules = relatedModulesFor(requested ?: conversation.context.module)) }
+        catch (error: Exception) { AiContextRead(emptyList(), listOf(error.message ?: "Не удалось прочитать разрешённые источники."), emptySet()) }
+        val previous = conversation.messages.filter { it.role == AiMessageRole.USER && it.createdAt >= (conversation.contextResetAt ?: 0L) }.takeLast(5).map { it.text }
+        val answer = engine.answer(question, mode, conversation.context, context, previous)
+        val now = maxOf(System.currentTimeMillis(), conversation.contextResetAt ?: 0L)
+        val user = AiMessage(role = AiMessageRole.USER, text = question, createdAt = now)
+        val answerText = answer.text + if (answer.insufficientData) "\n\nОграничение: данных мало или результат неполный; не делай уверенный вывод." else ""
+        val response = AiMessage(role = AiMessageRole.ASSISTANT, text = sanitizeAiText(answerText, AiStorage.MAX_MESSAGE_LENGTH), createdAt = now + 1,
+            sources = answer.sources.take(AiStorage.MAX_SOURCES), evidenceSummary = sanitizeAiText(answer.evidenceSummary, 500))
+        return storage.update { latest ->
+            val current = latest.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог удалён до сохранения ответа.")
+            require(current.messages == conversation.messages) { "Диалог изменился во время поиска. Перечитай его перед следующим запросом." }
+            val title = if (current.messages.isEmpty()) question.take(72).ifBlank { "Диалог AI" } else current.title
+            val updated = current.copy(title = title, updatedAt = maxOf(now + 1, current.updatedAt + 1L), context = current.context, messages = current.messages + user + response)
+            latest.copy(preferences = latest.preferences.copy(mode = mode), conversations = (latest.conversations.map { if (it.id == conversationId) updated else it }).sortedByDescending { it.updatedAt })
+        }
+    }
+
+    suspend fun loadInsights(): Pair<List<AiAnswer>, List<String>> {
+        val snapshot = (storage.load() as? AiLoadResult.Success)?.snapshot ?: return emptyList<AiAnswer>() to listOf("Не удалось прочитать настройки AI.")
+        val context = gateway.read(snapshot.preferences, AiLaunchContext(), requested = null, analyzeAll = true)
+        return engine.insights(context).filterNot { answer -> answer.insightKey?.let { it in snapshot.preferences.hiddenInsightKeys } == true } to context.warnings
+    }
+
+    private fun relatedModulesFor(module: AiModule?): Set<AiModule> = when (module) {
+        AiModule.MAP -> setOf(AiModule.JOURNAL)
+        AiModule.JOURNAL -> setOf(AiModule.MAP, AiModule.GEAR, AiModule.WEATHER)
+        AiModule.GEAR -> setOf(AiModule.PLANNER, AiModule.JOURNAL)
+        AiModule.PLANNER -> setOf(AiModule.GEAR, AiModule.MAP, AiModule.JOURNAL, AiModule.WEATHER)
+        AiModule.WEATHER -> setOf(AiModule.MAP, AiModule.JOURNAL)
+        else -> emptySet()
+    }
+
+    companion object {
+        const val MAX_USER_MESSAGE_LENGTH = AiStorage.MAX_MESSAGE_LENGTH
+        fun newId(): String = UUID.randomUUID().toString()
+    }
+}

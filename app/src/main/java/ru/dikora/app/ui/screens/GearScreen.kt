@@ -37,6 +37,8 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -88,6 +90,10 @@ import kotlinx.coroutines.withContext
 import ru.dikora.app.data.gear.GearCategory
 import ru.dikora.app.data.gear.GearCondition
 import ru.dikora.app.data.gear.GearDirection
+import ru.dikora.app.data.gear.GearFavoriteStore
+import ru.dikora.app.data.gear.GearMaintenanceEntry
+import ru.dikora.app.data.gear.GearMaintenanceLoadResult
+import ru.dikora.app.data.gear.GearMaintenanceStore
 import ru.dikora.app.data.gear.GearDraft
 import ru.dikora.app.data.gear.GearItem
 import ru.dikora.app.data.gear.GearKit
@@ -99,6 +105,10 @@ import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.gear.GearSnapshot
 import ru.dikora.app.data.gear.GearSort
 import ru.dikora.app.data.gear.filterGear
+import ru.dikora.app.data.journal.JournalGearListResult
+import ru.dikora.app.data.journal.JournalGearRepository
+import ru.dikora.app.data.planner.PlannerLoadResult
+import ru.dikora.app.data.planner.PlannerRepository
 import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
@@ -107,12 +117,34 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
+fun GearScreen(
+    repository: GearRepository,
+    favoriteStore: GearFavoriteStore,
+    maintenanceStore: GearMaintenanceStore,
+    plannerRepository: PlannerRepository,
+    journalGearRepository: JournalGearRepository,
+    onBack: () -> Unit,
+    initialItemId: String? = null,
+    onInitialItemConsumed: () -> Unit = {},
+    initialKitId: String? = null,
+    onInitialKitConsumed: () -> Unit = {},
+    initialCreateRequest: Int = 0,
+    onInitialCreateConsumed: () -> Unit = {},
+    onOpenRelatedOuting: (String) -> Unit = {},
+    onOpenRelatedPlans: (String) -> Unit = {}
+) {
     var snapshot by remember(repository) { mutableStateOf<GearSnapshot?>(null) }
+    var favoriteIds by remember(favoriteStore) { mutableStateOf<Set<String>>(emptySet()) }
+    var favoriteError by remember(favoriteStore) { mutableStateOf<String?>(null) }
+    var maintenanceEntries by remember(maintenanceStore) { mutableStateOf<List<GearMaintenanceEntry>>(emptyList()) }
+    var maintenanceError by remember(maintenanceStore) { mutableStateOf<String?>(null) }
+    var plannerLoad by remember(plannerRepository) { mutableStateOf<PlannerLoadResult?>(null) }
+    var journalGearLoad by remember(journalGearRepository) { mutableStateOf<JournalGearListResult?>(null) }
     var loadError by remember(repository) { mutableStateOf<String?>(null) }
     var loading by remember(repository) { mutableStateOf(true) }
     var photoBytes by remember(repository) { mutableLongStateOf(0L) }
     var showKits by remember { mutableStateOf(false) }
+    var initialKitQuery by remember { mutableStateOf("") }
     var editingItem by remember { mutableStateOf<GearItem?>(null) }
     var creatingItem by remember { mutableStateOf(false) }
     var selectedItem by remember { mutableStateOf<GearItem?>(null) }
@@ -122,6 +154,10 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf<GearDirection?>(null) }
     var category by remember { mutableStateOf<GearCategory?>(null) }
+    var conditionFilter by remember { mutableStateOf<GearCondition?>(null) }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    var recentlyAddedOnly by remember { mutableStateOf(false) }
+    var groupByCategory by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(GearSort.NAME) }
     var showSortMenu by remember { mutableStateOf(false) }
     var mutationInProgress by remember { mutableStateOf(false) }
@@ -133,10 +169,22 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
             loading = true
             try {
                 val loaded = withContext(Dispatchers.IO) {
-                    repository.load() to runCatching { repository.photoBytes() }.getOrDefault(0L)
+                    Triple(
+                        repository.load() to runCatching { repository.photoBytes() }.getOrDefault(0L),
+                        runCatching { favoriteStore.load().getOrThrow() },
+                        Triple(maintenanceStore.load(), plannerRepository.load(), journalGearRepository.loadAll())
+                    )
                 }
-                photoBytes = loaded.second
-                when (val result = loaded.first) {
+                photoBytes = loaded.first.second
+                loaded.second.onSuccess { favoriteIds = it; favoriteError = null }
+                    .onFailure { favoriteError = it.message ?: "Не удалось прочитать избранное." }
+                when (val history = loaded.third.first) {
+                    is GearMaintenanceLoadResult.Success -> { maintenanceEntries = history.entries; maintenanceError = null }
+                    is GearMaintenanceLoadResult.Failure -> maintenanceError = history.message
+                }
+                plannerLoad = loaded.third.second
+                journalGearLoad = loaded.third.third
+                when (val result = loaded.first.first) {
                     is GearLoadResult.Success -> {
                         snapshot = result.snapshot
                         loadError = null
@@ -172,13 +220,48 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
     }
 
     LaunchedEffect(repository) { reload() }
+    LaunchedEffect(initialItemId, snapshot) {
+        val targetId = initialItemId ?: return@LaunchedEffect
+        val loaded = snapshot ?: return@LaunchedEffect
+        selectedItem = loaded.items.singleOrNull { it.id == targetId }
+        if (selectedItem == null) snackbar.showSnackbar("Предмет GEAR не найден. Данные и связи не изменены.")
+        onInitialItemConsumed()
+    }
+    LaunchedEffect(initialKitId, snapshot) {
+        val targetId = initialKitId ?: return@LaunchedEffect
+        val loaded = snapshot ?: return@LaunchedEffect
+        val target = loaded.kits.singleOrNull { it.id == targetId }
+        if (target == null) snackbar.showSnackbar("Комплект GEAR не найден. Данные не изменены.")
+        else { showKits = true; initialKitQuery = target.name }
+        onInitialKitConsumed()
+    }
+    LaunchedEffect(initialCreateRequest, snapshot, loadError) {
+        if (initialCreateRequest > 0 && snapshot != null && loadError == null) {
+            showKits = false
+            editingItem = null
+            selectedItem = null
+            creatingItem = true
+            onInitialCreateConsumed()
+        }
+    }
 
     val items = snapshot?.items.orEmpty()
     val kits = snapshot?.kits.orEmpty()
     val availableCategories = GearCategory.entries.filter { selected ->
         direction == null || selected.isAvailableFor(direction!!)
     }
-    val visibleItems = filterGear(items, query, direction, category, sort)
+    val filteredItems = filterGear(
+        items = items,
+        query = query,
+        direction = direction,
+        category = category,
+        sort = sort,
+        condition = conditionFilter,
+        favoritesOnly = favoritesOnly,
+        favoriteIds = favoriteIds
+    )
+    val recentThreshold = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+    val visibleItems = filteredItems.filter { !recentlyAddedOnly || it.createdAt >= recentThreshold }
 
     Column(Modifier.fillMaxSize()) {
         DikoraModuleHeader(
@@ -205,7 +288,10 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
                     repository = repository,
                     onCreate = { creatingKit = true },
                     onEdit = { editingKit = it },
-                    onDelete = { deletingKit = it }
+                    onDelete = { deletingKit = it },
+                    onCopy = { kit -> runMutation({ repository.saveKit(GearKitDraft(null, "${kit.name} — копия", kit.itemIds.toSet())).getOrThrow() }) },
+                    onOpenRelatedPlans = onOpenRelatedPlans,
+                    initialQuery = initialKitQuery
                 )
             }
         } else {
@@ -213,7 +299,7 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
                 DikoraSearchField(
                     value = query,
                     onValueChange = { query = it },
-                    label = "Поиск по названию, бренду или модели",
+                    label = "Название, бренд, модель или описание",
                     modifier = Modifier.padding(top = DikoraTokens.spaceSmall)
                 )
                 Spacer(Modifier.height(8.dp))
@@ -236,8 +322,43 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
                         FilterChip(selected = category == option, onClick = { category = if (category == option) null else option }, label = { Text(option.label) })
                     }
                 }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    FilterChip(selected = conditionFilter == null, onClick = { conditionFilter = null }, label = { Text("Все состояния") })
+                    GearCondition.entries.forEach { option ->
+                        FilterChip(selected = conditionFilter == option, onClick = { conditionFilter = if (conditionFilter == option) null else option }, label = { Text(option.label) })
+                    }
+                    FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly; if (favoritesOnly) recentlyAddedOnly = false }, label = { Text("★ Избранное · ${favoriteIds.size}") })
+                    FilterChip(selected = recentlyAddedOnly, onClick = { recentlyAddedOnly = !recentlyAddedOnly; if (recentlyAddedOnly) favoritesOnly = false }, label = { Text("Новые · ${items.count { it.createdAt >= recentThreshold }}") })
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    shape = DikoraTokens.cardRadius,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Сводка каталога", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${items.size} предметов · ${GearCategory.entries.count { c -> items.any { it.category == c } }} категорий · ${GearDirection.entries.count { d -> items.any { it.direction == d } }} направлений",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        val knownCost = items.mapNotNull(GearItem::cost).takeIf { it.isNotEmpty() }?.sum()
+                        Text(
+                            "${kits.size} комплектов · ${favoriteIds.count { id -> items.any { it.id == id } }} избранных · ${items.count { item -> kits.none { item.id in it.itemIds } }} без комплекта",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            if (knownCost == null) "Стоимость не указана ни для одного предмета"
+                            else "Сумма сохранённых стоимостей: ${formatCost(knownCost)} · без учёта предметов без указанной стоимости",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                favoriteError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                maintenanceError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Найдено: ${visibleItems.size}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Найдено: ${visibleItems.size} из ${items.size}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FilterChip(selected = groupByCategory, onClick = { groupByCategory = !groupByCategory }, label = { Text(if (groupByCategory) "По категориям" else "Без групп") })
                     Box {
                         TextButton(onClick = { showSortMenu = true }) { Text(sort.label) }
                         DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
@@ -253,9 +374,25 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
                         body = if (items.isEmpty()) "Добавь удилища, одежду, оптику и другое снаряжение — всё останется на устройстве." else "Измени поиск или фильтры, чтобы увидеть предметы."
                     )
                 } else {
-                    visibleItems.forEach { item ->
-                        GearItemCard(item, repository, onClick = { selectedItem = item })
-                        Spacer(Modifier.height(DikoraTokens.spaceSmall))
+                    val sections: Map<GearCategory?, List<GearItem>> = if (groupByCategory) visibleItems.groupBy { it.category } else mapOf(null to visibleItems)
+                    sections.forEach { (section, sectionItems) ->
+                        if (section != null) Text("${section.label} · ${sectionItems.size}", modifier = Modifier.padding(top = 8.dp, bottom = 5.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        sectionItems.forEach { item ->
+                            GearItemCard(
+                                item = item,
+                                repository = repository,
+                                favorite = item.id in favoriteIds,
+                                onFavorite = {
+                                    scope.launch {
+                                        runCatching { withContext(Dispatchers.IO) { favoriteStore.setFavorite(item.id, item.id !in favoriteIds).getOrThrow() } }
+                                            .onSuccess { favoriteIds = it; favoriteError = null }
+                                            .onFailure { favoriteError = it.message ?: "Не удалось сохранить избранное." }
+                                    }
+                                },
+                                onClick = { selectedItem = item }
+                            )
+                            Spacer(Modifier.height(DikoraTokens.spaceSmall))
+                        }
                     }
                 }
                 Text(
@@ -315,6 +452,22 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
             item = item,
             kits = kits.filter { item.id in it.itemIds },
             repository = repository,
+            favorite = item.id in favoriteIds,
+            relatedPlans = (plannerLoad as? PlannerLoadResult.Success)?.plans.orEmpty().filter { plan -> kits.any { it.id in plan.gearKitIds } },
+            journalGearResult = journalGearLoad,
+            maintenanceEntries = maintenanceEntries.filter { it.gearItemId == item.id },
+            maintenanceLoadError = maintenanceError,
+            maintenanceStore = maintenanceStore,
+            onFavorite = {
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { favoriteStore.setFavorite(item.id, item.id !in favoriteIds).getOrThrow() } }
+                        .onSuccess { favoriteIds = it; favoriteError = null }
+                        .onFailure { favoriteError = it.message ?: "Не удалось сохранить избранное." }
+                }
+            },
+            onMaintenanceAdded = ::reload,
+            onOpenRelatedPlans = onOpenRelatedPlans,
+            onOpenRelatedOuting = onOpenRelatedOuting,
             onDismiss = { selectedItem = null },
             onEdit = { editingItem = item; selectedItem = null },
             onDelete = {
@@ -348,7 +501,13 @@ fun GearScreen(repository: GearRepository, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { deletingKit = null },
             title = { Text("Удалить комплект?") },
-            text = { Text("Комплект «${kit.name}» будет удалён. Предметы останутся в общем инвентаре.") },
+            text = {
+                val related = (plannerLoad as? PlannerLoadResult.Success)?.plans.orEmpty().filter { kit.id in it.gearKitIds }
+                Text(buildString {
+                    append("Комплект «${kit.name}» будет удалён. Предметы останутся в общем инвентаре.")
+                    if (related.isNotEmpty()) append("\n\nСсылки на него есть в планах: ${related.joinToString { it.title }}. Исторические снимки JOURNAL останутся без изменений.")
+                })
+            },
             confirmButton = {
                 TextButton(onClick = {
                     runMutation({ repository.deleteKit(kit.id).getOrThrow() }) { deletingKit = null }
@@ -376,39 +535,52 @@ private fun GearKitsPanel(
     repository: GearRepository,
     onCreate: () -> Unit,
     onEdit: (GearKit) -> Unit,
-    onDelete: (GearKit) -> Unit
+    onDelete: (GearKit) -> Unit,
+    onCopy: (GearKit) -> Unit,
+    onOpenRelatedPlans: (String) -> Unit,
+    initialQuery: String = ""
 ) {
+    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
+    var customOnly by remember { mutableStateOf(false) }
+    val filteredKits = kits.filter { kit ->
+        val memberSearchText = kit.itemIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
+            .joinToString(" ") { "${it.name} ${it.category.label} ${it.brand.orEmpty()} ${it.model.orEmpty()}" }
+        (!customOnly || !kit.isBuiltIn) && (query.isBlank() || kit.name.contains(query.trim(), ignoreCase = true) || memberSearchText.contains(query.trim(), ignoreCase = true))
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
         Text("Комплекты собирают вещи вместе, не дублируя предметы.", modifier = Modifier.padding(top = 14.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        kits.forEach { kit ->
+        DikoraSearchField(value = query, onValueChange = { query = it }, label = "Найти комплект", modifier = Modifier.padding(bottom = 7.dp))
+        FilterChip(selected = customOnly, onClick = { customOnly = !customOnly }, label = { Text(if (customOnly) "Мои комплекты" else "Все комплекты") })
+        filteredKits.forEach { kit ->
             Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        onClick = { onEdit(kit) },
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
-                        Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Surface(onClick = { onEdit(kit) }, color = MaterialTheme.colorScheme.surface) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Build, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.padding(start = 11.dp).weight(1f)) {
                                 Text(kit.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text("${kit.itemIds.size} предметов · ${if (kit.isBuiltIn) "встроенный" else "мой комплект"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val memberNames = kit.itemIds.mapNotNull { id -> items.firstOrNull { it.id == id }?.name }
+                                if (memberNames.isNotEmpty()) Text(memberNames.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
-                    LocalExportButton(
-                        request = ru.dikora.app.data.export.LocalExportRequest("GEAR", "KIT", kit.id, "GEAR-${kit.name}")
-                    )
-                    if (!kit.isBuiltIn) {
-                        IconButton(onClick = { onDelete(kit) }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить комплект", tint = MaterialTheme.colorScheme.error)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        LocalExportButton(request = ru.dikora.app.data.export.LocalExportRequest("GEAR", "KIT", kit.id, "GEAR-${kit.name}"))
+                        TextButton(onClick = { onOpenRelatedPlans(kit.id) }) { Text("Планы") }
+                        TextButton(onClick = { onCopy(kit) }) { Text("Копировать") }
+                        if (!kit.isBuiltIn) {
+                            TextButton(onClick = { onDelete(kit) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                Text("Удалить", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
             }
             Spacer(Modifier.height(9.dp))
         }
-        if (kits.isEmpty()) GearEmptyState("Комплектов пока нет", "Создай свой набор для рыбалки, охоты или похода.")
+        if (filteredKits.isEmpty()) GearEmptyState(if (kits.isEmpty()) "Комплектов пока нет" else "Комплекты не найдены", "Создай комплект или измени поиск и фильтры.")
         Button(onClick = onCreate, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 20.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Создать комплект")
         }
@@ -416,7 +588,7 @@ private fun GearKitsPanel(
 }
 
 @Composable
-private fun GearItemCard(item: GearItem, repository: GearRepository, onClick: () -> Unit) {
+private fun GearItemCard(item: GearItem, repository: GearRepository, favorite: Boolean, onFavorite: () -> Unit, onClick: () -> Unit) {
     Card(onClick = onClick, shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
             GearPhotoThumb(item.photoFileName?.let { runCatching { repository.photoFile(it) }.getOrNull() }, Modifier.size(76.dp))
@@ -426,6 +598,13 @@ private fun GearItemCard(item: GearItem, repository: GearRepository, onClick: ()
                 Text("${item.condition.label} · ${item.quantity} шт.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val brandModel = listOfNotNull(item.brand, item.model).joinToString(" · ")
                 if (brandModel.isNotBlank()) Text(brandModel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = onFavorite) {
+                Icon(
+                    if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (favorite) "Убрать из избранного" else "В избранное",
+                    tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -448,16 +627,40 @@ private fun GearItemDetailsDialog(
     item: GearItem,
     kits: List<GearKit>,
     repository: GearRepository,
+    favorite: Boolean,
+    relatedPlans: List<ru.dikora.app.data.planner.PlannerPlan>,
+    journalGearResult: JournalGearListResult?,
+    maintenanceEntries: List<GearMaintenanceEntry>,
+    maintenanceLoadError: String?,
+    maintenanceStore: GearMaintenanceStore,
+    onFavorite: () -> Unit,
+    onMaintenanceAdded: () -> Unit,
+    onOpenRelatedPlans: (String) -> Unit,
+    onOpenRelatedOuting: (String) -> Unit,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     var confirmDelete by remember(item.id) { mutableStateOf(false) }
+    var showMaintenanceEditor by remember(item.id) { mutableStateOf(false) }
+    var maintenanceSummary by remember(item.id) { mutableStateOf("") }
+    var maintenanceNotes by remember(item.id) { mutableStateOf("") }
+    var maintenanceDate by remember(item.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    var showMaintenanceDatePicker by remember(item.id) { mutableStateOf(false) }
+    var maintenanceSaveError by remember(item.id) { mutableStateOf<String?>(null) }
+    var maintenanceSaving by remember(item.id) { mutableStateOf(false) }
+    val relatedOutingIds = (journalGearResult as? JournalGearListResult.Success)?.records.orEmpty().values
+        .filter { record -> record.items.any { it.id == item.id } || record.kit?.items?.any { it.id == item.id } == true }
+        .map { it.outingId }.distinct()
+    val maintenanceScope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item.name, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                IconButton(onClick = onFavorite) {
+                    Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = if (favorite) "Убрать из избранного" else "В избранное")
+                }
                 IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, contentDescription = "Редактировать") }
             }
         },
@@ -476,6 +679,39 @@ private fun GearItemDetailsDialog(
                 GearDetailLine("Добавлено", formatGearDate(item.createdAt))
                 GearDetailLine("Изменено", formatGearDate(item.updatedAt))
                 if (kits.isNotEmpty()) GearDetailLine("Комплекты", kits.joinToString { it.name })
+                if (relatedPlans.isNotEmpty()) {
+                    Text("Связанные планы", modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    relatedPlans.forEach { plan ->
+                        TextButton(onClick = { onOpenRelatedPlans(kits.firstOrNull { it.id in plan.gearKitIds }?.id.orEmpty()) }) {
+                            Text("${plan.title} · ${plan.status.label}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                Text("Отметки в исторических выездах JOURNAL", modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                when (journalGearResult) {
+                    null -> Text("Загружаем локальную историю GEAR…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    is JournalGearListResult.Failure -> Text("История использования недоступна: ${journalGearResult.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    is JournalGearListResult.Success -> if (relatedOutingIds.isEmpty()) {
+                        Text("Предмет не найден в сохранённых снимках выездов. Это не доказывает, что он не использовался.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Text("Предмет явно отмечен в ${relatedOutingIds.size} исторических снимке(ах). Это отметка JOURNAL, не автоматическое распознавание использования.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        relatedOutingIds.forEach { outingId ->
+                            TextButton(onClick = { onOpenRelatedOuting(outingId) }) { Text("Открыть выезд · ${outingId.take(12)}…") }
+                        }
+                    }
+                }
+                Text("Обслуживание", modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                when {
+                    maintenanceLoadError != null -> Text("История обслуживания недоступна: $maintenanceLoadError", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    maintenanceEntries.isEmpty() -> Text("В локальном журнале нет событий обслуживания.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else -> maintenanceEntries.forEach { entry ->
+                        GearDetailLine(formatGearDate(entry.performedAt), entry.summary + if (entry.notes.isBlank()) "" else "\n${entry.notes}")
+                    }
+                }
+                maintenanceSaveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                OutlinedButton(onClick = { showMaintenanceEditor = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Добавить событие обслуживания")
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
@@ -486,13 +722,61 @@ private fun GearItemDetailsDialog(
             }
         }
     )
+    if (showMaintenanceEditor) {
+        AlertDialog(
+            onDismissRequest = { showMaintenanceEditor = false },
+            title = { Text("Записать обслуживание") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Добавляется только новое подтверждённое событие. Заметки предмета не превращаются в историю.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = { showMaintenanceDatePicker = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Rounded.CalendarMonth, null); Spacer(Modifier.width(6.dp)); Text("Дата: ${formatGearDate(maintenanceDate)}")
+                    }
+                    OutlinedTextField(value = maintenanceSummary, onValueChange = { maintenanceSummary = it }, label = { Text("Что сделано *") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                    OutlinedTextField(value = maintenanceNotes, onValueChange = { maintenanceNotes = it }, label = { Text("Дополнительные заметки") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+                    maintenanceSaveError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = maintenanceSummary.isNotBlank() && !maintenanceSaving, onClick = {
+                    val normalizedDate = Instant.ofEpochMilli(maintenanceDate).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                    maintenanceSaving = true
+                    maintenanceScope.launch {
+                        val result = withContext(Dispatchers.IO) { maintenanceStore.add(item.id, normalizedDate, maintenanceSummary, maintenanceNotes) }
+                        result.onSuccess {
+                            maintenanceSummary = ""
+                            maintenanceNotes = ""
+                            maintenanceSaveError = null
+                            showMaintenanceEditor = false
+                            onMaintenanceAdded()
+                        }.onFailure { maintenanceSaveError = it.message ?: "Не удалось сохранить событие обслуживания." }
+                        maintenanceSaving = false
+                    }
+                }) { Text(if (maintenanceSaving) "Сохраняем…" else "Сохранить событие") }
+            },
+            dismissButton = { TextButton(onClick = { showMaintenanceEditor = false }) { Text("Отмена") } }
+        )
+        if (showMaintenanceDatePicker) {
+            val picker = rememberDatePickerState(initialSelectedDateMillis = maintenanceDate)
+            DatePickerDialog(
+                onDismissRequest = { showMaintenanceDatePicker = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        picker.selectedDateMillis?.let { maintenanceDate = it }
+                        showMaintenanceDatePicker = false
+                    }) { Text("Готово") }
+                },
+                dismissButton = { TextButton(onClick = { showMaintenanceDatePicker = false }) { Text("Отмена") } }
+            ) { DatePicker(state = picker) }
+        }
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Удалить предмет?") },
             text = {
-                Text(if (kits.isEmpty()) "Предмет будет удалён из инвентаря. Это действие нельзя отменить."
-                else "Предмет входит в ${kits.size} комплект(а): ${kits.joinToString { it.name }}. Он будет удалён из комплектов и инвентаря; фото удалится только если больше нигде не используется.")
+                Text(if (kits.isEmpty()) "Предмет будет удалён из инвентаря. Это действие нельзя отменить. Фото удалится только если больше нигде не используется. Сохранённые снимки JOURNAL останутся без изменений."
+                else "Предмет входит в ${kits.size} комплект(а): ${kits.joinToString { it.name }}. Он будет удалён из комплектов и инвентаря; фото удалится только если больше нигде не используется. Сохранённые снимки JOURNAL останутся без изменений.")
             },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }

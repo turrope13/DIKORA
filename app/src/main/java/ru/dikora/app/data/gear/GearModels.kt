@@ -6,7 +6,8 @@ import java.util.UUID
 enum class GearDirection(val label: String) {
     FISHING("Рыбалка"),
     HUNTING("Охота"),
-    UNIVERSAL("Универсальное")
+    UNIVERSAL("Универсальное"),
+    CAMP_REST("Лагерь и отдых")
 }
 
 enum class GearCategory(val label: String, private val fishingOnly: Boolean = false, private val huntingOnly: Boolean = false) {
@@ -28,7 +29,7 @@ enum class GearCategory(val label: String, private val fishingOnly: Boolean = fa
     fun isAvailableFor(direction: GearDirection): Boolean = when (direction) {
         GearDirection.FISHING -> !huntingOnly
         GearDirection.HUNTING -> !fishingOnly
-        GearDirection.UNIVERSAL -> !fishingOnly && !huntingOnly
+        GearDirection.UNIVERSAL, GearDirection.CAMP_REST -> !fishingOnly && !huntingOnly
     }
 
     companion object {
@@ -107,8 +108,10 @@ data class GearSnapshot(
 
 enum class GearSort(val label: String) {
     NAME("По названию"),
-    RECENT("Сначала новые"),
-    COST("По стоимости")
+    RECENT("По дате добавления"),
+    PURCHASED("По дате покупки"),
+    COST("По стоимости"),
+    UPDATED("По последнему изменению")
 }
 
 data class GearKitDraft(val id: String?, val name: String, val itemIds: Set<String>)
@@ -131,21 +134,30 @@ fun filterGear(
     query: String = "",
     direction: GearDirection? = null,
     category: GearCategory? = null,
-    sort: GearSort = GearSort.NAME
+    sort: GearSort = GearSort.NAME,
+    condition: GearCondition? = null,
+    favoritesOnly: Boolean = false,
+    favoriteIds: Set<String> = emptySet()
 ): List<GearItem> {
     val normalized = query.trim().lowercase(Locale.ROOT)
+    val byName = compareBy<GearItem> { it.name.lowercase(Locale.ROOT) }
     return items.asSequence()
-        .filter { item -> direction == null || item.direction == direction }
+        .filter { item -> direction == null || item.direction == direction ||
+            (direction != GearDirection.UNIVERSAL && item.direction == GearDirection.UNIVERSAL) }
         .filter { item -> category == null || item.category == category }
+        .filter { item -> condition == null || item.condition == condition }
+        .filter { item -> !favoritesOnly || item.id in favoriteIds }
         .filter { item ->
-            normalized.isBlank() || listOf(item.name, item.brand.orEmpty(), item.model.orEmpty())
+            normalized.isBlank() || listOf(item.name, item.brand.orEmpty(), item.model.orEmpty(), item.description)
                 .any { it.lowercase(Locale.ROOT).contains(normalized) }
         }
         .let { sequence ->
             when (sort) {
-                GearSort.NAME -> sequence.sortedBy { it.name.lowercase(Locale.ROOT) }
-                GearSort.RECENT -> sequence.sortedWith(compareByDescending<GearItem> { it.createdAt }.thenBy { it.name.lowercase(Locale.ROOT) })
-                GearSort.COST -> sequence.sortedWith(compareBy<GearItem> { it.cost ?: Double.POSITIVE_INFINITY }.thenBy { it.name.lowercase(Locale.ROOT) })
+                GearSort.NAME -> sequence.sortedWith(byName)
+                GearSort.RECENT -> sequence.sortedWith(compareByDescending<GearItem> { it.createdAt }.then(byName))
+                GearSort.PURCHASED -> sequence.sortedWith(compareByDescending<GearItem> { it.purchasedAt ?: Long.MIN_VALUE }.then(byName))
+                GearSort.COST -> sequence.sortedWith(compareBy<GearItem> { it.cost ?: Double.POSITIVE_INFINITY }.then(byName))
+                GearSort.UPDATED -> sequence.sortedWith(compareByDescending<GearItem> { it.updatedAt }.then(byName))
             }
         }
         .toList()

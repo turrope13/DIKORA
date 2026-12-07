@@ -164,6 +164,16 @@ interface JournalDao {
     @Query("SELECT * FROM journal_outings ORDER BY startedAt DESC")
     fun observeOutings(): Flow<List<OutingEntity>>
 
+    /** Read-only bulk rows used only inside one database transaction for a backup snapshot. */
+    @Query("SELECT * FROM journal_outings ORDER BY startedAt DESC")
+    suspend fun getAllOutingsForBackup(): List<OutingEntity>
+
+    @Query("SELECT * FROM journal_events ORDER BY occurredAt ASC, id ASC")
+    suspend fun getAllEventsForBackup(): List<JournalEventEntity>
+
+    @Query("SELECT * FROM journal_photos ORDER BY addedAt ASC, id ASC")
+    suspend fun getAllPhotosForBackup(): List<JournalPhotoEntity>
+
     @Query("SELECT * FROM journal_outings WHERE status IN ('ACTIVE', 'PAUSED') LIMIT 1")
     fun observeOpenOuting(): Flow<OutingEntity?>
 
@@ -195,6 +205,9 @@ interface JournalDao {
 
     @Query("SELECT * FROM journal_events WHERE outingId = :outingId ORDER BY occurredAt DESC")
     suspend fun getEvents(outingId: String): List<JournalEventEntity>
+
+    @Query("SELECT * FROM journal_events ORDER BY occurredAt ASC")
+    suspend fun getAllEventsForAnalytics(): List<JournalEventEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEvent(event: JournalEventEntity)

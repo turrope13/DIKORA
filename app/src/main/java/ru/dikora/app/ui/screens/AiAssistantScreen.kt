@@ -1,0 +1,349 @@
+package ru.dikora.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+import ru.dikora.app.data.ai.AiAnswerRating
+import ru.dikora.app.data.ai.AiConversation
+import ru.dikora.app.data.ai.AiLaunchContext
+import ru.dikora.app.data.ai.AiLoadResult
+import ru.dikora.app.data.ai.AiMessage
+import ru.dikora.app.data.ai.AiMessageRole
+import ru.dikora.app.data.ai.AiMode
+import ru.dikora.app.data.ai.AiModule
+import ru.dikora.app.data.ai.AiRepository
+import ru.dikora.app.data.ai.AiSource
+import ru.dikora.app.data.ai.AiWriteResult
+import ru.dikora.app.ui.theme.DikoraModuleHeader
+import ru.dikora.app.ui.theme.DikoraTokens
+
+@Composable
+fun AiAssistantScreen(
+    repository: AiRepository,
+    launchContext: AiLaunchContext,
+    initialQuestion: String? = null,
+    onInitialQuestionConsumed: () -> Unit = {},
+    onBack: () -> Unit,
+    onOpenSource: (AiSource) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    var snapshot by remember { mutableStateOf<ru.dikora.app.data.ai.AiSnapshot?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var selectedConversationId by remember { mutableStateOf<String?>(null) }
+    var question by remember { mutableStateOf("") }
+    var selectedMode by remember { mutableStateOf(AiMode.LOCAL) }
+    var processing by remember { mutableStateOf(false) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+    var showPrivacy by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<AiConversation?>(null) }
+    var showClearHistory by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var showInsights by remember { mutableStateOf(false) }
+    var insights by remember { mutableStateOf<List<ru.dikora.app.data.ai.AiAnswer>>(emptyList()) }
+    var insightWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
+    var insightLoading by remember { mutableStateOf(false) }
+    var insightUpdatedAt by remember { mutableStateOf<Long?>(null) }
+    var mutationLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(launchContext) {
+        if (launchContext.module != null || launchContext.recordId != null) {
+            selectedConversationId = null
+            question = initialQuestion.orEmpty()
+            showHistory = false
+            onInitialQuestionConsumed()
+        }
+    }
+    LaunchedEffect(repository, launchContext) {
+        when (val result = withContext(Dispatchers.IO) { repository.load() }) {
+            is AiLoadResult.Success -> {
+                snapshot = result.snapshot
+                selectedMode = result.snapshot.preferences.mode
+                selectedConversationId = if (launchContext.module != null || launchContext.recordId != null) null else result.snapshot.conversations.firstOrNull()?.id
+                val insightResult = withContext(Dispatchers.IO) { repository.loadInsights() }
+                insights = insightResult.first
+                insightWarnings = insightResult.second
+                insightUpdatedAt = System.currentTimeMillis()
+            }
+            is AiLoadResult.Failure -> error = result.message
+        }
+    }
+
+    val current = snapshot
+    val conversation = current?.conversations?.singleOrNull { it.id == selectedConversationId }
+    fun runWrite(action: () -> AiWriteResult, onDone: (() -> Unit)? = null) {
+        if (mutationLoading) return
+        mutationLoading = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { action() }
+            when (result) {
+                is AiWriteResult.Saved -> { snapshot = result.snapshot; error = null; onDone?.invoke() }
+                is AiWriteResult.Failure -> error = result.message
+            }
+            mutationLoading = false
+        }
+    }
+    fun newConversation(context: AiLaunchContext = launchContext) {
+        runWrite({ repository.createConversation(context) }) { selectedConversationId = snapshot?.conversations?.firstOrNull()?.id; question = ""; showHistory = false }
+    }
+    fun send(text: String = question) {
+        val value = text.trim()
+        if (processing || value.isBlank()) return
+        var targetConversationId = selectedConversationId
+        question = ""
+        processing = true
+        activeJob = scope.launch {
+            try {
+                if (targetConversationId == null) {
+                    when (val created = withContext(Dispatchers.IO) { repository.createConversation(launchContext) }) {
+                        is AiWriteResult.Failure -> { error = created.message; return@launch }
+                        is AiWriteResult.Saved -> {
+                            snapshot = created.snapshot
+                            targetConversationId = created.snapshot.conversations.firstOrNull()?.id
+                            selectedConversationId = targetConversationId
+                        }
+                    }
+                }
+                val id = targetConversationId ?: return@launch
+                when (val result = withContext(Dispatchers.IO) { repository.ask(id, value, selectedMode) }) {
+                    is AiWriteResult.Saved -> { snapshot = result.snapshot; error = null }
+                    is AiWriteResult.Failure -> error = result.message
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                error = exception.message ?: "Локальный анализ не выполнен."
+            } finally {
+                processing = false
+                activeJob = null
+            }
+        }
+    }
+    fun loadInsights() {
+        if (insightLoading) return
+        insightLoading = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { repository.loadInsights() }
+            insights = result.first
+            insightWarnings = result.second
+            insightUpdatedAt = System.currentTimeMillis()
+            insightLoading = false
+        }
+    }
+
+    Scaffold { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            DikoraModuleHeader("DIKORA INTELLIGENCE", "Личные данные и проверяемые связи · полностью локально", Icons.Rounded.AutoAwesome, onBack)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { newConversation() }, enabled = !mutationLoading) { Text("＋ Новый диалог") }
+                TextButton(onClick = { showHistory = true }) { Text("История (${current?.conversations?.size ?: 0})") }
+                TextButton(onClick = { showPrivacy = true }) { Icon(Icons.Rounded.Tune, null); Text("Приватность") }
+                TextButton(onClick = { showInsights = true; loadInsights() }) { Text("Сводка и связи") }
+                TextButton(onClick = { if (conversation != null) runWrite({ repository.clearConversationContext(conversation.id) }) }) { Text("Сбросить контекст") }
+            }
+            error?.let { AiNotice(it, isError = true) }
+            if (current == null && error == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            } else {
+                AiNotice("Локальный помощник: правила и поиск по разрешённым данным устройства. Это не большая языковая модель; ответы ограничены сохранёнными записями. Ничего не отправляется в сеть.")
+                if (launchContext.module != null) AiNotice("Точка входа: ${launchContext.module.label}${launchContext.title?.let { " · $it" }.orEmpty()}. Контекст читается только при включённом доступе к этому модулю.")
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AiMode.entries.forEach { mode -> FilterChip(selected = selectedMode == mode, onClick = { selectedMode = mode; scope.launch { withContext(Dispatchers.IO) { repository.updatePreferences { it.copy(mode = mode) } }.also { if (it is AiWriteResult.Saved) snapshot = it.snapshot } } }, label = { Text(mode.label) }) }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "Найди статьи о следах животных" to AiMode.KNOWLEDGE,
+                        "Покажи мои последние выезды" to AiMode.DATA,
+                        "Что осталось подготовить к поездке?" to AiMode.TRIP,
+                        "Что есть для рыбалки?" to AiMode.GEAR,
+                        "Проверь заполненность плана безопасности" to AiMode.SAFETY
+                    ).forEach { (prompt, mode) -> TextButton(onClick = { selectedMode = mode; send(prompt) }, enabled = !processing) { Text(prompt, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+                }
+                if (conversation == null || conversation.messages.isEmpty()) {
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(DikoraTokens.pageGutter)) {
+                        Text("Привет!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text("Задай конкретный вопрос. Я распознаю несколько тематик, ищу локальные записи и показываю источники. При недостатке данных скажу об этом.", style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Полезные локальные действия", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Выбери режим выше или начни с энциклопедии, истории выездов, планов, инвентаря или SAFETY. Личные данные требуют отдельных разрешений.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (insights.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Последние выводы по разрешённым данным", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Снимок ${insightUpdatedAt?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: ""}; может устареть — обнови перед использованием.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            insights.take(2).forEach { insight ->
+                                AiNotice(insight.text + if (insight.insufficientData) "\nНебольшая выборка — вывод ограничен." else "")
+                                if (insight.evidenceSummary.isNotBlank()) Text("Основание и период: ${insight.evidenceSummary}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                insight.sources.take(2).forEach { source -> TextButton(onClick = { onOpenSource(source) }) { Text("Открыть ${source.module.label}: ${source.title}") } }
+                            }
+                        } else if (current?.preferences?.usePersonalData != true) {
+                            AiNotice("Личные данные по умолчанию выключены. Включи общий доступ и выбери модули в «Приватность», чтобы построить локальные выводы.")
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = DikoraTokens.pageGutterCompact), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(conversation.messages, key = AiMessage::id) { message ->
+                            AiMessageCard(message, onCopy = { clipboard.setText(AnnotatedString(message.text)) }, onSource = onOpenSource,
+                                onRate = { rating -> runWrite({ repository.rateAnswer(conversation.id, message.id, rating) }) })
+                        }
+                        if (processing) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp); Text("  Идёт реальный локальный поиск…", style = MaterialTheme.typography.bodySmall) } }
+                    }
+                }
+                if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
+                    OutlinedTextField(value = question, onValueChange = { question = it.take(AiRepository.MAX_USER_MESSAGE_LENGTH) }, modifier = Modifier.weight(1f), label = { Text("Вопрос · до ${AiRepository.MAX_USER_MESSAGE_LENGTH} символов") }, maxLines = 4, enabled = !processing)
+                    IconButton(onClick = { if (processing) activeJob?.cancel() else send() }, enabled = processing || question.isNotBlank()) {
+                        Icon(if (processing) Icons.Rounded.Stop else Icons.Rounded.Send, if (processing) "Отменить поиск" else "Отправить")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showHistory) AlertDialog(onDismissRequest = { showHistory = false }, title = { Text("История диалогов · только устройство") },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            Text("Не более ${current?.preferences?.maxConversations ?: 30} диалогов; удаление — только по твоему действию.", style = MaterialTheme.typography.bodySmall)
+            current?.conversations.orEmpty().forEach { row -> Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { selectedConversationId = row.id; selectedMode = current.preferences.mode; showHistory = false }, modifier = Modifier.weight(1f)) { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                IconButton(onClick = { deleteTarget = row }) { Icon(Icons.Rounded.DeleteOutline, "Удалить диалог") }
+            } }
+            TextButton(onClick = { showClearHistory = true }, enabled = current?.conversations?.isNotEmpty() == true) { Text("Удалить всю историю") }
+        } }, confirmButton = { TextButton(onClick = { showHistory = false }) { Text("Готово") } })
+
+    deleteTarget?.let { target -> AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("Удалить диалог?") }, text = { Text("Будут удалены сообщения и локальные источники этого диалога. Данные модулей не изменятся.") },
+        confirmButton = { TextButton(onClick = { runWrite({ repository.deleteConversation(target.id) }) { deleteTarget = null; if (selectedConversationId == target.id) selectedConversationId = null } }) { Text("Удалить") } },
+        dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }) }
+
+    if (showClearHistory) AlertDialog(onDismissRequest = { showClearHistory = false }, title = { Text("Очистить всю историю AI?") }, text = { Text("Удалятся все диалоги и локальные ответы. Профиль, настройки доступа и данные модулей останутся.") },
+        confirmButton = { TextButton(onClick = { runWrite({ repository.clearHistory() }) { selectedConversationId = null; showClearHistory = false; showHistory = false } }) { Text("Очистить историю") } },
+        dismissButton = { TextButton(onClick = { showClearHistory = false }) { Text("Отмена") } })
+
+    if (showPrivacy) AiPrivacyDialog(current?.preferences, onDismiss = { showPrivacy = false }) { changed ->
+        runWrite({ repository.updatePreferences { changed } }) { loadInsights() }
+    }
+    if (showInsights) AlertDialog(onDismissRequest = { showInsights = false }, title = { Text("DIKORA INTELLIGENCE") },
+        text = { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Обновляются при открытии или по кнопке. Расчёт: ${insightUpdatedAt?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "не выполнялся"}. Это локальный снимок, который может устареть; проверь исходные записи. Основаны на разрешённых модулях; малую выборку отмечаю отдельно. Выводы отдельно не кэшируются.", style = MaterialTheme.typography.bodySmall)
+            Text("Метки различают факты о сохранённых записях, пользовательские наблюдения, вычисленные метрики, проверки ссылок и осторожные рекомендации. Они не подтверждают события независимо; неполный или недоступный источник не считается нулём.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (insightLoading) CircularProgressIndicator()
+            if (insights.isEmpty() && !insightLoading) Text("Пока нет выводов из доступных данных. Проверь разрешения модулей и наличие записей.")
+            insights.forEach { insight ->
+                Column {
+                    AiNotice(insight.text + if (insight.insufficientData) "\nНебольшая выборка — вывод ограничен." else "")
+                    if (insight.evidenceSummary.isNotBlank()) Text("Основание и период: ${insight.evidenceSummary}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (insight.nextActions.isNotEmpty()) Text("[РЕКОМЕНДАЦИЯ · только предложение] ${insight.nextActions.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    insight.sources.forEach { source -> TextButton(onClick = { showInsights = false; onOpenSource(source) }) { Text("Открыть источник: ${source.module.label} · ${source.title}") } }
+                    insight.insightKey?.let { key -> TextButton(onClick = { runWrite({ repository.hideInsight(key, true) }) { loadInsights() } }) { Text("Скрыть этот вывод") } }
+                }
+            }
+            if (current?.preferences?.hiddenInsightKeys?.isNotEmpty() == true) TextButton(onClick = { runWrite({ repository.updatePreferences { it.copy(hiddenInsightKeys = emptySet()) } }) { loadInsights() } }) { Text("Показать скрытые выводы снова") }
+            insightWarnings.forEach { AiNotice(it, isError = true) }
+        } }, confirmButton = { TextButton(onClick = { showInsights = false }) { Text("Закрыть") } },
+        dismissButton = { TextButton(onClick = { loadInsights() }) { Text("Обновить") } })
+}
+
+@Composable
+private fun AiPrivacyDialog(preferences: ru.dikora.app.data.ai.AiPreferences?, onDismiss: () -> Unit, onChange: (ru.dikora.app.data.ai.AiPreferences) -> Unit) {
+    if (preferences == null) return
+    var local by remember(preferences) { mutableStateOf(preferences) }
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("AI · приватность и доступ") },
+        text = { Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())) {
+            AiNotice("Обработка локальная. Никакие личные данные, координаты, фото или сообщения не отправляются во внешние сервисы. Выключение общего доступа запрещает чтение данных модулей.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Switch(checked = local.usePersonalData, onCheckedChange = { local = local.copy(usePersonalData = it) })
+                Text("Разрешить анализ личных данных", Modifier.weight(1f))
+            }
+            AiModule.entries.forEach { module -> Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = module in local.enabledModules, enabled = local.usePersonalData, onCheckedChange = { enabled -> local = local.copy(enabledModules = if (enabled) local.enabledModules + module else local.enabledModules - module) })
+                Text(module.label, Modifier.weight(1f))
+            } }
+            Text("Режимы и быстрые действия не обходят эти разрешения. SAFETY-контакты и точные координаты не включаются в общие ответы; если контекст не разрешён, помощник сообщит об этом.", style = MaterialTheme.typography.bodySmall)
+        } }, confirmButton = { TextButton(onClick = { onChange(local); onDismiss() }) { Text("Сохранить локально") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable
+private fun AiMessageCard(message: AiMessage, onCopy: () -> Unit, onSource: (AiSource) -> Unit, onRate: (AiAnswerRating) -> Unit) {
+    val user = message.role == AiMessageRole.USER
+    Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(if (user) "Ты" else "DIKORA AI · локальные правила", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Text(message.text, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium)
+            if (!user) {
+                if (message.evidenceSummary.isNotBlank()) Text("Основание: ${message.evidenceSummary}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                message.sources.forEach { source -> TextButton(onClick = { onSource(source) }) { Text("${source.module.label}: ${source.title}${source.detail.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}", maxLines = 2, overflow = TextOverflow.Ellipsis) } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onCopy) { Icon(Icons.Rounded.ContentCopy, null); Text("Копировать") }
+                    TextButton(onClick = { onRate(AiAnswerRating.USEFUL) }) { Text(if (message.rating == AiAnswerRating.USEFUL) "✓ Полезно" else "Полезно") }
+                    TextButton(onClick = { onRate(AiAnswerRating.NOT_USEFUL) }) { Text(if (message.rating == AiAnswerRating.NOT_USEFUL) "✓ Не помогло" else "Не помогло") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiNotice(text: String, isError: Boolean = false) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp), shape = DikoraTokens.cardRadius, color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)) {
+        Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (isError) Icons.Rounded.DeleteOutline else Icons.Rounded.Lock, null, tint = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

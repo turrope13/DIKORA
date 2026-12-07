@@ -2,6 +2,7 @@ package ru.dikora.app.ui.screens
 
 import ru.dikora.app.ui.theme.DikoraTokens
 import ru.dikora.app.ui.theme.DikoraModuleHeader
+import ru.dikora.app.ui.theme.DikoraSearchField
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -26,10 +27,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Schedule
@@ -47,6 +52,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -82,20 +88,38 @@ import ru.dikora.app.data.PlaceRepository
 import ru.dikora.app.data.gear.GearKit
 import ru.dikora.app.data.gear.GearLoadResult
 import ru.dikora.app.data.gear.GearRepository
+import ru.dikora.app.data.knowledge.KnowledgeCategory
+import ru.dikora.app.data.knowledge.KnowledgeEntry
+import ru.dikora.app.data.knowledge.KnowledgeLoadResult
+import ru.dikora.app.data.knowledge.KnowledgeRepository
+import ru.dikora.app.data.knowledge.KnowledgeSourceStatus
+import ru.dikora.app.data.planner.PlannerTripLink
+import ru.dikora.app.data.planner.PlannerTripLinkType
+import ru.dikora.app.data.planner.PlannerTripLinksLoadResult
+import ru.dikora.app.data.planner.PlannerTripLinksStore
+import ru.dikora.app.data.planner.PlannerTripLinksWriteResult
+import ru.dikora.app.data.safety.SafetyLoadResult
+import ru.dikora.app.data.safety.SafetyPlan
+import ru.dikora.app.data.safety.SafetyRepository
 import ru.dikora.app.data.planner.PlannerChecklistEntry
 import ru.dikora.app.data.planner.PlannerChecklistKind
 import ru.dikora.app.data.planner.PlannerJournalLaunch
 import ru.dikora.app.data.planner.PlannerLoadResult
 import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.planner.PlannerPlan
+import ru.dikora.app.data.planner.PlannerGearPreparationKey
+import ru.dikora.app.data.planner.PlannerGearPreparationLoadResult
+import ru.dikora.app.data.planner.PlannerGearPreparationState
+import ru.dikora.app.data.planner.PlannerGearPreparationStore
+import ru.dikora.app.data.planner.PlannerFavoriteStore
 import ru.dikora.app.data.planner.PlannerPlanDraft
 import ru.dikora.app.data.planner.PlannerRepository
+import ru.dikora.app.data.weather.WeatherObservation
 import ru.dikora.app.data.export.plannerExportRecord
 import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.planner.PlannerStatus
 import ru.dikora.app.data.planner.PlannerTripType
 import ru.dikora.app.data.planner.activePlannerGearItems
-import ru.dikora.app.data.planner.filterPlannerPlans
 import ru.dikora.app.data.planner.visiblePlannerOutings
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -112,9 +136,35 @@ fun PlannerScreen(
     repository: PlannerRepository,
     placeRepository: PlaceRepository,
     gearRepository: GearRepository,
+    gearPreparationStore: PlannerGearPreparationStore,
+    tripLinksStore: PlannerTripLinksStore,
+    safetyRepository: SafetyRepository,
+    knowledgeRepository: KnowledgeRepository,
+    favoriteStore: PlannerFavoriteStore,
     liveOutings: List<PlannerOutingSummary>,
     onBack: () -> Unit,
-    onStartOuting: (PlannerJournalLaunch) -> Unit
+    onStartOuting: (PlannerJournalLaunch) -> Unit,
+    onOpenMapPlace: (String) -> Unit = {},
+    onOpenJournalOuting: (String) -> Unit = {},
+    onOpenGearItem: (String) -> Unit = {},
+    weatherObservations: List<WeatherObservation> = emptyList(),
+    weatherLoadError: String? = null,
+    weatherLoading: Boolean = false,
+    onOpenWeather: (String?) -> Unit = {},
+    onOpenSafetyPlan: (String, String) -> Unit = { _, _ -> },
+    onCreateSafetyPlan: (PlannerPlan, String?) -> Unit = { _, _ -> },
+    onOpenSafety: (String) -> Unit = {},
+    onOpenKnowledgeArticle: (String, String) -> Unit = { _, _ -> },
+    onAskAiAboutPlan: (PlannerPlan) -> Unit = {},
+    onOpenFieldMode: (String) -> Unit = {},
+    initialPlanId: String? = null,
+    onInitialPlanConsumed: () -> Unit = {},
+    initialCreateRequest: Int = 0,
+    onInitialCreateConsumed: () -> Unit = {},
+    initialGearKitId: String? = null,
+    onInitialGearKitConsumed: () -> Unit = {},
+    initialWorkspaceSection: PlannerWorkspaceSection? = null,
+    onInitialWorkspaceSectionConsumed: () -> Unit = {}
 ) {
     var plans by remember(repository) { mutableStateOf<List<PlannerPlan>?>(null) }
     var loadError by remember(repository) { mutableStateOf<String?>(null) }
@@ -122,10 +172,23 @@ fun PlannerScreen(
     var placesError by remember { mutableStateOf<String?>(null) }
     var gearKits by remember { mutableStateOf<List<GearKit>>(emptyList()) }
     var gearItems by remember { mutableStateOf<List<ru.dikora.app.data.gear.GearItem>>(emptyList()) }
+    var gearPreparation by remember(gearPreparationStore) { mutableStateOf<Map<PlannerGearPreparationKey, PlannerGearPreparationState>>(emptyMap()) }
+    var gearPreparationError by remember(gearPreparationStore) { mutableStateOf<String?>(null) }
+    var favoritePlanIds by remember(favoriteStore) { mutableStateOf<Set<String>>(emptySet()) }
+    var favoriteStoreError by remember(favoriteStore) { mutableStateOf<String?>(null) }
+    var linkedSafetyPlans by remember { mutableStateOf<List<SafetyPlan>?>(null) }
+    var linkedSafetyLoadError by remember { mutableStateOf<String?>(null) }
+    var knowledgeEntries by remember { mutableStateOf<List<KnowledgeEntry>?>(null) }
+    var knowledgeLoadError by remember { mutableStateOf<String?>(null) }
+    var knowledgeWarnings by remember { mutableStateOf<List<String>>(emptyList()) }
+    var tripLinks by remember { mutableStateOf<List<PlannerTripLink>?>(null) }
+    var tripLinksLoadError by remember { mutableStateOf<String?>(null) }
+    var tripLinkWriteInProgress by remember { mutableStateOf(false) }
     var gearError by remember { mutableStateOf<String?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var editingPlan by remember { mutableStateOf<PlannerPlan?>(null) }
     var selectedPlanId by remember { mutableStateOf<String?>(null) }
+    var gearKitFilterId by remember { mutableStateOf<String?>(null) }
     var deletingPlan by remember { mutableStateOf<PlannerPlan?>(null) }
     var startingPlan by remember { mutableStateOf<PlannerPlan?>(null) }
     var checklistEditor by remember { mutableStateOf<PlannerChecklistEntry?>(null) }
@@ -134,7 +197,13 @@ fun PlannerScreen(
     var typeFilter by remember { mutableStateOf<PlannerTripType?>(null) }
     var statusFilter by remember { mutableStateOf<PlannerStatus?>(null) }
     var showStatusFilter by remember { mutableStateOf(false) }
-    var calendarMode by remember { mutableStateOf(false) }
+    var workspaceSection by remember { mutableStateOf(PlannerWorkspaceSection.UPCOMING) }
+    var query by remember { mutableStateOf("") }
+    var period by remember { mutableStateOf(PlannerPeriod.ANY) }
+    var sort by remember { mutableStateOf(PlannerPlanSort.DATE) }
+    var groupByMonth by remember { mutableStateOf(true) }
+    var showSortMenu by remember { mutableStateOf(false) }
+    var showPeriodMenu by remember { mutableStateOf(false) }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var selectedCalendarDate by remember { mutableStateOf(LocalDate.now()) }
     var mutationInProgress by remember { mutableStateOf(false) }
@@ -143,10 +212,10 @@ fun PlannerScreen(
 
     suspend fun refresh() {
         val loaded = withContext(Dispatchers.IO) {
-            repository.load() to placeRepository.loadPlaces() to gearRepository.load()
+            (repository.load() to placeRepository.loadPlaces() to gearRepository.load()) to gearPreparationStore.load()
         }
-        val plannerResult = loaded.first.first
-        val placesResult = loaded.first.second
+        val plannerResult = loaded.first.first.first
+        val placesResult = loaded.first.first.second
         when (plannerResult) {
             is PlannerLoadResult.Success -> { plans = plannerResult.plans; loadError = null }
             is PlannerLoadResult.Failure -> loadError = plannerResult.message
@@ -155,10 +224,17 @@ fun PlannerScreen(
             is PlaceLoadResult.Success -> { places = placesResult.places; placesError = null }
             is PlaceLoadResult.Failure -> { places = emptyList(); placesError = placesResult.message }
         }
-        when (val result = loaded.second) {
+        when (val result = loaded.first.second) {
             is GearLoadResult.Success -> { gearKits = result.snapshot.kits; gearItems = result.snapshot.items; gearError = null }
             is GearLoadResult.Failure -> { gearKits = emptyList(); gearItems = emptyList(); gearError = result.message }
         }
+        when (val result = loaded.second) {
+            is PlannerGearPreparationLoadResult.Success -> { gearPreparation = result.states; gearPreparationError = null }
+            is PlannerGearPreparationLoadResult.Failure -> gearPreparationError = result.message
+        }
+        withContext(Dispatchers.IO) { favoriteStore.load() }
+            .onSuccess { favoritePlanIds = it; favoriteStoreError = null }
+            .onFailure { favoriteStoreError = it.message ?: "Не удалось прочитать избранные планы." }
     }
 
     fun reload() { scope.launch { runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось обновить Planner." } } }
@@ -179,12 +255,137 @@ fun PlannerScreen(
             }
         }
     }
+    fun toggleFavorite(planId: String) {
+        val targetState = planId !in favoritePlanIds
+        scope.launch {
+            withContext(Dispatchers.IO) { favoriteStore.setFavorite(planId, targetState) }
+                .onSuccess { favoritePlanIds = it; favoriteStoreError = null }
+                .onFailure { favoriteStoreError = it.message ?: "Не удалось сохранить избранное." }
+        }
+    }
+    fun changeTripLink(planId: String, type: PlannerTripLinkType, targetId: String, linked: Boolean) {
+        if (tripLinkWriteInProgress) return
+        tripLinkWriteInProgress = true
+        scope.launch {
+            try {
+                when (val result = withContext(Dispatchers.IO) { tripLinksStore.setLinked(planId, type, targetId, linked) }) {
+                    is PlannerTripLinksWriteResult.Saved -> { tripLinks = result.links; tripLinksLoadError = null }
+                    is PlannerTripLinksWriteResult.Failure -> snackbar.showSnackbar(result.message)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                snackbar.showSnackbar(error.message ?: "Не удалось сохранить связь. Исходные записи не изменены.")
+            } finally {
+                tripLinkWriteInProgress = false
+            }
+        }
+    }
 
-    LaunchedEffect(repository, placeRepository, gearRepository) {
+    LaunchedEffect(repository, placeRepository, gearRepository, gearPreparationStore, favoriteStore) {
         runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось открыть Planner." }
     }
+    LaunchedEffect(initialCreateRequest, plans) {
+        if (initialCreateRequest > 0 && plans != null) {
+            editingPlan = null
+            showEditor = true
+            onInitialCreateConsumed()
+        }
+    }
+    LaunchedEffect(initialGearKitId) {
+        if (initialGearKitId != null) {
+            gearKitFilterId = initialGearKitId
+            workspaceSection = PlannerWorkspaceSection.ALL
+            onInitialGearKitConsumed()
+        }
+    }
+    LaunchedEffect(initialWorkspaceSection) {
+        if (initialWorkspaceSection != null) {
+            workspaceSection = initialWorkspaceSection
+            onInitialWorkspaceSectionConsumed()
+        }
+    }
     val currentPlans = plans.orEmpty()
-    val visible = filterPlannerPlans(currentPlans, typeFilter, statusFilter)
+    LaunchedEffect(initialPlanId, plans) {
+        val targetId = initialPlanId ?: return@LaunchedEffect
+        val loadedPlans = plans ?: return@LaunchedEffect
+        if (loadedPlans.any { it.id == targetId }) selectedPlanId = targetId
+        else snackbar.showSnackbar("План PLANNER не найден. Сохранённые связи не изменены.")
+        onInitialPlanConsumed()
+    }
+    LaunchedEffect(selectedPlanId, safetyRepository, knowledgeRepository, tripLinksStore) {
+        if (selectedPlanId == null) {
+            linkedSafetyPlans = null
+            linkedSafetyLoadError = null
+            knowledgeEntries = null
+            knowledgeLoadError = null
+            knowledgeWarnings = emptyList()
+            tripLinks = null
+            tripLinksLoadError = null
+            return@LaunchedEffect
+        }
+        linkedSafetyPlans = null
+        linkedSafetyLoadError = null
+        knowledgeEntries = null
+        knowledgeLoadError = null
+        knowledgeWarnings = emptyList()
+        tripLinks = null
+        tripLinksLoadError = null
+        val loaded = withContext(Dispatchers.IO) {
+            Triple(
+                runCatching { safetyRepository.load() }.getOrElse { SafetyLoadResult.Failure(it.message ?: "Не удалось прочитать SAFETY.") },
+                runCatching { knowledgeRepository.load() }.getOrElse { KnowledgeLoadResult.Failure(it.message ?: "Не удалось прочитать KNOWLEDGE.") },
+                runCatching { tripLinksStore.load() }.getOrElse { PlannerTripLinksLoadResult.Failure(it.message ?: "Не удалось прочитать связи поездок.") }
+            )
+        }
+        when (val result = loaded.first) {
+            is SafetyLoadResult.Success -> { linkedSafetyPlans = result.snapshot.plans; linkedSafetyLoadError = null }
+            is SafetyLoadResult.Failure -> linkedSafetyLoadError = result.message
+        }
+        when (val result = loaded.second) {
+            is KnowledgeLoadResult.Success -> {
+                knowledgeEntries = result.entries
+                knowledgeWarnings = listOfNotNull(result.catalogWarning, result.personalWarning).distinct()
+                knowledgeLoadError = null
+            }
+            is KnowledgeLoadResult.Failure -> knowledgeLoadError = result.message
+        }
+        when (val result = loaded.third) {
+            is PlannerTripLinksLoadResult.Success -> { tripLinks = result.links; tripLinksLoadError = null }
+            is PlannerTripLinksLoadResult.Failure -> tripLinksLoadError = result.message
+        }
+    }
+    val today = LocalDate.now(ZoneId.systemDefault())
+    val now = System.currentTimeMillis()
+    val zone = ZoneId.systemDefault()
+    val basePlans = currentPlans.filter { gearKitFilterId == null || gearKitFilterId in it.gearKitIds }
+        .filter { period == PlannerPeriod.ANY || plannerMatchesPeriod(it, period, today, zone) }
+        .filter { typeFilter == null || it.type == typeFilter }
+        .filter { statusFilter == null || it.status == statusFilter }
+        .filter { plan -> plannerMatchesQuery(plan, plan.placeId?.let { id -> places.firstOrNull { it.id == id }?.name }, query) }
+    val filteredPlans = when (sort) {
+        PlannerPlanSort.DATE -> basePlans.sortedWith(compareBy<PlannerPlan> { it.startsAt }.thenBy { it.title.lowercase(Locale.ROOT) })
+        PlannerPlanSort.TITLE -> basePlans.sortedWith(compareBy<PlannerPlan> { it.title.lowercase(Locale.ROOT) }.thenBy { it.startsAt })
+        PlannerPlanSort.UPDATED -> basePlans.sortedWith(compareByDescending<PlannerPlan> { it.updatedAt }.thenBy { it.title.lowercase(Locale.ROOT) })
+    }
+    val preparationDataAvailable = gearError == null && gearPreparationError == null
+    val progressByPlanId = if (preparationDataAvailable) currentPlans.associate { plan -> plan.id to plannerPreparationProgress(plan, gearKits, gearItems, gearPreparation) } else emptyMap()
+    val sectionPlans = when (workspaceSection) {
+        PlannerWorkspaceSection.UPCOMING -> filteredPlans.filter { it.startsAt >= now && it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }
+        PlannerWorkspaceSection.ALL -> filteredPlans
+        PlannerWorkspaceSection.CALENDAR -> filteredPlans
+        PlannerWorkspaceSection.PREPARATION -> filteredPlans.filter { plan ->
+            plan.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) &&
+                (if (preparationDataAvailable) progressByPlanId[plan.id]?.hasIncomplete == true else true)
+        }
+        PlannerWorkspaceSection.COMPLETED -> filteredPlans.filter { it.status == PlannerStatus.COMPLETED }
+        PlannerWorkspaceSection.FAVORITES -> filteredPlans.filter { it.id in favoritePlanIds }
+    }
+    val plansByStatus = PlannerStatus.entries.associateWith { status -> currentPlans.count { it.status == status } }
+    val upcomingCount = currentPlans.count { it.startsAt >= now && it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }
+    val completedWithOutings = currentPlans.count { it.status == PlannerStatus.COMPLETED && plannerFactualOutingCount(it, liveOutings) > 0 }
+    val plansWithoutPlace = currentPlans.count { it.placeId == null }
+    val plansWithIncompletePrep: Int? = if (preparationDataAvailable) currentPlans.count { it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) && progressByPlanId[it.id]?.hasIncomplete == true } else null
     val selectedPlan = currentPlans.singleOrNull { it.id == selectedPlanId }
 
     Column(Modifier.fillMaxSize()) {
@@ -195,22 +396,38 @@ fun PlannerScreen(
             onBack = onBack
         )
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            FilterChip(selected = typeFilter == null, onClick = { typeFilter = null }, label = { Text("Все типы") })
-            PlannerTripType.entries.forEach { kind -> FilterChip(selected = typeFilter == kind, onClick = { typeFilter = if (typeFilter == kind) null else kind }, label = { Text(kind.label) }) }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter), verticalAlignment = Alignment.CenterVertically) {
-            Text("Статус: ${statusFilter?.label ?: "любой"}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Box {
-                TextButton(onClick = { showStatusFilter = true }) { Text("Фильтр") }
-                DropdownMenu(expanded = showStatusFilter, onDismissRequest = { showStatusFilter = false }) {
-                    DropdownMenuItem(text = { Text("Все статусы") }, onClick = { statusFilter = null; showStatusFilter = false })
-                    PlannerStatus.entries.forEach { status -> DropdownMenuItem(text = { Text(status.label) }, onClick = { statusFilter = status; showStatusFilter = false }) }
+            PlannerWorkspaceSection.entries.forEach { section ->
+                val count = when (section) {
+                    PlannerWorkspaceSection.UPCOMING -> upcomingCount
+                    PlannerWorkspaceSection.ALL -> currentPlans.size
+                    PlannerWorkspaceSection.CALENDAR -> currentPlans.size
+                    PlannerWorkspaceSection.PREPARATION -> plansWithIncompletePrep?.toString() ?: "?"
+                    PlannerWorkspaceSection.COMPLETED -> plansByStatus[PlannerStatus.COMPLETED] ?: 0
+                    PlannerWorkspaceSection.FAVORITES -> currentPlans.count { it.id in favoritePlanIds }
                 }
+                FilterChip(selected = workspaceSection == section, onClick = { workspaceSection = section }, label = { Text("${section.label} · $count") })
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            FilterChip(selected = !calendarMode, onClick = { calendarMode = false }, label = { Text("Список") })
-            FilterChip(selected = calendarMode, onClick = { calendarMode = true }, label = { Text("Календарь") })
+        DikoraSearchField(value = query, onValueChange = { query = it }, label = "Название, место, цели или заметки", modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter, vertical = 4.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilterChip(selected = typeFilter == null, onClick = { typeFilter = null }, label = { Text("Все направления") })
+            PlannerTripType.entries.forEach { kind -> FilterChip(selected = typeFilter == kind, onClick = { typeFilter = if (typeFilter == kind) null else kind }, label = { Text(kind.label) }) }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { showPeriodMenu = true }) { Text(period.label) }
+            DropdownMenu(expanded = showPeriodMenu, onDismissRequest = { showPeriodMenu = false }) {
+                PlannerPeriod.entries.forEach { option -> DropdownMenuItem(text = { Text(option.label) }, onClick = { period = option; showPeriodMenu = false }) }
+            }
+            TextButton(onClick = { showStatusFilter = true }) { Text("Статус: ${statusFilter?.label ?: "любой"}") }
+            DropdownMenu(expanded = showStatusFilter, onDismissRequest = { showStatusFilter = false }) {
+                DropdownMenuItem(text = { Text("Все статусы") }, onClick = { statusFilter = null; showStatusFilter = false })
+                PlannerStatus.entries.forEach { status -> DropdownMenuItem(text = { Text("${status.label} · ${plansByStatus[status] ?: 0}") }, onClick = { statusFilter = if (statusFilter == status) null else status; showStatusFilter = false }) }
+            }
+            TextButton(onClick = { showSortMenu = true }) { Text(sort.label) }
+            DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                PlannerPlanSort.entries.forEach { option -> DropdownMenuItem(text = { Text(option.label) }, onClick = { sort = option; showSortMenu = false }) }
+            }
+            FilterChip(selected = groupByMonth, onClick = { groupByMonth = !groupByMonth }, label = { Text(if (groupByMonth) "По месяцам" else "Без групп") })
         }
         when {
             plans == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -220,35 +437,78 @@ fun PlannerScreen(
                 }
             }
             else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
-                if (loadError != null || placesError != null || gearError != null) {
-                    Text("${loadError ?: placesError ?: gearError}. Показаны последние доступные данные; исходные записи не перезаписаны.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+                if (loadError != null || placesError != null || gearError != null || gearPreparationError != null) {
+                    Text("${loadError ?: placesError ?: gearError ?: gearPreparationError}. Подготовка может быть показана не полностью; исходные записи не перезаписаны.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
                 }
-                if (calendarMode) {
+                gearKitFilterId?.let { kitId ->
+                    val kitName = gearKits.firstOrNull { it.id == kitId }?.name ?: "выбранным комплектом"
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Связанные планы · $kitName", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        TextButton(onClick = { gearKitFilterId = null }) { Text("Сбросить") }
+                    }
+                }
+                val averageProgress = currentPlans.mapNotNull { plan ->
+                    val progress = progressByPlanId[plan.id]
+                    progress?.takeIf { it.totalWork > 0 }?.fraction
+                }.takeIf { it.isNotEmpty() }?.average()?.let { (it * 100).toInt() }
+                val factualOutingIds = currentPlans.flatMap { plan -> plan.linkedOutingIds.filter { id -> liveOutings.any { it.id == id } } }.distinct()
+                Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Сводка планирования", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("${currentPlans.size} планов · ${upcomingCount} ближайших · запланировано ${plansByStatus[PlannerStatus.PLANNED] ?: 0} · завершено ${plansByStatus[PlannerStatus.COMPLETED] ?: 0} · отменено ${plansByStatus[PlannerStatus.CANCELLED] ?: 0}", style = MaterialTheme.typography.bodySmall)
+                        Text("Черновики ${plansByStatus[PlannerStatus.DRAFT] ?: 0} · подготовка ${plansByStatus[PlannerStatus.PREPARING] ?: 0} · в процессе ${plansByStatus[PlannerStatus.IN_PROGRESS] ?: 0}", style = MaterialTheme.typography.bodySmall)
+                        Text("${completedWithOutings} завершённых планов связаны с фактическими выездами · выездов JOURNAL: ${factualOutingIds.size}", style = MaterialTheme.typography.bodySmall)
+                        Text("Без места: $plansWithoutPlace · ${plansWithIncompletePrep?.let { "с незавершённой подготовкой: $it" } ?: "прогресс подготовки неизвестен (GEAR или локальные отметки недоступны)"}${averageProgress?.let { " · средний прогресс: $it%" }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
+                        Text("Рыбалка ${currentPlans.count { it.type == PlannerTripType.FISHING }} · охота ${currentPlans.count { it.type == PlannerTripType.HUNTING }} · отдых ${currentPlans.count { it.type == PlannerTripType.REST }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                favoriteStoreError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (workspaceSection == PlannerWorkspaceSection.CALENDAR) {
                     PlannerMonthCalendar(
                         month = calendarMonth,
-                        plans = currentPlans.filter { (typeFilter == null || it.type == typeFilter) && (statusFilter == null || it.status == statusFilter) },
+                        plans = filteredPlans,
                         selectedDate = selectedCalendarDate,
                         onMonthChange = { month -> calendarMonth = month; selectedCalendarDate = month.atDay(1) },
                         onDateSelected = { selectedCalendarDate = it }
                     )
-                    val dayPlans = currentPlans.filter { plan ->
-                        (typeFilter == null || plan.type == typeFilter) && (statusFilter == null || plan.status == statusFilter) &&
-                            Instant.ofEpochMilli(plan.startsAt).atZone(ZoneId.systemDefault()).toLocalDate() == selectedCalendarDate
-                    }.sortedBy { it.startsAt }
-                    Text(formatPlannerDay(selectedCalendarDate), modifier = Modifier.padding(top = 14.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    if (dayPlans.isEmpty()) PlannerEmptyState("На эту дату планов нет", "Выбери другой день или создай новый план.")
-                    dayPlans.forEach { plan -> PlannerPlanCard(plan, places, liveOutings, repository, onOpen = { selectedPlanId = plan.id }); Spacer(Modifier.height(8.dp)) }
-                } else {
-                    Text("БЛИЖАЙШИЕ · ${visible.first.size}", modifier = Modifier.padding(top = 8.dp, bottom = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    if (visible.first.isEmpty()) PlannerEmptyState("Планов впереди нет", "Создай план поездки, добавь комплект и собери чек-лист.")
-                    visible.first.forEach { plan ->
-                        PlannerPlanCard(plan, places, liveOutings, repository, onOpen = { selectedPlanId = plan.id })
-                        Spacer(Modifier.height(9.dp))
+                    val dayPlans = filteredPlans.filter { plan ->
+                        Instant.ofEpochMilli(plan.startsAt).atZone(zone).toLocalDate() == selectedCalendarDate
                     }
-                    Text("ПРОШЕДШИЕ · ${visible.second.size}", modifier = Modifier.padding(top = 15.dp, bottom = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    if (visible.second.isEmpty() && visible.first.isEmpty()) PlannerEmptyState("История пока пуста", "Прошедшие планы останутся здесь.")
-                    visible.second.forEach { plan ->
-                        PlannerPlanCard(plan, places, liveOutings, repository, onOpen = { selectedPlanId = plan.id })
+                    Text("${formatPlannerDay(selectedCalendarDate)} · ${dayPlans.size} планов", modifier = Modifier.padding(top = 14.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    if (dayPlans.isEmpty()) PlannerEmptyState("На эту дату планов нет", "Измени фильтры, выбери другой день или создай план.")
+                    dayPlans.forEach { plan ->
+                        PlannerPlanCard(plan, places, liveOutings, progressByPlanId[plan.id], plan.id in favoritePlanIds,
+                            onFavorite = { toggleFavorite(plan.id) }, onOpen = { selectedPlanId = plan.id })
+                        Spacer(Modifier.height(8.dp))
+                    }
+                } else if (sectionPlans.isEmpty()) {
+                    val (title, body) = when (workspaceSection) {
+                        PlannerWorkspaceSection.UPCOMING -> "Ближайших планов нет" to "Создай план и начни подготовку заранее."
+                        PlannerWorkspaceSection.ALL -> "Планов пока нет" to "Создай первую поездку — её можно будет подготовить и связать с фактическим выездом."
+                        PlannerWorkspaceSection.CALENDAR -> "На эту дату планов нет" to "Выбери день в календаре."
+                        PlannerWorkspaceSection.PREPARATION -> "Незавершённых подготовок нет" to "Планы с открытыми задачами и неподготовленным снаряжением появятся здесь."
+                        PlannerWorkspaceSection.COMPLETED -> "Завершённых планов пока нет" to "Статус плана меняется вручную; фактические выезды JOURNAL не меняют его автоматически."
+                        PlannerWorkspaceSection.FAVORITES -> "Избранных планов пока нет" to "Добавляй планы в избранное значком сердца на карточке."
+                    }
+                    PlannerEmptyState(title, body)
+                } else {
+                    if (workspaceSection == PlannerWorkspaceSection.PREPARATION) {
+                        Text("РАБОЧАЯ ПОДГОТОВКА · ${sectionPlans.size} планов", modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text(if (preparationDataAvailable) "Открой план, чтобы отмечать задачи, отдельные предметы и состав комплекта." else "Показаны активные планы: полный прогресс неизвестен, пока локальные данные GEAR и подготовки недоступны.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val monthGroups = sectionPlans.groupBy { YearMonth.from(Instant.ofEpochMilli(it.startsAt).atZone(zone)) }.toSortedMap()
+                    if (groupByMonth) {
+                        monthGroups.forEach { (month, groupedPlans) ->
+                            Text(month.atDay(1).format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.titlecase(Locale("ru")) }, modifier = Modifier.padding(top = 13.dp, bottom = 7.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            groupedPlans.forEach { plan ->
+                                PlannerPlanCard(plan, places, liveOutings, progressByPlanId[plan.id], plan.id in favoritePlanIds,
+                                    onFavorite = { toggleFavorite(plan.id) }, onOpen = { selectedPlanId = plan.id })
+                                Spacer(Modifier.height(9.dp))
+                            }
+                        }
+                    } else sectionPlans.forEach { plan ->
+                        PlannerPlanCard(plan, places, liveOutings, progressByPlanId[plan.id], plan.id in favoritePlanIds,
+                            onFavorite = { toggleFavorite(plan.id) }, onOpen = { selectedPlanId = plan.id })
                         Spacer(Modifier.height(9.dp))
                     }
                 }
@@ -284,9 +544,35 @@ fun PlannerScreen(
             kits = gearKits,
             items = gearItems,
             gearError = gearError,
+            preparation = gearPreparation.filterKeys { it.planId == plan.id },
+            preparationError = gearPreparationError,
+            progress = progressByPlanId[plan.id],
+            favorite = plan.id in favoritePlanIds,
             liveOutings = liveOutings,
+            weatherObservations = weatherObservations,
+            weatherLoading = weatherLoading,
+            linkedSafetyPlans = linkedSafetyPlans,
+            safetyLoadError = linkedSafetyLoadError,
+            knowledgeEntries = knowledgeEntries,
+            knowledgeLoadError = knowledgeLoadError,
+            knowledgeWarnings = knowledgeWarnings,
+            tripLinks = tripLinks,
+            tripLinksLoadError = tripLinksLoadError,
+            tripLinkWriteInProgress = tripLinkWriteInProgress,
+            onOpenSafetyPlan = { safetyId -> onOpenSafetyPlan(plan.id, safetyId) },
+            onCreateSafetyPlan = { onCreateSafetyPlan(plan, places.singleOrNull { it.id == plan.placeId }?.name) },
+            onOpenSafety = { onOpenSafety(plan.id) },
+            onOpenKnowledgeArticle = { articleId -> onOpenKnowledgeArticle(plan.id, articleId) },
+            onAskAi = { onAskAiAboutPlan(plan) },
+            onSetTripLink = { type, targetId, linked -> changeTripLink(plan.id, type, targetId, linked) },
+            onOpenWeather = { onOpenWeather(plan.id) },
             mutationInProgress = mutationInProgress,
             onDismiss = { selectedPlanId = null },
+            onFavorite = { toggleFavorite(plan.id) },
+            onOpenMapPlace = onOpenMapPlace,
+            onOpenJournalOuting = onOpenJournalOuting,
+            onOpenGearItem = onOpenGearItem,
+            onOpenFieldMode = { onOpenFieldMode(plan.id) },
             onEdit = { editingPlan = plan; showEditor = true },
             onStatus = { status -> mutate({ repository.setStatus(plan.id, status).getOrThrow() }) },
             onStart = { startingPlan = plan },
@@ -294,7 +580,15 @@ fun PlannerScreen(
             onAddEntry = { creatingChecklistKind = it },
             onToggleEntry = { entry, checked -> mutate({ repository.setChecklistCompleted(plan.id, entry.id, checked).getOrThrow() }) },
             onEditEntry = { checklistEditor = it },
-            onDeleteEntry = { deletingChecklistEntry = it }
+            onDeleteEntry = { deletingChecklistEntry = it },
+            onGearPreparation = { item, updatedState ->
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) { gearPreparationStore.setState(plan.id, item.id, updatedState).getOrThrow() }
+                    }.onSuccess { gearPreparation = it; gearPreparationError = null }
+                        .onFailure { gearPreparationError = it.message ?: "Не удалось сохранить отметку подготовки." }
+                }
+            }
         )
     }
     creatingChecklistKind?.let { kind ->
@@ -320,14 +614,42 @@ fun PlannerScreen(
         AlertDialog(
             onDismissRequest = { startingPlan = null },
             title = { Text("Создать фактический выезд?") },
-            text = { Text("Planner не запускает выезд автоматически. Подтверди, чтобы открыть форму JOURNAL с названием, типом и местом плана «${plan.title}».") },
+            text = {
+                val prep = progressByPlanId[plan.id]
+                val openTasks = plan.checklist.count { !it.isCompleted }
+                val selectedKitRows = plan.gearKitIds.mapNotNull { kitId -> gearKits.firstOrNull { it.id == kitId } }
+                val selectedKitItemIds = selectedKitRows.flatMap { kit -> activePlannerGearItems(kit, gearItems) }.mapTo(mutableSetOf()) { it.id }
+                val selectedExtraGear = gearPreparation.filter { (key, state) -> key.planId == plan.id && state.isSelected }
+                    .keys.mapNotNull { key -> gearItems.firstOrNull { it.id == key.gearItemId } }.filterNot { it.id in selectedKitItemIds }
+                Text(buildString {
+                    append("Выезд будет создан только после твоего подтверждения формы JOURNAL; план сам по себе выездом не становится.")
+                    if (selectedKitRows.isNotEmpty()) append("\n\nПодготовленные комплекты: ${selectedKitRows.joinToString { it.name }}.")
+                    if (selectedExtraGear.isNotEmpty()) append("\nОтдельно выбрано снаряжение: ${selectedExtraGear.take(5).joinToString { it.name }}${if (selectedExtraGear.size > 5) " и ещё ${selectedExtraGear.size - 5}" else ""}.")
+                    prep?.let { append("\nОтметки: взято ${it.packedGear}/${it.selectedGear}, проверено ${it.checkedGear}/${it.selectedGear}.") }
+                    append("\nПодготовительный список не записывается как фактически использованное снаряжение; снимок GEAR для JOURNAL выбирается отдельно.")
+                    if (!preparationDataAvailable) append("\nПолный статус подготовки сейчас неизвестен: локальные данные GEAR или отметки не прочитаны.")
+                    if (openTasks > 0 || prep?.hasIncomplete == true) {
+                        append("\n\nПодготовка ещё не завершена: $openTasks пунктов чек-листа не выполнено")
+                        prep?.let { append("; снаряжение взято ${it.packedGear}/${it.selectedGear}, проверено ${it.checkedGear}/${it.selectedGear}") }
+                        append(". Можно продолжить к выезду или вернуться к подготовке.")
+                    } else append("\n\nФорма JOURNAL получит название, тип, сохранённое место, цели и заметки плана.")
+                })
+            },
             confirmButton = {
                 TextButton(onClick = {
                     val place = places.firstOrNull { it.id == plan.placeId }
-                    val launch = PlannerJournalLaunch(plan.id, plan.title, plan.type, place?.id, place?.name)
+                    val launch = PlannerJournalLaunch(
+                        planId = plan.id,
+                        title = plan.title,
+                        type = plan.type,
+                        placeId = place?.id,
+                        placeName = place?.name,
+                        goals = plan.goals,
+                        notes = plan.notes
+                    )
                     startingPlan = null
                     onStartOuting(launch)
-                }) { Text("Перейти к форме") }
+                }) { Text("Продолжить в JOURNAL") }
             },
             dismissButton = { TextButton(onClick = { startingPlan = null }) { Text("Отмена") } }
         )
@@ -344,7 +666,15 @@ fun PlannerScreen(
 }
 
 @Composable
-private fun PlannerPlanCard(plan: PlannerPlan, places: List<PlaceEntry>, liveOutings: List<PlannerOutingSummary>, repository: PlannerRepository, onOpen: () -> Unit) {
+private fun PlannerPlanCard(
+    plan: PlannerPlan,
+    places: List<PlaceEntry>,
+    liveOutings: List<PlannerOutingSummary>,
+    progress: PlannerPreparationProgress?,
+    favorite: Boolean,
+    onFavorite: () -> Unit,
+    onOpen: () -> Unit
+) {
     val placeName = plan.placeId?.let { id -> places.firstOrNull { it.id == id }?.name ?: "Место больше недоступно" }
     Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(15.dp)) {
@@ -352,10 +682,19 @@ private fun PlannerPlanCard(plan: PlannerPlan, places: List<PlaceEntry>, liveOut
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(plan.type.label.uppercase(Locale("ru")), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                     Text(plan.status.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
+                        Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = if (favorite) "Убрать из избранного" else "В избранное", tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 Text(plan.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 placeName?.let { Text("⌖  $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                progress?.let { prep ->
+                    if (prep.totalWork > 0) {
+                        LinearProgressIndicator(progress = prep.fraction, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        Text("Подготовка ${prep.percent}% · задачи ${prep.completedTasks}/${prep.totalTasks} · взять ${prep.completedRequiredItems}/${prep.totalRequiredItems} · GEAR: взято ${prep.packedGear}/${prep.selectedGear}, проверено ${prep.checkedGear}/${prep.selectedGear}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    } else Text("Подготовка ещё не задана", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 val outingCount = visiblePlannerOutings(plan, liveOutings).size
                 if (outingCount > 0) Text("Фактических выездов: $outingCount", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
@@ -384,9 +723,35 @@ private fun PlannerPlanDetailsDialog(
     kits: List<GearKit>,
     items: List<ru.dikora.app.data.gear.GearItem>,
     gearError: String?,
+    preparation: Map<PlannerGearPreparationKey, PlannerGearPreparationState>,
+    preparationError: String?,
+    progress: PlannerPreparationProgress?,
+    favorite: Boolean,
     liveOutings: List<PlannerOutingSummary>,
+    weatherObservations: List<WeatherObservation>,
+    weatherLoading: Boolean,
+    linkedSafetyPlans: List<SafetyPlan>?,
+    safetyLoadError: String?,
+    knowledgeEntries: List<KnowledgeEntry>?,
+    knowledgeLoadError: String?,
+    knowledgeWarnings: List<String>,
+    tripLinks: List<PlannerTripLink>?,
+    tripLinksLoadError: String?,
+    tripLinkWriteInProgress: Boolean,
+    onOpenSafetyPlan: (String) -> Unit,
+    onCreateSafetyPlan: () -> Unit,
+    onOpenSafety: () -> Unit,
+    onOpenKnowledgeArticle: (String) -> Unit,
+    onAskAi: () -> Unit,
+    onSetTripLink: (PlannerTripLinkType, String, Boolean) -> Unit,
+    onOpenWeather: () -> Unit,
     mutationInProgress: Boolean,
     onDismiss: () -> Unit,
+    onFavorite: () -> Unit,
+    onOpenMapPlace: (String) -> Unit,
+    onOpenJournalOuting: (String) -> Unit,
+    onOpenGearItem: (String) -> Unit,
+    onOpenFieldMode: () -> Unit,
     onEdit: () -> Unit,
     onStatus: (PlannerStatus) -> Unit,
     onStart: () -> Unit,
@@ -394,25 +759,92 @@ private fun PlannerPlanDetailsDialog(
     onAddEntry: (PlannerChecklistKind) -> Unit,
     onToggleEntry: (PlannerChecklistEntry, Boolean) -> Unit,
     onEditEntry: (PlannerChecklistEntry) -> Unit,
-    onDeleteEntry: (PlannerChecklistEntry) -> Unit
+    onDeleteEntry: (PlannerChecklistEntry) -> Unit,
+    onGearPreparation: (ru.dikora.app.data.gear.GearItem, PlannerGearPreparationState) -> Unit
 ) {
     var showStatusMenu by remember { mutableStateOf(false) }
+    var onlyUnfinishedChecklist by remember(plan.id) { mutableStateOf(false) }
+    var gearSearch by remember(plan.id) { mutableStateOf("") }
     val place = plan.placeId?.let { id -> places.firstOrNull { it.id == id } }
     val linkedOutings = visiblePlannerOutings(plan, liveOutings)
+    val taskEntries = plan.checklist.filter { it.kind == PlannerChecklistKind.TASK }
+    val requiredEntries = plan.checklist.filter { it.kind == PlannerChecklistKind.REQUIRED_ITEM }
+    val displayedTaskEntries = taskEntries.filter { !onlyUnfinishedChecklist || !it.isCompleted }
+    val displayedRequiredEntries = requiredEntries.filter { !onlyUnfinishedChecklist || !it.isCompleted }
+    val selectedKitItemIdsForProgress = plan.gearKitIds.mapNotNull { kitId -> kits.firstOrNull { it.id == kitId } }
+        .flatMap { activePlannerGearItems(it, items) }.mapTo(mutableSetOf()) { it.id }
+    val selectedGearIdsForProgress = selectedKitItemIdsForProgress + preparation.filterValues { it.isSelected }.keys.map { it.gearItemId }
+    val filteredGearItems = items.distinctBy { it.id }.filter { item ->
+        gearSearch.isBlank() || listOf(item.name, item.brand.orEmpty(), item.model.orEmpty(), item.category.label)
+            .any { it.contains(gearSearch.trim(), ignoreCase = true) }
+    }.sortedBy { it.name.lowercase(Locale.ROOT) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Column {
-                Text(plan.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("${plan.type.label} · ${plan.status.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(plan.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("${plan.type.label} · ${plan.status.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+                IconButton(onClick = onFavorite) {
+                    Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = if (favorite) "Убрать из избранного" else "В избранное", tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         },
         text = {
             Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("ОСНОВНАЯ ИНФОРМАЦИЯ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("Начало: ${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", style = MaterialTheme.typography.bodyMedium)
-                if (plan.placeId != null) Text("Место: ${place?.name ?: "Место больше недоступно"}", style = MaterialTheme.typography.bodyMedium, color = if (place == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                TextButton(onClick = onOpenFieldMode, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Explore, contentDescription = null)
+                    Text("  Открыть поездку в FIELD MODE")
+                }
+                Text("МЕСТО · MAP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                if (plan.placeId != null) {
+                    if (place == null) {
+                        PlannerDetailLine("MAP · сохранённый ID", "Место больше недоступно · ${plan.placeId}")
+                    } else {
+                        PlannerDetailLine("MAP · ${place.category.label}", place.name)
+                        if (place.latitude != null && place.longitude != null) {
+                            PlannerDetailLine("Координаты", String.format(Locale.ROOT, "%.5f, %.5f", place.latitude, place.longitude))
+                        }
+                        TextButton(onClick = { onOpenMapPlace(place.id) }) { Icon(Icons.Rounded.Place, null); Text("Открыть место в MAP") }
+                    }
+                } else Text("Место не выбрано", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("ПОГОДНЫЕ НАБЛЮДЕНИЯ", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("Только ручные записи WEATHER с тем же MAP ID и внутри интервала плана. Прогноз не подключён.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val planEnd = plan.startsAt + plan.durationMinutes.toLong() * 60_000L
+                val weatherRows = if (plan.placeId == null) emptyList() else weatherObservations.filter { it.mapPlaceId == plan.placeId && it.observedAt in plan.startsAt..planEnd }.sortedBy(WeatherObservation::observedAt)
+                if (weatherLoadError != null) Text("Не удалось прочитать погодный дневник: $weatherLoadError", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                else if (weatherLoading) Text("Загружаем погодный дневник…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else if (weatherRows.isEmpty()) Text("Для выбранного места и периода погодных наблюдений нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                weatherRows.forEach { row ->
+                    val values = listOfNotNull(
+                        row.temperatureC?.let { "${it} °C" },
+                        row.windSpeedMps?.let { "ветер ${it} м/с" },
+                        row.precipitationMm?.let { "осадки ${it} мм" },
+                        row.pressureHpa?.let { "${it} гПа" }
+                    )
+                    PlannerDetailLine("${row.kind.label} · ${formatPlannerDate(row.observedAt)}", values.ifEmpty { listOf("показатели не заполнены") }.joinToString(" · ") + row.comment.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty())
+                }
+                TextButton(onClick = onOpenWeather) { Icon(Icons.Rounded.Cloud, null); Text("Открыть WEATHER") }
                 if (plan.goals.isNotBlank()) PlannerDetailLine("Цели", plan.goals)
                 if (plan.notes.isNotBlank()) PlannerDetailLine("Заметки", plan.notes)
+                Text("Участники и онлайн-приглашения не поддерживаются в локальной модели Planner.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("ПОДГОТОВКА И ЗАДАЧИ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                progress?.let { prep ->
+                    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (prep.totalWork == 0) Text("Подготовка ещё не задана", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            else {
+                                Text("Прогресс подготовки · ${prep.percent}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                LinearProgressIndicator(progress = prep.fraction, modifier = Modifier.fillMaxWidth())
+                                Text("Задачи: ${prep.completedTasks}/${prep.totalTasks} · нужные вещи: ${prep.completedRequiredItems}/${prep.totalRequiredItems}", style = MaterialTheme.typography.bodySmall)
+                                Text("Снаряжение: взято ${prep.packedGear}/${prep.selectedGear} · проверено ${prep.checkedGear}/${prep.selectedGear}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Статус", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                     Box {
@@ -434,28 +866,96 @@ private fun PlannerPlanDetailsDialog(
                         activeItems.forEach { item -> Text("• ${item.name}", style = MaterialTheme.typography.bodySmall) }
                     }
                 }
-                gearError?.let { Text("GEAR сейчас недоступен: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("ЧЕК-ЛИСТ · ${plan.checklist.count { it.isCompleted }}/${plan.checklist.size}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                }
-                plan.checklist.forEach { entry ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = entry.isCompleted, enabled = !mutationInProgress, onCheckedChange = { onToggleEntry(entry, it) })
-                        Column(Modifier.weight(1f)) {
-                            Text(entry.title, style = MaterialTheme.typography.bodySmall, textDecoration = if (entry.isCompleted) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
-                            Text(if (entry.kind == PlannerChecklistKind.TASK) "Задача" else "Необходимая вещь", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val selectedKitItemIds = plan.gearKitIds.mapNotNull { kitId -> kits.firstOrNull { it.id == kitId } }
+                    .flatMap { activePlannerGearItems(it, items) }.mapTo(mutableSetOf()) { it.id }
+                if (items.isNotEmpty()) {
+                    Text("ПОДГОТОВКА СНАРЯЖЕНИЯ · ТОЛЬКО ДЛЯ ЭТОГО ПЛАНА", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text("Состав комплекта уже включён. Можно добавить предметы по отдельности; отметки не меняют общий инвентарь.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    DikoraSearchField(value = gearSearch, onValueChange = { gearSearch = it }, label = "Найти предмет GEAR")
+                    filteredGearItems.forEach { item ->
+                        val key = PlannerGearPreparationKey(plan.id, item.id)
+                        val state = preparation[key] ?: PlannerGearPreparationState()
+                        val inSelectedKit = item.id in selectedKitItemIds
+                        val included = inSelectedKit || state.isSelected
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = included,
+                                    enabled = !inSelectedKit,
+                                    onCheckedChange = { selected ->
+                                        onGearPreparation(item, state.copy(isSelected = selected, isPacked = if (selected) state.isPacked else false, isChecked = if (selected) state.isChecked else false))
+                                    }
+                                )
+                                Column {
+                                    Text(item.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    Text(if (inSelectedKit) "В выбранном комплекте · ${item.category.label}" else item.category.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            if (included) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(checked = state.isPacked, onCheckedChange = { onGearPreparation(item, state.copy(isSelected = state.isSelected || !inSelectedKit, isPacked = it)) })
+                                        Text("Взято", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(checked = state.isChecked, onCheckedChange = { onGearPreparation(item, state.copy(isSelected = state.isSelected || !inSelectedKit, isChecked = it)) })
+                                        Text("Проверено", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                TextButton(onClick = { onOpenGearItem(item.id) }) { Text("Открыть предмет в GEAR") }
+                            }
                         }
-                        IconButton(onClick = { onEditEntry(entry) }, enabled = !mutationInProgress) { Icon(Icons.Rounded.Edit, "Изменить пункт") }
-                        IconButton(onClick = { onDeleteEntry(entry) }, enabled = !mutationInProgress) { Icon(Icons.Rounded.DeleteOutline, "Удалить пункт", tint = MaterialTheme.colorScheme.error) }
                     }
+                } else if (gearError == null) {
+                    Text("Добавь или выбери комплект с предметами в GEAR, либо составь текстовый чек-лист.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                preparationError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                gearError?.let { Text("GEAR сейчас недоступен: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                FilterChip(selected = onlyUnfinishedChecklist, onClick = { onlyUnfinishedChecklist = !onlyUnfinishedChecklist }, label = { Text(if (onlyUnfinishedChecklist) "Только незавершённые" else "Показать только незавершённые") })
+                Text("НУЖНО СДЕЛАТЬ · ${taskEntries.count { !it.isCompleted }} осталось", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                if (displayedTaskEntries.isEmpty()) Text(if (taskEntries.isEmpty()) "Задач нет." else "Все задачи выполнены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                displayedTaskEntries.forEach { entry -> PlannerChecklistRow(entry, mutationInProgress, onToggleEntry, onEditEntry, onDeleteEntry) }
+                Text("НУЖНО ВЗЯТЬ · ${requiredEntries.count { !it.isCompleted }} осталось", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                if (displayedRequiredEntries.isEmpty()) Text(if (requiredEntries.isEmpty()) "Отдельные пункты списка вещей не добавлены." else "Все пункты списка вещей отмечены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                displayedRequiredEntries.forEach { entry -> PlannerChecklistRow(entry, mutationInProgress, onToggleEntry, onEditEntry, onDeleteEntry) }
+                val preparedGear = selectedGearIdsForProgress.mapNotNull { gearId -> items.firstOrNull { it.id == gearId } }
+                Text("ПРОВЕРЕНО · ${preparedGear.count { preparation[PlannerGearPreparationKey(plan.id, it.id)]?.isChecked == true }}/${preparedGear.size} предметов", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                if (preparedGear.isEmpty()) Text("Сначала выбери предметы или комплект снаряжения ниже.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     TextButton(onClick = { onAddEntry(PlannerChecklistKind.TASK) }, enabled = !mutationInProgress) { Icon(Icons.Rounded.Add, null); Text("Задача") }
                     TextButton(onClick = { onAddEntry(PlannerChecklistKind.REQUIRED_ITEM) }, enabled = !mutationInProgress) { Icon(Icons.Rounded.Add, null); Text("Вещь") }
                 }
-                Text("ФАКТИЧЕСКИЕ ВЫЕЗДЫ · ${linkedOutings.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                if (linkedOutings.isEmpty()) Text("Связанных действующих выездов нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                linkedOutings.forEach { outing -> Text("• ${outing.title} · ${formatPlannerDate(outing.startedAt)} · ${outing.status}", style = MaterialTheme.typography.bodySmall) }
+                PlannerEcosystemSection(
+                    plan = plan,
+                    safetyPlans = linkedSafetyPlans,
+                    safetyLoadError = safetyLoadError,
+                    knowledgeEntries = knowledgeEntries,
+                    knowledgeLoadError = knowledgeLoadError,
+                    knowledgeWarnings = knowledgeWarnings,
+                    tripLinks = tripLinks,
+                    tripLinksLoadError = tripLinksLoadError,
+                    linkWriteInProgress = tripLinkWriteInProgress,
+                    onOpenSafetyPlan = onOpenSafetyPlan,
+                    onCreateSafetyPlan = onCreateSafetyPlan,
+                    onOpenSafety = onOpenSafety,
+                    onOpenKnowledgeArticle = onOpenKnowledgeArticle,
+                    onAskAi = onAskAi,
+                    onSetTripLink = onSetTripLink
+                )
+                Text("ФАКТИЧЕСКИЕ ВЫЕЗДЫ JOURNAL · ${linkedOutings.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                if (linkedOutings.isEmpty()) Text("Связанных фактических выездов нет. План не является выездом.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val unavailableOutingLinks = plan.linkedOutingIds.distinct().size - linkedOutings.map { it.id }.distinct().size
+                if (unavailableOutingLinks > 0) Text("Недоступных связанных записей JOURNAL: $unavailableOutingLinks · ID плана сохранены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                linkedOutings.forEach { outing ->
+                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Text("${outing.title} · ${formatPlannerDate(outing.startedAt)} · ${outing.status}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        outing.finalComment?.takeIf(String::isNotBlank)?.let { PlannerDetailLine("Фактический итог", it) }
+                        outing.note?.takeIf(String::isNotBlank)?.let { PlannerDetailLine("Заметка выезда", it) }
+                        TextButton(onClick = { onOpenJournalOuting(outing.id) }) { Text("Открыть запись JOURNAL") }
+                    }
+                }
+                Text("Фактические расходы в модели Planner не записываются. История переходов статуса плана не ведётся; показан только текущий статус.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("План создан ${formatPlannerDate(plan.createdAt)} · последнее изменение ${formatPlannerDate(plan.updatedAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
@@ -471,6 +971,122 @@ private fun PlannerPlanDetailsDialog(
             }
         }
     )
+}
+
+@Composable
+private fun PlannerEcosystemSection(
+    plan: PlannerPlan,
+    safetyPlans: List<SafetyPlan>?,
+    safetyLoadError: String?,
+    knowledgeEntries: List<KnowledgeEntry>?,
+    knowledgeLoadError: String?,
+    knowledgeWarnings: List<String>,
+    tripLinks: List<PlannerTripLink>?,
+    tripLinksLoadError: String?,
+    linkWriteInProgress: Boolean,
+    onOpenSafetyPlan: (String) -> Unit,
+    onCreateSafetyPlan: () -> Unit,
+    onOpenSafety: () -> Unit,
+    onOpenKnowledgeArticle: (String) -> Unit,
+    onAskAi: () -> Unit,
+    onSetTripLink: (PlannerTripLinkType, String, Boolean) -> Unit
+) {
+    var showSafetyChoices by remember(plan.id) { mutableStateOf(false) }
+    val planLinks = tripLinks.orEmpty().filter { it.planId == plan.id }
+    val safetyLink = planLinks.singleOrNull { it.type == PlannerTripLinkType.SAFETY_PLAN }
+    val linkedSafety = safetyLink?.let { link -> safetyPlans?.singleOrNull { it.id == link.targetId } }
+    val categoryFilter = when (plan.type) {
+        PlannerTripType.FISHING -> setOf(KnowledgeCategory.FISH, KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES, KnowledgeCategory.SEASONAL, KnowledgeCategory.SAFETY, KnowledgeCategory.REGULATIONS)
+        PlannerTripType.HUNTING -> setOf(KnowledgeCategory.MAMMALS, KnowledgeCategory.BIRDS, KnowledgeCategory.TRACKS, KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES, KnowledgeCategory.SEASONAL, KnowledgeCategory.SAFETY, KnowledgeCategory.REGULATIONS)
+        PlannerTripType.REST -> setOf(KnowledgeCategory.PLANTS, KnowledgeCategory.BIRDS, KnowledgeCategory.MAMMALS, KnowledgeCategory.TRACKS, KnowledgeCategory.GUIDES, KnowledgeCategory.SEASONAL, KnowledgeCategory.SAFETY)
+    }
+    val linkedArticleIds = planLinks.filter { it.type == PlannerTripLinkType.KNOWLEDGE_ARTICLE }.mapTo(mutableSetOf()) { it.targetId }
+    val linkedArticles = linkedArticleIds.mapNotNull { id -> knowledgeEntries?.singleOrNull { it.article.id == id } }
+    val unavailableArticleIds = linkedArticleIds - linkedArticles.mapTo(mutableSetOf()) { it.article.id }
+    val suggestedArticles = knowledgeEntries.orEmpty().filter { entry ->
+        !entry.article.isArchived && entry.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN &&
+            entry.article.category in categoryFilter && entry.article.id !in linkedArticleIds
+    }
+
+    Spacer(Modifier.height(4.dp))
+    Text("ПОЛЕЗНЫЕ МАТЕРИАЛЫ · KNOWLEDGE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+    when {
+        knowledgeLoadError != null -> Text("Библиотека недоступна: $knowledgeLoadError. Материалы не подменены пустым списком.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        knowledgeEntries == null -> Text("Загружаем материалы библиотеки…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> {
+            knowledgeWarnings.forEach { warning -> Text("Предупреждение KNOWLEDGE: $warning", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            Text("Показаны существующие статьи по категории плана; регион и сезон не предполагаются. Статус проверки и источник не меняются.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            linkedArticles.forEach { entry ->
+                PlannerKnowledgeArticleRow(entry, onOpen = { onOpenKnowledgeArticle(entry.article.id) })
+                TextButton(onClick = { onSetTripLink(PlannerTripLinkType.KNOWLEDGE_ARTICLE, entry.article.id, false) }, enabled = !linkWriteInProgress && tripLinksLoadError == null && tripLinks != null) { Text("Убрать связь с планом") }
+            }
+            unavailableArticleIds.forEach { articleId ->
+                Text("Связанный материал недоступен · ID сохранён: $articleId", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { onSetTripLink(PlannerTripLinkType.KNOWLEDGE_ARTICLE, articleId, false) }, enabled = !linkWriteInProgress && tripLinksLoadError == null && tripLinks != null) { Text("Удалить только связь") }
+            }
+            if (suggestedArticles.isEmpty() && linkedArticles.isEmpty() && unavailableArticleIds.isEmpty()) {
+                Text("В доступном каталоге нет материалов по категории этого плана.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            suggestedArticles.take(8).forEach { entry ->
+                PlannerKnowledgeArticleRow(entry, onOpen = { onOpenKnowledgeArticle(entry.article.id) })
+                TextButton(onClick = { onSetTripLink(PlannerTripLinkType.KNOWLEDGE_ARTICLE, entry.article.id, true) }, enabled = !linkWriteInProgress && tripLinksLoadError == null && tripLinks != null) { Text("Связать с планом") }
+            }
+        }
+    }
+
+    Spacer(Modifier.height(4.dp))
+    Text("БЕЗОПАСНОСТЬ · SAFETY", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+    when {
+        tripLinksLoadError != null -> Text("Связи поездки не прочитаны: $tripLinksLoadError. Новая связь не создаётся.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        tripLinks == null -> Text("Загружаем связи поездки…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        safetyLoadError != null -> Text("SAFETY недоступен: $safetyLoadError. Существующие планы не изменены.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        safetyPlans == null -> Text("Загружаем планы SAFETY…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        safetyLink != null && linkedSafety != null -> {
+            Text("Связанный план: ${linkedSafety.title} · ${linkedSafety.status.label}", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { onOpenSafetyPlan(linkedSafety.id) }) { Text("Открыть безопасность этой поездки") }
+            TextButton(onClick = { onSetTripLink(PlannerTripLinkType.SAFETY_PLAN, safetyLink.targetId, false) }, enabled = !linkWriteInProgress) { Text("Убрать связь") }
+        }
+        safetyLink != null -> {
+            Text("Связанный SAFETY-план недоступен · ID сохранён: ${safetyLink.targetId}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { onSetTripLink(PlannerTripLinkType.SAFETY_PLAN, safetyLink.targetId, false) }, enabled = !linkWriteInProgress) { Text("Удалить только связь") }
+        }
+        else -> {
+            Text("План SAFETY не связан. Связь хранит только стабильные ID и не копирует поля.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (safetyPlans.orEmpty().isEmpty()) Text("Планов безопасности ещё нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else {
+                TextButton(onClick = { showSafetyChoices = true }, enabled = !linkWriteInProgress) { Text("Связать существующий план SAFETY") }
+                DropdownMenu(expanded = showSafetyChoices, onDismissRequest = { showSafetyChoices = false }) {
+                    safetyPlans.orEmpty().forEach { safety -> DropdownMenuItem(
+                        text = { Text("${safety.title} · ${safety.status.label}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        onClick = { showSafetyChoices = false; onSetTripLink(PlannerTripLinkType.SAFETY_PLAN, safety.id, true) }
+                    ) }
+                }
+            }
+            TextButton(onClick = onCreateSafetyPlan, enabled = !linkWriteInProgress) { Text("Создать план SAFETY для этой поездки") }
+        }
+    }
+    TextButton(onClick = onOpenSafety) { Text("Открыть модуль SAFETY") }
+
+    Spacer(Modifier.height(4.dp))
+    Text("AI-ПОМОЩНИК", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+    Text("Вопрос будет подготовлен по этому плану. AI читает только модули, разрешённые в настройках приватности; отправка не выполняется автоматически.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    TextButton(onClick = onAskAi) { Text("Спросить локальный AI об этом плане") }
+}
+
+@Composable
+private fun PlannerKnowledgeArticleRow(entry: KnowledgeEntry, onOpen: () -> Unit) {
+    val article = entry.article
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        TextButton(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(article.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${article.category.label} · ${article.sourceStatus.label}", style = MaterialTheme.typography.labelSmall, color = if (article.sourceStatus == KnowledgeSourceStatus.VERIFIED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+            }
+        }
+        Text("Источник: ${article.sourceTitle.ifBlank { "не указан" }} · личная отметка: ${if (entry.personal.isSavedOffline) "сохранено офлайн" else "не сохранено офлайн"}${if (entry.personal.isFavorite) " · избранное" else ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (article.regionalNotes.isNotBlank()) Text("Региональные заметки: ${article.regionalNotes}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (article.seasonalNotes.isNotBlank()) Text("Сезонные заметки: ${article.seasonalNotes}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -507,7 +1123,8 @@ private fun PlannerMonthCalendar(
                             Box(Modifier.weight(1f).height(42.dp))
                         } else {
                             val isSelected = date == selectedDate
-                            val hasPlans = plansByDate[date].orEmpty().isNotEmpty()
+                            val dayPlanCount = plansByDate[date].orEmpty().size
+                            val hasPlans = dayPlanCount > 0
                             Surface(
                                 onClick = { onDateSelected(date) },
                                 modifier = Modifier.weight(1f).padding(2.dp),
@@ -516,7 +1133,7 @@ private fun PlannerMonthCalendar(
                             ) {
                                 Column(Modifier.height(42.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                     Text(date.dayOfMonth.toString(), color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall)
-                                    if (hasPlans) Text("•", color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, lineHeight = 8.sp)
+                                    if (hasPlans) Text(dayPlanCount.toString(), color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall, lineHeight = 8.sp)
                                 }
                             }
                         }
@@ -584,7 +1201,26 @@ private fun PlannerPlanEditorDialog(
                     }
                     DropdownMenu(expanded = showPlaceMenu, onDismissRequest = { showPlaceMenu = false }) {
                         DropdownMenuItem(text = { Text("Без места") }, onClick = { placeId = null; showPlaceMenu = false })
-                        places.forEach { place -> DropdownMenuItem(text = { Text(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = { placeId = place.id; showPlaceMenu = false }) }
+                        places.forEach { place ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            buildString {
+                                                append(place.category.label)
+                                                if (place.latitude != null && place.longitude != null) append(" · ${String.format(Locale.ROOT, "%.4f, %.4f", place.latitude, place.longitude)}")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                onClick = { placeId = place.id; showPlaceMenu = false }
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(value = goals, onValueChange = { goals = it }, label = { Text("Цели") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 3)

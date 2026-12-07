@@ -12,9 +12,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -36,13 +40,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Water
 import androidx.compose.material.icons.rounded.Terrain
@@ -59,6 +70,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -96,6 +108,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceEntry
 import ru.dikora.app.data.PlaceLinkChange
 import ru.dikora.app.data.PlaceLoadResult
@@ -112,18 +125,33 @@ import ru.dikora.app.data.journal.JournalEventType
 import ru.dikora.app.data.journal.JournalEventWithPhotos
 import ru.dikora.app.data.journal.JournalGearListResult
 import ru.dikora.app.data.journal.JournalGearRepository
+import ru.dikora.app.data.journal.JournalHistoryPeriod
+import ru.dikora.app.data.journal.JournalDateRangeResolution
+import ru.dikora.app.data.journal.filterJournalOutings
+import ru.dikora.app.data.journal.resolveJournalDateRange
 import ru.dikora.app.data.journal.JournalGearSelection
+import ru.dikora.app.data.journal.JournalFavoriteStore
 import ru.dikora.app.data.journal.JournalPhotoEntity
+import ru.dikora.app.data.planner.PlannerLoadResult
+import ru.dikora.app.data.planner.PlannerPlan
+import ru.dikora.app.data.planner.PlannerRepository
+import ru.dikora.app.data.weather.WeatherLoadResult
+import ru.dikora.app.data.weather.WeatherObservation
+import ru.dikora.app.data.weather.WeatherRepository
 import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.data.export.prepareJournalExport
 import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.journal.OutingEntity
 import ru.dikora.app.data.journal.OutingKind
 import ru.dikora.app.data.journal.OutingStatus
+import ru.dikora.app.data.knowledge.KnowledgeRepository
+import ru.dikora.app.data.knowledge.KnowledgeCollectionRepository
 import ru.dikora.app.data.planner.PlannerJournalLaunch
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -138,28 +166,96 @@ fun JournalScreen(
     journalGearRepository: JournalGearRepository,
     placeRepository: PlaceRepository,
     placeVisitStore: PlaceVisitStore,
+    favoriteStore: JournalFavoriteStore,
+    plannerRepository: PlannerRepository,
+    onOpenPlan: (String) -> Unit,
+    onOpenGearCatalog: () -> Unit,
     initialOutingId: String? = null,
     onInitialOutingConsumed: () -> Unit = {},
     plannerLaunch: PlannerJournalLaunch? = null,
     onPlannerLaunchConsumed: () -> Unit = {},
-    onPlannerOutingCreated: suspend (String, String) -> Result<Unit> = { _, _ -> Result.success(Unit) }
+    initialStartRequest: Int = 0,
+    initialStartPlaceId: String? = null,
+    onInitialStartConsumed: () -> Unit = {},
+    onOpenPlace: (String) -> Unit = {},
+    onPlannerOutingCreated: suspend (String, String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
+    knowledgeRepository: KnowledgeRepository? = null,
+    knowledgeCollectionsRepository: KnowledgeCollectionRepository? = null,
+    pendingCollectionCreateRetry: KnowledgeCollectionCreateRetry? = null,
+    onPendingCollectionCreateRetryChange: (KnowledgeCollectionCreateRetry?) -> Unit = {},
+    weatherRepository: WeatherRepository? = null,
+    onOpenWeather: (String?) -> Unit = {},
+    onOpenCommunity: (String) -> Unit = {},
+    onOpenFieldMode: (String) -> Unit = {},
+    onInitialOutingBack: () -> Unit = {}
 ) {
     val outings by repository.observeOutings().collectAsState(initial = emptyList())
     val savedPlacesResult = remember(placeRepository) { placeRepository.loadPlaces() }
     val savedPlaces = (savedPlacesResult as? PlaceLoadResult.Success)?.places.orEmpty()
     var selectedOutingId by remember { mutableStateOf<String?>(null) }
+    var initialSearchOutingId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(initialOutingId) {
         if (initialOutingId != null) {
             selectedOutingId = initialOutingId
+            initialSearchOutingId = initialOutingId
             onInitialOutingConsumed()
         }
     }
+    fun closeOutingDetail() {
+        val returnToSearch = selectedOutingId != null && selectedOutingId == initialSearchOutingId
+        selectedOutingId = null
+        initialSearchOutingId = null
+        if (returnToSearch) onInitialOutingBack()
+    }
+    BackHandler(enabled = selectedOutingId != null, onBack = ::closeOutingDetail)
     val openOuting by repository.observeOpenOuting().collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var gearRecordsResult by remember(journalGearRepository) { mutableStateOf<JournalGearListResult?>(null) }
+    var favoriteIds by remember(favoriteStore) { mutableStateOf<Set<String>?>(null) }
+    var favoriteLoadError by remember(favoriteStore) { mutableStateOf<String?>(null) }
+    var showAnalytics by remember { mutableStateOf(false) }
+    var analyticsEvents by remember { mutableStateOf<List<JournalEventEntity>?>(null) }
+    var analyticsLoadError by remember { mutableStateOf<String?>(null) }
+    var analyticsReloadRequest by remember { mutableLongStateOf(0L) }
+    var visitLinksResult by remember(placeVisitStore) { mutableStateOf<PlaceVisitLoadResult?>(null) }
+    var plannerLoadResult by remember(plannerRepository) { mutableStateOf<PlannerLoadResult?>(null) }
     LaunchedEffect(journalGearRepository) {
         gearRecordsResult = withContext(Dispatchers.IO) { journalGearRepository.loadAll() }
+    }
+    LaunchedEffect(favoriteStore) {
+        val result = withContext(Dispatchers.IO) { favoriteStore.load() }
+        favoriteIds = result.getOrNull()
+        favoriteLoadError = result.exceptionOrNull()?.message
+    }
+    LaunchedEffect(plannerRepository, selectedOutingId) {
+        plannerLoadResult = withContext(Dispatchers.IO) { plannerRepository.load() }
+    }
+    LaunchedEffect(placeVisitStore) {
+        visitLinksResult = withContext(Dispatchers.IO) { placeVisitStore.load() }
+    }
+    LaunchedEffect(showAnalytics, outings, journalRepository, analyticsReloadRequest) {
+        if (showAnalytics) {
+            analyticsEvents = null
+            analyticsLoadError = null
+            try {
+                analyticsEvents = withContext(Dispatchers.IO) {
+                    journalRepository.loadAllEventsForAnalytics()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                analyticsLoadError = error.message ?: "Не удалось загрузить сохранённые события для аналитики."
+            }
+        }
+    }
+    val linkedPlaceNamesByOutingId = remember(outings, savedPlaces, visitLinksResult, placeVisitStore) {
+        val links = (visitLinksResult as? PlaceVisitLoadResult.Success)?.links.orEmpty()
+        val placesById = savedPlaces.associateBy(PlaceEntry::id)
+        outings.mapNotNull { outing ->
+            placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)
+                ?.let(placesById::get)?.name?.let { outing.id to it }
+        }.toMap()
     }
     val reloadGearHistory: () -> Unit = {
         scope.launch { gearRecordsResult = withContext(Dispatchers.IO) { journalGearRepository.loadAll() } }
@@ -170,11 +266,34 @@ fun JournalScreen(
         val updated = if (selection == null) current - outingId else current + (outingId to selection)
         gearRecordsResult = JournalGearListResult.Success(updated)
     }
-    var selectedKind by remember { mutableStateOf(OutingKind.FISHING) }
+    var selectedKind by remember { mutableStateOf<OutingKind?>(null) }
+    var favoritesOnly by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedPeriod by remember { mutableStateOf(JournalHistoryPeriod.ALL_DATES) }
+    var customStartDate by remember { mutableStateOf<LocalDate?>(null) }
+    var customEndDate by remember { mutableStateOf<LocalDate?>(null) }
     var showStartForm by remember { mutableStateOf(false) }
+    var showKnowledgeReference by remember { mutableStateOf(false) }
     var plannerLaunchForForm by remember { mutableStateOf<PlannerJournalLaunch?>(null) }
+    var startPlaceForForm by remember { mutableStateOf<PlaceEntry?>(null) }
+    LaunchedEffect(initialStartRequest, initialStartPlaceId) {
+        if (initialStartRequest > 0) {
+            plannerLaunchForForm = null
+            startPlaceForForm = initialStartPlaceId?.let { requestedId ->
+                savedPlaces.singleOrNull { it.id == requestedId }
+            }
+            if (initialStartPlaceId != null && startPlaceForForm == null) {
+                snackbar.showSnackbar("Место больше недоступно. Выезд можно создать без связи с ним.")
+            } else {
+                startPlaceForForm?.let { place -> selectedKind = place.category.toJournalOutingKind() }
+            }
+            showStartForm = true
+            onInitialStartConsumed()
+        }
+    }
     LaunchedEffect(plannerLaunch?.planId) {
         plannerLaunch?.let { launch ->
+            startPlaceForForm = null
             plannerLaunchForForm = launch
             selectedKind = launch.type.toJournalKind()
             showStartForm = true
@@ -195,16 +314,58 @@ fun JournalScreen(
 
     Box(Modifier.fillMaxSize()) {
         if (selectedOutingId == null) {
-            JournalListScreen(
+            if (showAnalytics) {
+                JournalAnalyticsScreen(
+                    outings = outings,
+                    analyticsEvents = analyticsEvents,
+                    analyticsLoadError = analyticsLoadError,
+                    onRetryAnalytics = { analyticsReloadRequest++ },
+                    gearRecords = (gearRecordsResult as? JournalGearListResult.Success)?.records.orEmpty(),
+                    savedPlaces = savedPlaces,
+                    visitLinksResult = visitLinksResult,
+                    placeVisitStore = placeVisitStore,
+                    onBackToHistory = { showAnalytics = false }
+                )
+            } else JournalListScreen(
                 repository = repository,
                 journalGearRepository = journalGearRepository,
                 outings = outings,
                 openOuting = openOuting,
+                favoriteIds = favoriteIds.orEmpty(),
+                favoriteLoadError = favoriteLoadError,
+                favoritesReady = favoriteIds != null && favoriteLoadError == null,
+                linkedPlaceNames = linkedPlaceNamesByOutingId,
+                favoritesOnly = favoritesOnly,
+                onFavoritesOnlyChange = { favoritesOnly = it },
+                onToggleFavorite = { outingId, isFavorite ->
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { favoriteStore.setFavorite(outingId, isFavorite) }
+                        result.onSuccess { favoriteIds = it; favoriteLoadError = null }
+                            .onFailure { snackbar.showSnackbar(it.message ?: "Не удалось сохранить избранное.") }
+                    }
+                },
+                onShowAnalytics = { showAnalytics = true },
                 gearRecords = (gearRecordsResult as? JournalGearListResult.Success)?.records.orEmpty(),
                 gearLoadError = (gearRecordsResult as? JournalGearListResult.Failure)?.message,
                 onReloadGear = reloadGearHistory,
                 selectedKind = selectedKind,
                 onKindSelected = { selectedKind = it },
+                searchQuery = searchQuery,
+                onSearchQueryChange = { searchQuery = it },
+                selectedPeriod = selectedPeriod,
+                onPeriodSelected = { selectedPeriod = it },
+                customStartDate = customStartDate,
+                onCustomStartDateChange = { customStartDate = it },
+                customEndDate = customEndDate,
+                onCustomEndDateChange = { customEndDate = it },
+                onResetFilters = {
+                    searchQuery = ""
+                    selectedKind = null
+                    favoritesOnly = false
+                    selectedPeriod = JournalHistoryPeriod.ALL_DATES
+                    customStartDate = null
+                    customEndDate = null
+                },
                 onStart = { showStartForm = true },
                 onOpen = { selectedOutingId = it.id },
                 onPauseResume = { outing ->
@@ -228,7 +389,18 @@ fun JournalScreen(
                 onGearSaved = updateGearHistory,
                 savedPlaces = savedPlaces,
                 placeVisitStore = placeVisitStore,
-                onBack = { selectedOutingId = null },
+                linkedPlans = (plannerLoadResult as? PlannerLoadResult.Success)?.plans.orEmpty().filter { selectedOutingId in it.linkedOutingIds },
+                onOpenPlace = onOpenPlace,
+                onOpenPlan = onOpenPlan,
+                onOpenGearCatalog = onOpenGearCatalog,
+                knowledgeAvailable = knowledgeRepository != null && knowledgeCollectionsRepository != null,
+                knowledgeReferenceOpen = showKnowledgeReference,
+                onOpenKnowledge = { showKnowledgeReference = true },
+                weatherRepository = weatherRepository,
+                onOpenWeather = onOpenWeather,
+                onOpenCommunity = onOpenCommunity,
+                onOpenFieldMode = onOpenFieldMode,
+                onBack = ::closeOutingDetail,
                 perform = perform
             )
         }
@@ -239,12 +411,16 @@ fun JournalScreen(
     if (showStartForm) {
         OutingFormDialog(
             initial = null,
-            defaultKind = selectedKind,
+            defaultKind = selectedKind ?: OutingKind.FISHING,
             savedPlaces = savedPlaces,
-            initialPlaceId = plannerLaunchForForm?.placeId,
+            initialPlaceId = plannerLaunchForForm?.placeId ?: startPlaceForForm?.id,
             initialLinkKnown = true,
+            initialPlaceName = plannerLaunchForForm?.placeName ?: startPlaceForForm?.name,
             prefill = plannerLaunchForForm,
-            onDismiss = { showStartForm = false; plannerLaunchForForm = null },
+            knowledgeAvailable = knowledgeRepository != null && knowledgeCollectionsRepository != null,
+            knowledgeReferenceOpen = showKnowledgeReference,
+            onOpenKnowledge = { showKnowledgeReference = true },
+            onDismiss = { showStartForm = false; plannerLaunchForForm = null; startPlaceForForm = null },
             onSave = { values ->
                 perform({
                     val outing = repository.startOuting(values.kind, values.title, values.startedAt, values.place, values.note, values.savedPlaceId)
@@ -253,86 +429,521 @@ fun JournalScreen(
                         if (linked.isFailure) snackbar.showSnackbar("Выезд создан, но связь с планом не сохранилась: ${linked.exceptionOrNull()?.message ?: "ошибка записи"}")
                     }
                     selectedOutingId = outing.id
-                }) { showStartForm = false; plannerLaunchForForm = null }
+                }) { showStartForm = false; plannerLaunchForForm = null; startPlaceForForm = null }
             }
         )
     }
+    val inlineKnowledgeRepository = knowledgeRepository
+    val inlineCollectionsRepository = knowledgeCollectionsRepository
+    if (showKnowledgeReference && inlineKnowledgeRepository != null && inlineCollectionsRepository != null) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            KnowledgeScreen(
+                repository = inlineKnowledgeRepository,
+                collectionsRepository = inlineCollectionsRepository,
+                pendingCreateRetry = pendingCollectionCreateRetry,
+                onPendingCreateRetryChange = onPendingCollectionCreateRetryChange,
+                onBack = { showKnowledgeReference = false }
+            )
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun JournalListScreen(
     repository: JournalRepository,
     journalGearRepository: JournalGearRepository,
     outings: List<OutingEntity>,
     openOuting: OutingEntity?,
+    favoriteIds: Set<String>,
+    favoriteLoadError: String?,
+    favoritesReady: Boolean,
+    linkedPlaceNames: Map<String, String>,
+    favoritesOnly: Boolean,
+    onFavoritesOnlyChange: (Boolean) -> Unit,
+    onToggleFavorite: (String, Boolean) -> Unit,
+    onShowAnalytics: () -> Unit,
     gearRecords: Map<String, JournalGearSelection>,
     gearLoadError: String?,
     onReloadGear: () -> Unit,
-    selectedKind: OutingKind,
-    onKindSelected: (OutingKind) -> Unit,
+    selectedKind: OutingKind?,
+    onKindSelected: (OutingKind?) -> Unit,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    selectedPeriod: JournalHistoryPeriod,
+    onPeriodSelected: (JournalHistoryPeriod) -> Unit,
+    customStartDate: LocalDate?,
+    onCustomStartDateChange: (LocalDate?) -> Unit,
+    customEndDate: LocalDate?,
+    onCustomEndDateChange: (LocalDate?) -> Unit,
+    onResetFilters: () -> Unit,
     onStart: () -> Unit,
     onOpen: (OutingEntity) -> Unit,
     onPauseResume: (OutingEntity) -> Unit,
     onComplete: (OutingEntity) -> Unit
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
-        DikoraPageHeading("Мои выезды", "Локальный дневник рыбалки и охоты", modifier = Modifier.padding(top = DikoraTokens.spaceTight))
-        gearLoadError?.let { message ->
-            Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(message, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = onReloadGear) { Text("Повторить") }
+    var showPeriodMenu by remember { mutableStateOf(false) }
+    var datePickerTarget by remember { mutableStateOf<HistoryDatePickerTarget?>(null) }
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val rangeResolution = resolveJournalDateRange(selectedPeriod, today, customStartDate, customEndDate)
+    val dateRange = (rangeResolution as? JournalDateRangeResolution.Valid)?.range
+    val visible = if (rangeResolution is JournalDateRangeResolution.Invalid) {
+        emptyList()
+    } else {
+        filterJournalOutings(outings, selectedKind, searchQuery, dateRange, zone, linkedPlaceNames)
+            .filter { !favoritesOnly || it.id in favoriteIds }
+    }
+    val filtersActive = searchQuery.isNotBlank() || selectedKind != null || selectedPeriod != JournalHistoryPeriod.ALL_DATES || favoritesOnly
+    val selectedPeriodLabel = selectedPeriod.label
+    val dateError = (rangeResolution as? JournalDateRangeResolution.Invalid)?.message
+    val historyItems = visible.filter { it.id != openOuting?.id && it.status == OutingStatus.COMPLETED }
+    val monthGroups = historyItems.groupBy { outing ->
+        YearMonth.from(Instant.ofEpochMilli(outing.startedAt).atZone(zone).toLocalDate())
+    }.toSortedMap(compareByDescending<YearMonth> { it })
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = DikoraTokens.pageGutter, vertical = DikoraTokens.spaceSmall),
+        verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
+    ) {
+        item(key = "journal-heading") {
+            DikoraPageHeading("Мои выезды", "Локальный дневник реальных выездов", modifier = Modifier.padding(top = DikoraTokens.spaceTight))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = true, onClick = {}, label = { Text("История") })
+                FilterChip(selected = false, onClick = onShowAnalytics, label = { Text("Аналитика") })
+            }
+        }
+        if (gearLoadError != null) {
+            item(key = "gear-load-error") {
+                Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(gearLoadError, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall)
+                        TextButton(onClick = onReloadGear) { Text("Повторить") }
+                    }
                 }
             }
-            Spacer(Modifier.height(DikoraTokens.spaceSmall))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            OutingKind.entries.forEach { kind ->
+        if (favoriteLoadError != null) {
+            item(key = "favorite-load-error") {
+                Text("Избранное недоступно: $favoriteLoadError. Существующие записи не изменены.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        item(key = "outing-kind-filter") {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
                 FilterChip(
-                    selected = selectedKind == kind,
-                    onClick = { onKindSelected(kind) },
-                    label = { Text(kind.label) },
-                    leadingIcon = if (selectedKind == kind) ({ Icon(kindIcon(kind), null, Modifier.size(18.dp)) }) else null
+                    selected = selectedKind == null,
+                    onClick = { onKindSelected(null) },
+                    label = { Text("Все") }
+                )
+                OutingKind.entries.forEach { kind ->
+                    FilterChip(
+                        selected = selectedKind == kind,
+                        onClick = { onKindSelected(if (selectedKind == kind) null else kind) },
+                        label = { Text(kind.label) },
+                        leadingIcon = if (selectedKind == kind) ({ Icon(kindIcon(kind), null, Modifier.size(18.dp)) }) else null
+                    )
+                }
+                FilterChip(
+                    selected = favoritesOnly,
+                    onClick = { onFavoritesOnlyChange(!favoritesOnly) },
+                    enabled = favoritesReady,
+                    label = { Text(if (favoritesReady) "Избранное" else if (favoriteLoadError != null) "Недоступно" else "Загрузка…") },
+                    leadingIcon = { Icon(Icons.Rounded.Favorite, null, Modifier.size(16.dp)) }
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
-
-        openOuting?.let { outing ->
-            ActiveOutingCard(
-                outing = outing,
-                gear = gearRecords[outing.id],
-                onOpen = { onOpen(outing) },
-                onPauseResume = { onPauseResume(outing) },
-                onFinish = { onComplete(outing) }
+        item(key = "journal-search") {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = onSearchQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = DikoraTokens.controlRadius,
+                label = { Text("Поиск по выездам") },
+                placeholder = { Text("Название, заметка, итог или связанное место") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(Icons.Rounded.Clear, contentDescription = "Очистить поиск")
+                        }
+                    }
+                } else null
             )
-            Spacer(Modifier.height(16.dp))
         }
-
-        Button(
-            onClick = onStart,
-            enabled = openOuting == null,
-            modifier = Modifier.fillMaxWidth().height(DikoraTokens.controlHeight),
-            shape = DikoraTokens.controlRadius
-        ) {
-            Icon(Icons.Rounded.Add, null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (openOuting == null) "Начать выезд" else "Сначала заверши текущий выезд", fontWeight = FontWeight.SemiBold)
-        }
-        Spacer(Modifier.height(DikoraTokens.pageGutter))
-
-        val visible = outings.filter { it.kind == selectedKind }
-        Text("${selectedKind.label.uppercase(Locale("ru"))} · ${visible.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.1.sp)
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        if (visible.isEmpty()) {
-            JournalEmptyState(selectedKind)
-        } else {
-            visible.forEach { outing ->
-                OutingListCard(outing, gearRecords[outing.id], repository, journalGearRepository, onOpen = { onOpen(outing) })
-                Spacer(Modifier.height(DikoraTokens.spaceSmall))
+        item(key = "journal-date-filter") {
+            Column(verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceTight)) {
+                Box {
+                    OutlinedButton(
+                        onClick = { showPeriodMenu = true },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = DikoraTokens.touchTarget),
+                        shape = DikoraTokens.controlRadius
+                    ) {
+                        Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
+                        Spacer(Modifier.width(DikoraTokens.spaceSmall))
+                        Text(selectedPeriodLabel, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    DropdownMenu(expanded = showPeriodMenu, onDismissRequest = { showPeriodMenu = false }) {
+                        JournalHistoryPeriod.entries.forEach { period ->
+                            DropdownMenuItem(
+                                text = { Text(period.label) },
+                                onClick = {
+                                    onPeriodSelected(period)
+                                    showPeriodMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+                if (selectedPeriod == JournalHistoryPeriod.CUSTOM) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)) {
+                        OutlinedButton(
+                            onClick = { datePickerTarget = HistoryDatePickerTarget.START },
+                            modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget),
+                            shape = DikoraTokens.controlRadius
+                        ) {
+                            Text(customStartDate?.format(historyDateFormatter)?.let { "С $it" } ?: "Начало даты")
+                        }
+                        OutlinedButton(
+                            onClick = { datePickerTarget = HistoryDatePickerTarget.END },
+                            modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget),
+                            shape = DikoraTokens.controlRadius
+                        ) {
+                            Text(customEndDate?.format(historyDateFormatter)?.let { "По $it" } ?: "Конец даты")
+                        }
+                    }
+                }
+                if (dateError != null) {
+                    Text(dateError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                if (filtersActive) {
+                    TextButton(onClick = onResetFilters, modifier = Modifier.align(Alignment.End)) {
+                        Text("Сбросить фильтры")
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(18.dp))
+        openOuting?.let { outing ->
+            item(key = "active-outing-${outing.id}") {
+                ActiveOutingCard(
+                    outing = outing,
+                    gear = gearRecords[outing.id],
+                    onOpen = { onOpen(outing) },
+                    onPauseResume = { onPauseResume(outing) },
+                    onFinish = { onComplete(outing) }
+                )
+            }
+        }
+        item(key = "start-outing") {
+            Button(
+                onClick = onStart,
+                enabled = openOuting == null,
+                modifier = Modifier.fillMaxWidth().height(DikoraTokens.controlHeight),
+                shape = DikoraTokens.controlRadius
+            ) {
+                Icon(Icons.Rounded.Add, null)
+                Spacer(Modifier.width(DikoraTokens.spaceSmall))
+                Text(if (openOuting == null) "Начать выезд" else "Сначала заверши текущий выезд", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        item(key = "history-count") {
+            Text("ЗАВЕРШЁННЫЕ ВЫЕЗДЫ · ${historyItems.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.1.sp)
+        }
+        if (historyItems.isEmpty()) {
+            item(key = "history-empty") {
+                when {
+                    outings.isEmpty() && dateError == null -> JournalEmptyState(OutingKind.FISHING)
+                    visible.isEmpty() || dateError != null -> JournalFilteredEmptyState(
+                        message = if (dateError != null) "Исправь диапазон дат, чтобы показать выезды." else "Попробуй изменить запрос, период или фильтры избранного.",
+                        onReset = onResetFilters
+                    )
+                    else -> JournalFilteredEmptyState(
+                        message = "Завершённых выездов пока нет. Активный выезд, если он есть, показан отдельной карточкой выше.",
+                        onReset = onResetFilters
+                    )
+                }
+            }
+        } else {
+            monthGroups.forEach { (month, outingsInMonth) ->
+                item(key = "month-${month}") {
+                    Text(
+                        month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.titlecase(Locale("ru")) },
+                        modifier = Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                outingsInMonth.groupBy { outing -> Instant.ofEpochMilli(outing.startedAt).atZone(zone).toLocalDate() }
+                    .toSortedMap(compareByDescending<LocalDate> { it })
+                    .forEach { (date, outingsInDay) ->
+                        item(key = "day-${date}") {
+                            Text(
+                                date.format(historyDateFormatter),
+                                modifier = Modifier.padding(top = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        items(items = outingsInDay, key = { outing -> "outing-${outing.id}" }) { outing ->
+                            OutingListCard(
+                                outing = outing,
+                                gear = gearRecords[outing.id],
+                                repository = repository,
+                                journalGearRepository = journalGearRepository,
+                                isFavorite = outing.id in favoriteIds,
+                                onToggleFavorite = { onToggleFavorite(outing.id, outing.id !in favoriteIds) },
+                                onOpen = { onOpen(outing) }
+                            )
+                        }
+                    }
+            }
+        }
+        item(key = "history-bottom-space") { Spacer(Modifier.height(DikoraTokens.spaceMedium)) }
+    }
+
+    datePickerTarget?.let { target ->
+        val currentDate = if (target == HistoryDatePickerTarget.START) customStartDate else customEndDate
+        JournalHistoryDatePickerDialog(
+            initialDate = currentDate,
+            onDismiss = { datePickerTarget = null },
+            onDateSelected = { selectedDate ->
+                if (target == HistoryDatePickerTarget.START) onCustomStartDateChange(selectedDate)
+                else onCustomEndDateChange(selectedDate)
+                datePickerTarget = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun JournalAnalyticsScreen(
+    outings: List<OutingEntity>,
+    analyticsEvents: List<JournalEventEntity>?,
+    analyticsLoadError: String?,
+    onRetryAnalytics: () -> Unit,
+    gearRecords: Map<String, JournalGearSelection>,
+    savedPlaces: List<PlaceEntry>,
+    visitLinksResult: PlaceVisitLoadResult?,
+    placeVisitStore: PlaceVisitStore,
+    onBackToHistory: () -> Unit
+) {
+    val completed = outings.filter { it.status == OutingStatus.COMPLETED && it.completedAt != null && it.completedAt >= it.startedAt }
+    val elapsedMillis = completed.mapNotNull { it.completedAt?.minus(it.startedAt) }
+    val loadedEvents = analyticsEvents.orEmpty()
+    val fishingEvents = loadedEvents.filter { it.type == JournalEventType.FISHING_RESULT }
+    val recordedFishCounts = fishingEvents.mapNotNull(JournalEventEntity::fishCount)
+    val recordedFishWeights = fishingEvents.mapNotNull(JournalEventEntity::fishWeight)
+    val fishSpeciesUsage = fishingEvents.mapNotNull { it.fishSpecies?.trim()?.takeIf(String::isNotEmpty) }
+        .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5)
+    val huntingEvents = loadedEvents.filter { it.type == JournalEventType.HUNT_OBSERVATION }
+    val visitLinks = (visitLinksResult as? PlaceVisitLoadResult.Success)?.links
+    val livePlaceIds = savedPlaces.mapTo(mutableSetOf(), PlaceEntry::id)
+    val visitsByPlace = if (visitLinks != null) {
+        outings.mapNotNull { outing ->
+            placeVisitStore.effectivePlaceId(visitLinks, outing.id, outing.updatedAt)
+                ?.takeIf { it in livePlaceIds }
+        }.groupingBy { it }.eachCount()
+    } else emptyMap()
+    val placeById = savedPlaces.associateBy(PlaceEntry::id)
+    val topPlaces = visitsByPlace.entries.sortedByDescending { it.value }.take(5)
+    val liveOutingIds = outings.mapTo(mutableSetOf(), OutingEntity::id)
+    val gearSelections = gearRecords.values.filter { it.outingId in liveOutingIds }
+    val kitUsage = gearSelections.mapNotNull(JournalGearSelection::kit)
+        .groupingBy { it.id to it.name }.eachCount()
+        .entries.sortedByDescending { it.value }.take(5)
+    val itemUsage = gearSelections.flatMap { selection ->
+        (selection.kit?.items.orEmpty() + selection.items).distinctBy { it.id }
+    }.groupingBy { it.id to it.name }.eachCount()
+        .entries.sortedByDescending { it.value }.take(5)
+    val recentMonths = outings.groupBy { outing ->
+        YearMonth.from(Instant.ofEpochMilli(outing.startedAt).atZone(ZoneId.systemDefault()).toLocalDate())
+    }.toSortedMap(compareByDescending<YearMonth> { it }).entries.take(6)
+    val fishResultsByMonth = fishingEvents.groupBy { event ->
+        YearMonth.from(Instant.ofEpochMilli(event.occurredAt).atZone(ZoneId.systemDefault()).toLocalDate())
+    }.toSortedMap(compareByDescending<YearMonth> { it })
+
+    Column(Modifier.fillMaxSize()) {
+        DikoraPageHeading("Аналитика JOURNAL", "Локальная статистика по сохранённым записям", modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter))
+        Row(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = false, onClick = onBackToHistory, label = { Text("История") })
+            FilterChip(selected = true, onClick = {}, label = { Text("Аналитика") })
+        }
+        when {
+            analyticsLoadError != null -> Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(DikoraTokens.pageGutter),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("Аналитику не удалось загрузить: $analyticsLoadError", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onRetryAnalytics) { Text("Повторить") }
+            }
+            analyticsEvents == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            else -> LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = DikoraTokens.pageGutter, vertical = DikoraTokens.spaceMedium),
+            verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
+        ) {
+            item {
+                JournalAnalyticsCard(title = "Выезды") {
+                    Text("Всего записей: ${outings.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Завершено: ${completed.size}", style = MaterialTheme.typography.bodyMedium)
+                    OutingKind.entries.forEach { kind ->
+                        val count = outings.count { it.kind == kind }
+                        if (count > 0) Text("${kind.label}: $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item {
+                JournalAnalyticsCard(title = "Время выездов") {
+                    if (elapsedMillis.isEmpty()) {
+                        Text("Недостаточно завершённых записей с датой окончания для расчёта.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        val total = elapsedMillis.sum()
+                        Text("Суммарный интервал: ${formatJournalDuration(total)}", style = MaterialTheme.typography.bodyMedium)
+                        Text("Средний интервал: ${formatJournalDuration(total / elapsedMillis.size)}", style = MaterialTheme.typography.bodyMedium)
+                        Text("Это время между началом и завершением; продолжительность пауз отдельно не хранится.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item {
+                JournalAnalyticsCard(title = "Активность по месяцам") {
+                    if (recentMonths.isEmpty()) Text("Сохранённых выездов пока нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    recentMonths.forEach { (month, monthOutings) ->
+                        Text("${formatJournalMonth(month)} · ${monthOutings.size} ${pluralJournal(monthOutings.size, "выезд", "выезда", "выездов")}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            item {
+                JournalAnalyticsCard(title = "Рыбалка · сохранённые результаты") {
+                    if (recordedFishCounts.isEmpty() && recordedFishWeights.isEmpty()) {
+                        Text("Нет сохранённых значений количества или веса. Пустые поля не считаются нулевым уловом.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        if (recordedFishCounts.isNotEmpty()) Text("Количество рыб по заполненным событиям: ${recordedFishCounts.sum()}", style = MaterialTheme.typography.bodyMedium)
+                        if (recordedFishWeights.isNotEmpty()) Text("Сумма заполненных весов: ${formatDecimal(recordedFishWeights.sum())} кг", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (fishSpeciesUsage.isNotEmpty()) {
+                        Text("Записи по видам · число событий", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        fishSpeciesUsage.forEach { (species, count) -> Text("$species · $count", style = MaterialTheme.typography.bodySmall) }
+                    }
+                    val monthsWithResults = fishResultsByMonth.entries.take(6)
+                    if (monthsWithResults.isNotEmpty()) {
+                        Text("Динамика по месяцам", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        monthsWithResults.forEach { (month, monthEvents) ->
+                            val count = monthEvents.mapNotNull(JournalEventEntity::fishCount).takeIf { it.isNotEmpty() }?.sum()
+                            val weight = monthEvents.mapNotNull(JournalEventEntity::fishWeight).takeIf { it.isNotEmpty() }?.sum()
+                            Text(buildList {
+                                add(formatJournalMonth(month))
+                                count?.let { add("$it шт.") }
+                                weight?.let { add("${formatDecimal(it)} кг") }
+                            }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            item {
+                JournalAnalyticsCard(title = "Охота · сохранённые события") {
+                    if (huntingEvents.isEmpty()) {
+                        Text("Наблюдений или событий добычи не записано.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        val observations = huntingEvents.count { it.huntOutcome == HuntOutcome.OBSERVATION }
+                        val harvestEvents = huntingEvents.count { it.huntOutcome == HuntOutcome.HARVEST }
+                        if (observations > 0) Text("События наблюдения: $observations", style = MaterialTheme.typography.bodyMedium)
+                        if (harvestEvents > 0) Text("События добычи: $harvestEvents", style = MaterialTheme.typography.bodyMedium)
+                        Text("Это число записей-событий, не количество животных.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item {
+                JournalAnalyticsCard(title = "Часто посещаемые места") {
+                    when {
+                        visitLinksResult == null -> Text("Загружаем историю мест…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        visitLinksResult is PlaceVisitLoadResult.Failure -> Text("История MAP временно недоступна: ${visitLinksResult.message}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        topPlaces.isEmpty() -> Text("Нет сохранённых связей выездов с существующими местами MAP.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else -> topPlaces.forEach { (id, count) -> Text("${placeById[id]?.name ?: return@forEach} · $count посещ.", style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
+            }
+            item {
+                JournalAnalyticsCard(title = "Использованное снаряжение · исторические снимки") {
+                    if (gearSelections.isEmpty()) Text("Снимков снаряжения пока нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    kitUsage.forEach { (key, count) -> Text("Комплект ${key.second} · $count выезд(ов)", style = MaterialTheme.typography.bodyMedium) }
+                    itemUsage.forEach { (key, count) -> Text("${key.second} · $count выезд(ов)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+            }
+            item { Spacer(Modifier.height(DikoraTokens.pageGutter)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun JournalAnalyticsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            content()
+        }
+    }
+}
+
+private fun formatJournalDuration(millis: Long): String {
+    val totalMinutes = (millis.coerceAtLeast(0L) / 60_000L)
+    val days = totalMinutes / (24 * 60)
+    val hours = (totalMinutes % (24 * 60)) / 60
+    val minutes = totalMinutes % 60
+    return when {
+        days > 0 -> "$days дн. $hours ч."
+        hours > 0 -> "$hours ч. $minutes мин."
+        else -> "$minutes мин."
+    }
+}
+
+private fun formatJournalMonth(month: YearMonth): String =
+    month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))).replaceFirstChar { it.titlecase(Locale("ru")) }
+
+private fun formatDecimal(value: Double): String = String.format(Locale.ROOT, "%.2f", value).trimEnd('0').trimEnd('.')
+
+private fun pluralJournal(value: Int, one: String, few: String, many: String): String = when {
+    value % 100 in 11..14 -> many
+    value % 10 == 1 -> one
+    value % 10 in 2..4 -> few
+    else -> many
+}
+
+private enum class HistoryDatePickerTarget { START, END }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JournalHistoryDatePickerDialog(
+    initialDate: LocalDate?,
+    onDismiss: () -> Unit,
+    onDateSelected: (LocalDate) -> Unit
+) {
+    val pickerState = rememberDatePickerState(
+        initialSelectedDateMillis = initialDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                enabled = pickerState.selectedDateMillis != null,
+                onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        onDateSelected(Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate())
+                    }
+                }
+            ) { Text("Выбрать") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    ) {
+        DatePicker(state = pickerState)
     }
 }
 
@@ -371,14 +982,26 @@ private fun ActiveOutingCard(
                 )
             }
             Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onPauseResume, shape = DikoraTokens.controlRadius) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onPauseResume,
+                    modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget),
+                    shape = DikoraTokens.controlRadius
+                ) {
                     Icon(if (outing.status == OutingStatus.ACTIVE) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
                     Spacer(Modifier.width(4.dp))
-                    Text(if (outing.status == OutingStatus.ACTIVE) "Пауза" else "Продолжить")
+                    Text(if (outing.status == OutingStatus.ACTIVE) "Пауза" else "Продолжить", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                OutlinedButton(onClick = onOpen, shape = DikoraTokens.controlRadius) { Text("Подробнее") }
-                TextButton(onClick = onFinish) { Text("Завершить", color = colors.onPrimaryContainer) }
+                OutlinedButton(
+                    onClick = onOpen,
+                    modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget),
+                    shape = DikoraTokens.controlRadius
+                ) { Text("Подробнее") }
+            }
+            DikoraSecondaryButton(onClick = onFinish, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Icon(Icons.Rounded.CheckCircle, null)
+                Spacer(Modifier.width(6.dp))
+                Text("Завершить выезд")
             }
         }
     }
@@ -390,6 +1013,8 @@ private fun OutingListCard(
     gear: JournalGearSelection?,
     repository: JournalRepository,
     journalGearRepository: JournalGearRepository,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     onOpen: () -> Unit
 ) {
     Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -404,6 +1029,9 @@ private fun OutingListCard(
                     gearSummary(gear)?.let { summary ->
                         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
+                }
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = if (isFavorite) "Убрать из избранного" else "Добавить в избранное", tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(outing.status.label, style = MaterialTheme.typography.labelSmall, color = if (outing.status == OutingStatus.COMPLETED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
             }
@@ -427,6 +1055,22 @@ private fun JournalEmptyState(kind: OutingKind) {
 }
 
 @Composable
+private fun JournalFilteredEmptyState(message: String, onReset: () -> Unit) {
+    Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
+            Spacer(Modifier.height(DikoraTokens.spaceSmall))
+            Text("Выезды не найдены", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = onReset) { Text("Сбросить поиск и фильтры") }
+        }
+    }
+}
+
+@Composable
 private fun JournalDetailScreen(
     outingId: String,
     repository: JournalRepository,
@@ -437,6 +1081,17 @@ private fun JournalDetailScreen(
     onGearSaved: (String, JournalGearSelection?) -> Unit,
     savedPlaces: List<PlaceEntry>,
     placeVisitStore: PlaceVisitStore,
+    linkedPlans: List<PlannerPlan>,
+    onOpenPlace: (String) -> Unit,
+    onOpenPlan: (String) -> Unit,
+    onOpenGearCatalog: () -> Unit,
+    knowledgeAvailable: Boolean,
+    knowledgeReferenceOpen: Boolean,
+    onOpenKnowledge: () -> Unit,
+    weatherRepository: WeatherRepository?,
+    onOpenWeather: (String?) -> Unit,
+    onOpenCommunity: (String) -> Unit,
+    onOpenFieldMode: (String) -> Unit,
     onBack: () -> Unit,
     perform: (JournalAction, (() -> Unit)?) -> Unit
 ) {
@@ -471,6 +1126,11 @@ private fun JournalDetailScreen(
     }
 
     val outing = detail?.outing
+    val weatherLoadResult = weatherRepository?.load()
+    val weatherLoadError = (weatherLoadResult as? WeatherLoadResult.Failure)?.message
+    val weatherRows = (weatherLoadResult as? WeatherLoadResult.Success)?.observations.orEmpty()
+        .filter { it.outingId == outingId }
+        .sortedByDescending(WeatherObservation::observedAt)
     val outingLinkResult = remember(outing?.id, outing?.updatedAt, placeVisitStore) {
         outing?.let { current ->
             when (val loaded = placeVisitStore.load()) {
@@ -479,6 +1139,7 @@ private fun JournalDetailScreen(
             }
         }
     }
+    val linkedPlace = outingLinkResult?.second?.let { id -> savedPlaces.firstOrNull { it.id == id } }
     if (outing == null) {
         Column(Modifier.fillMaxSize().padding(DikoraTokens.pageGutter)) {
             TextButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, null); Text("  К дневнику") }
@@ -495,11 +1156,64 @@ private fun JournalDetailScreen(
         }
         Text(outing.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("${outing.kind.label} · ${formatDateTime(outing.startedAt)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = { onOpenFieldMode(outing.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = DikoraTokens.controlHeight).padding(top = 6.dp), shape = DikoraTokens.controlRadius) {
+            Text("Открыть поездку в FIELD MODE")
+        }
+        if (knowledgeAvailable) TextButton(onClick = onOpenKnowledge, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.MenuBook, contentDescription = null); Text("  Открыть офлайн-справочник, не закрывая выезд")
+        }
+        if (weatherRepository != null) TextButton(onClick = { onOpenWeather(outing.id) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.Cloud, contentDescription = null)
+            Text("  Погодные записи выезда · ${weatherRows.size}")
+        }
+        TextButton(onClick = { onOpenCommunity(outing.id) }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.Person, contentDescription = null)
+            Text("  Подготовить личный черновик COMMUNITY из этого выезда")
+        }
+        val intervalEnd = when (outing.status) {
+            OutingStatus.ACTIVE -> System.currentTimeMillis()
+            OutingStatus.PAUSED -> outing.pausedAt ?: System.currentTimeMillis()
+            OutingStatus.COMPLETED -> outing.completedAt ?: outing.updatedAt
+        }
+        DetailLine(Icons.Rounded.Timer, "Календарный интервал: ${formatJournalDuration(intervalEnd - outing.startedAt)} · паузы входят")
         LocalExportButton(
             request = ru.dikora.app.data.export.LocalExportRequest("JOURNAL", "OUTING", outing.id, "JOURNAL-${outing.title}")
         )
         outing.place?.let { DetailLine(Icons.Rounded.Place, it) }
+        linkedPlace?.let { place ->
+            if (outing.place != place.name) DetailLine(Icons.Rounded.Place, "Сохранённое место: ${place.name}")
+            if (place.latitude != null && place.longitude != null) {
+                DetailLine(Icons.Rounded.Place, "Координаты: ${place.latitude}, ${place.longitude} · только на устройстве")
+            }
+            TextButton(onClick = { onOpenPlace(place.id) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.Place, contentDescription = null)
+                Text("  Место и история посещений")
+            }
+        }
         outing.note?.let { DetailLine(Icons.Rounded.Edit, it) }
+        if (weatherRepository != null) {
+            Text("ПОГОДНЫЙ ДНЕВНИК", modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Text("Записи хранятся отдельно от JOURNAL и связаны стабильным ID выезда. Все показанные значения внесены пользователем.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (weatherLoadError != null) Text("Не удалось прочитать погодный дневник: $weatherLoadError", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            else if (weatherRows.isEmpty()) Text("Погодных записей к этому выезду пока нет.", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            weatherRows.forEach { row ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.padding(11.dp)) {
+                        Text("${formatDateTime(row.observedAt)} · ${row.locationName.ifBlank { "место не указано" }}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        val facts = listOfNotNull(
+                            row.temperatureC?.let { "${it} °C" },
+                            row.windSpeedMps?.let { "ветер ${it} м/с" },
+                            row.precipitationMm?.let { "осадки ${it} мм" },
+                            row.pressureHpa?.let { "${it} гПа" }
+                        )
+                        if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                        if (row.comment.isNotBlank()) Text(row.comment, style = MaterialTheme.typography.bodySmall)
+                        Text("${row.kind.label} · пользовательская запись, не официальный прогноз", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            TextButton(onClick = { onOpenWeather(outing.id) }, modifier = Modifier.fillMaxWidth()) { Text("Открыть погодные записи и дневник") }
+        }
         outing.completedAt?.let { DetailLine(Icons.Rounded.CheckCircle, "Завершён ${formatDateTime(it)}") }
         outing.finalComment?.let {
             Spacer(Modifier.height(8.dp))
@@ -513,8 +1227,18 @@ private fun JournalDetailScreen(
             loadError = (gearRecordsResult as? JournalGearListResult.Failure)?.message,
             editable = outing.status != OutingStatus.COMPLETED,
             onChoose = { showGearPicker = true },
-            onRetry = onReloadGear
+            onRetry = onReloadGear,
+            onOpenGearCatalog = onOpenGearCatalog
         )
+        if (linkedPlans.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text("СВЯЗАННЫЕ ПЛАНЫ · ${linkedPlans.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            linkedPlans.forEach { plan ->
+                TextButton(onClick = { onOpenPlan(plan.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("${plan.title} · открыть PLANNER", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Start)
+                }
+            }
+        }
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             OutlinedButton(onClick = { editingOuting = true }, modifier = Modifier.weight(1f), shape = DikoraTokens.controlRadius) {
@@ -542,7 +1266,7 @@ private fun JournalDetailScreen(
                 Text("События выезда появятся здесь. Добавляй заметки, результаты и фотографии.", modifier = Modifier.padding(18.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            detail!!.events.forEach { eventWithPhotos ->
+            detail!!.events.sortedBy { it.event.occurredAt }.forEach { eventWithPhotos ->
                 JournalEventCard(
                     item = eventWithPhotos,
                     onEdit = { editingEvent = eventWithPhotos.event },
@@ -566,6 +1290,9 @@ private fun JournalDetailScreen(
         savedPlaces = savedPlaces,
         initialPlaceId = outingLinkResult?.second,
         initialLinkKnown = outingLinkResult?.first == true,
+        knowledgeAvailable = knowledgeAvailable,
+        knowledgeReferenceOpen = knowledgeReferenceOpen,
+        onOpenKnowledge = onOpenKnowledge,
         onDismiss = { editingOuting = false },
         onSave = { values ->
             perform({ repository.updateOuting(outing.id, values.kind, values.title, values.startedAt, values.place, values.note, values.finalComment, values.placeLinkChange) }) { editingOuting = false }
@@ -658,7 +1385,8 @@ private fun JournalGearSection(
     loadError: String?,
     editable: Boolean,
     onChoose: () -> Unit,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onOpenGearCatalog: () -> Unit
 ) {
     Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -699,6 +1427,11 @@ private fun JournalGearSection(
                     shape = DikoraTokens.controlRadius
                 ) {
                     Text(if (selection == null) "Добавить снаряжение" else "Изменить снаряжение")
+                }
+            }
+            if (selection != null) {
+                TextButton(onClick = onOpenGearCatalog, modifier = Modifier.fillMaxWidth()) {
+                    Text("Открыть текущий каталог GEAR")
                 }
             }
         }
@@ -942,6 +1675,18 @@ private fun eventSummary(event: JournalEventEntity): List<String> = buildList {
     event.placeName?.let { add("Место: $it") }
 }
 
+private fun plannerLaunchJournalNote(launch: PlannerJournalLaunch): String = buildString {
+    if (launch.goals.isNotBlank()) {
+        append("Цели из плана:\n")
+        append(launch.goals.trim())
+    }
+    if (launch.notes.isNotBlank()) {
+        if (isNotEmpty()) append("\n\n")
+        append("Заметки из плана:\n")
+        append(launch.notes.trim())
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OutingFormDialog(
@@ -950,15 +1695,19 @@ private fun OutingFormDialog(
     savedPlaces: List<PlaceEntry>,
     initialPlaceId: String?,
     initialLinkKnown: Boolean,
+    initialPlaceName: String? = null,
     prefill: PlannerJournalLaunch? = null,
     onDismiss: () -> Unit,
     onSave: (OutingFormValues) -> Unit,
-    onAutoSave: ((OutingFormValues) -> Unit)? = null
+    onAutoSave: ((OutingFormValues) -> Unit)? = null,
+    knowledgeAvailable: Boolean = false,
+    knowledgeReferenceOpen: Boolean = false,
+    onOpenKnowledge: () -> Unit = {}
 ) {
     var kind by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.kind ?: prefill?.type?.toJournalKind() ?: defaultKind) }
     var title by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.title ?: prefill?.title.orEmpty()) }
-    var place by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.place ?: prefill?.placeName.orEmpty()) }
-    var note by remember(initial?.id) { mutableStateOf(initial?.note.orEmpty()) }
+    var place by remember(initial?.id, prefill?.planId, initialPlaceName) { mutableStateOf(initial?.place ?: prefill?.placeName ?: initialPlaceName.orEmpty()) }
+    var note by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.note ?: prefill?.let(::plannerLaunchJournalNote).orEmpty()) }
     var finalComment by remember(initial?.id) { mutableStateOf(initial?.finalComment.orEmpty()) }
     var startedAt by remember(initial?.id) { mutableLongStateOf(initial?.startedAt ?: System.currentTimeMillis()) }
     var selectedSavedPlaceId by remember(initial?.id, initialPlaceId) { mutableStateOf(initialPlaceId) }
@@ -970,6 +1719,11 @@ private fun OutingFormDialog(
         kind, title.trim(), startedAt, place, note, finalComment, selectedSavedPlaceId,
         if (initial == null || savedPlaceTouched) PlaceLinkChange.Set(selectedSavedPlaceId) else PlaceLinkChange.Keep
     )
+    fun openKnowledgeReference() {
+        showDatePicker = false
+        showTimePicker = false
+        onOpenKnowledge()
+    }
 
     LaunchedEffect(initial?.id, kind, title, startedAt, place, note, finalComment, selectedSavedPlaceId) {
         if (initial != null && initial.status != OutingStatus.COMPLETED && title.isNotBlank()) {
@@ -978,7 +1732,7 @@ private fun OutingFormDialog(
         }
     }
 
-    AlertDialog(
+    if (!knowledgeReferenceOpen) AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Начать выезд" else "Редактировать выезд", fontWeight = FontWeight.Bold) },
         text = {
@@ -1032,6 +1786,9 @@ private fun OutingFormDialog(
                     Text("Хранилище связей не читается. Текущая связь будет сохранена без изменений.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Заметка (необязательно)") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
+                if (knowledgeAvailable) OutlinedButton(onClick = ::openKnowledgeReference, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
+                    Icon(Icons.Rounded.MenuBook, null); Spacer(Modifier.width(7.dp)); Text("Открыть справочник, не закрывая форму")
+                }
                 if (initial?.status == OutingStatus.COMPLETED) {
                     OutlinedTextField(value = finalComment, onValueChange = { finalComment = it }, label = { Text("Итоговый комментарий") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
                 }
@@ -1168,7 +1925,20 @@ private fun EventEditorDialog(
                     JournalEventType.PLACE -> OutlinedTextField(value = placeName, onValueChange = { placeName = it }, label = { Text("Место") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     else -> Unit
                 }
-                OutlinedTextField(value = comment, onValueChange = { comment = it }, label = { Text("Комментарий / заметка") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it },
+                    label = {
+                        Text(when {
+                            kind == OutingKind.REST && type == JournalEventType.NOTE -> "Наблюдение природы / погода / заметка"
+                            kind == OutingKind.HUNTING && type == JournalEventType.HUNT_OBSERVATION -> "Экипировка и комментарий"
+                            else -> "Комментарий / заметка"
+                        })
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4
+                )
                 OutlinedButton(onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
                     Icon(Icons.Rounded.Image, null); Spacer(Modifier.width(8.dp)); Text("Добавить фотографии")
                 }
@@ -1243,12 +2013,19 @@ private fun PhotoViewerDialog(file: File, onDismiss: () -> Unit) {
     }
 }
 
+private fun PlaceCategory.toJournalOutingKind(): OutingKind = when (this) {
+    PlaceCategory.FISHING -> OutingKind.FISHING
+    PlaceCategory.HUNTING -> OutingKind.HUNTING
+    else -> OutingKind.REST
+}
+
 private fun kindIcon(kind: OutingKind) = when (kind) {
     OutingKind.FISHING -> Icons.Rounded.Water
     OutingKind.HUNTING -> Icons.Rounded.Terrain
     OutingKind.REST -> Icons.Rounded.Place
 }
 private val dateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale("ru"))
+private val historyDateFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale("ru"))
 private fun formatDateTime(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(dateTimeFormatter)
 
 private fun JournalEventDraft.toEntity(original: JournalEventEntity) = JournalEventEntity(

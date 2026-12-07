@@ -1,0 +1,162 @@
+package ru.dikora.app.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.EventNote
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.MenuBook
+
+internal enum class ControlCenterModule(val title: String, val description: String, val icon: ImageVector) {
+    JOURNAL("JOURNAL", "Личный дневник выездов и событий", Icons.Rounded.EventNote),
+    MAP("MAP", "Сохранённые места и их личные заметки", Icons.Rounded.Place),
+    GEAR("GEAR", "Снаряжение и комплекты", Icons.Rounded.Inventory2),
+    PLANNER("PLANNER", "Планы поездок и подготовка", Icons.Rounded.Timeline),
+    KNOWLEDGE("KNOWLEDGE", "Материалы и личные отметки", Icons.Rounded.MenuBook),
+    WEATHER("WEATHER", "Личные наблюдения и прогнозы", Icons.Rounded.WbSunny),
+    SAFETY("SAFETY", "Планы безопасности и чек-листы", Icons.Rounded.Shield),
+    COMMUNITY("COMMUNITY", "Локальные черновики и подготовка публикаций", Icons.Rounded.Favorite),
+    INTELLIGENCE("DIKORA INTELLIGENCE", "Локальные ответы и история", Icons.Rounded.AutoAwesome)
+}
+
+internal data class ControlCenterModuleInfo(
+    val module: ControlCenterModule,
+    val countLabel: String? = null,
+    val state: String,
+    val detail: String? = null
+)
+
+internal data class ControlCenterStoreState(val title: String, val state: String, val detail: String? = null)
+
+@Composable
+internal fun PersonalControlCenterScreen(
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
+    version: String?,
+    moduleInfo: List<ControlCenterModuleInfo>,
+    storeStates: List<ControlCenterStoreState>,
+    onOpenModule: (ControlCenterModule) -> Unit,
+    onOpenCommunityPrivacy: () -> Unit,
+    onBack: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onBack) { Text("← Профиль") }
+        Text("Центр управления DIKORA", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("Личные настройки, данные и понятное состояние функций", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 5.dp))
+        Spacer(Modifier.height(20.dp))
+        CenterSection("Настройки приложения") {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Тема оформления", fontWeight = FontWeight.SemiBold)
+                    Text(if (darkTheme) "Тёмная" else "Светлая", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = darkTheme, onCheckedChange = onDarkThemeChange)
+            }
+            CenterRow("Версия приложения", version ?: "Не удалось определить", null)
+        }
+        Spacer(Modifier.height(18.dp))
+        CenterSection("Приватность") {
+            CenterParagraph("MAP хранит созданные пользователем места и координаты локально в хранилище приложения. WEATHER может сохранять выбранное место и координаты в личных погодных записях; GPS используется только в отдельных действиях по запросу пользователя.")
+            CenterParagraph("JOURNAL и прикреплённые к записям фотографии хранятся в локальной базе/файлах приложения. COMMUNITY содержит личный профиль и черновики на устройстве. В этой версии черновик можно подготовить только локально; серверная публикация не подключена. Перед локальной подготовкой отдельно проверь текст, фотографии и координаты.")
+            CenterParagraph("Сетевой обмен личными записями и публикация COMMUNITY на сервер здесь не настроены. Подтверждённой облачной синхронизации или резервной копии нет. Отдельных настроек приватности для MAP и WEATHER в интерфейсе не найдено: кнопки ниже открывают сами модули, а не выдуманные переключатели.")
+            OutlinedButton(onClick = onOpenCommunityPrivacy, modifier = Modifier.fillMaxWidth()) { Text("Открыть COMMUNITY и проверить публикации") }
+            OutlinedButton(onClick = { onOpenModule(ControlCenterModule.MAP) }, modifier = Modifier.fillMaxWidth()) { Text("Перейти к приватным местам MAP") }
+            OutlinedButton(onClick = { onOpenModule(ControlCenterModule.WEATHER) }, modifier = Modifier.fillMaxWidth()) { Text("Открыть WEATHER и его места") }
+        }
+        Spacer(Modifier.height(18.dp))
+        CenterSection("Мои данные") {
+            CenterParagraph("Количество указано только там, где экран получил успешный результат чтения локального хранилища. Неуспешное чтение не считается нулём; журнальный список не подсчитывается в этом обзоре, пока его загрузка не подтверждена отдельно.")
+            moduleInfo.forEach { info ->
+                Card(
+                    onClick = { onOpenModule(info.module) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(info.module.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(info.module.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text(info.state, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                        Text(info.module.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
+                        if (info.countLabel != null) Text(info.countLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+                        if (info.detail != null) Text(info.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                        Text("Открыть модуль →", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        CenterSection("Состояние приложения") {
+            CenterParagraph("Состояние отражает чтение при открытии этого экрана; постоянного мониторинга или фоновых проверок нет.")
+            storeStates.forEach { CenterRow(it.title, it.state, it.detail) }
+            CenterRow("Офлайн", "Локальные записи доступны на устройстве", "Встроенные материалы KNOWLEDGE доступны из каталога приложения; карты и прогнозы зависят от подключённых источников и локального кэша.")
+            CenterRow("DIKORA INTELLIGENCE", "Локальный модуль", "Ответы могут строиться по доступным локальным данным. Это не облачная синхронизация и не гарантия полноты.")
+        }
+        Spacer(Modifier.height(18.dp))
+        CenterSection("Помощь и информация") {
+            CenterParagraph("DIKORA можно использовать как гостевой локальный профиль: регистрация не требуется. Данные модулей и фотографии находятся в хранилище приложения; удаление приложения или потеря устройства могут привести к потере данных. Подтверждённой облачной копии нет.")
+            CenterParagraph("Координаты добавляются для отдельных мест MAP/действий GPS. Перед локальной подготовкой COMMUNITY-материала приложение показывает проверку фотографий, текста и координат; серверная публикация в этой версии не подключена.")
+            Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Назад в профиль") }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun CenterSection(title: String, content: @Composable () -> Unit) {
+    Column {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.fillMaxWidth().padding(4.dp)) { content() }
+        }
+    }
+}
+
+@Composable
+private fun CenterParagraph(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+}
+
+@Composable
+private fun CenterRow(title: String, value: String, detail: String?) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    }
+}

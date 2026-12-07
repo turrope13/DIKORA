@@ -27,6 +27,7 @@ class JournalRepository(
     fun observeOuting(id: String): Flow<OutingEntity?> = dao.observeOuting(id)
     fun observeOutingWithEvents(id: String): Flow<OutingWithEvents?> = dao.observeOutingWithEvents(id)
     suspend fun loadOutingWithEventsForExport(id: String): OutingWithEvents? = dao.getOutingWithEventsForExport(id)
+    suspend fun loadAllEventsForAnalytics(): List<JournalEventEntity> = dao.getAllEventsForAnalytics()
     suspend fun loadOutingPhotosForExport(id: String): List<JournalPhotoEntity> = dao.getOutingPhotos(id)
     fun photoFile(localFileName: String): File = photoStore.file(localFileName)
 
@@ -163,7 +164,7 @@ class JournalRepository(
                 }
             }
         } catch (error: Throwable) {
-            storedPhotos.forEach { photoStore.delete(it.localFileName) }
+            cleanupStagedPhotosOnlyWhenUnreferenced(event.id, storedPhotos)
             throw error
         }
         return event
@@ -181,9 +182,20 @@ class JournalRepository(
                 }
             }
         } catch (error: Throwable) {
-            storedPhotos.forEach { photoStore.delete(it.localFileName) }
+            cleanupStagedPhotosOnlyWhenUnreferenced(event.id, storedPhotos)
             throw error
         }
+    }
+
+    private suspend fun cleanupStagedPhotosOnlyWhenUnreferenced(eventId: String, staged: List<StoredJournalPhoto>) {
+        if (staged.isEmpty()) return
+        val referencedNames = try {
+            dao.getEventPhotos(eventId).mapTo(mutableSetOf()) { it.localFileName }
+        } catch (_: Exception) {
+            // A failed verification is not proof that Room rolled back. Retain private files rather than risk dangling links.
+            return
+        }
+        staged.filterNot { it.localFileName in referencedNames }.forEach { photoStore.delete(it.localFileName) }
     }
 
     suspend fun deleteEvent(eventId: String) {

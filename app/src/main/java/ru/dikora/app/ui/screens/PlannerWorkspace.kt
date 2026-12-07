@@ -1,0 +1,98 @@
+package ru.dikora.app.ui.screens
+
+import ru.dikora.app.data.planner.PlannerChecklistKind
+import ru.dikora.app.data.planner.PlannerGearPreparationKey
+import ru.dikora.app.data.planner.PlannerGearPreparationState
+import ru.dikora.app.data.planner.PlannerPlan
+import ru.dikora.app.data.planner.PlannerStatus
+import ru.dikora.app.data.planner.PlannerTripType
+import ru.dikora.app.data.planner.activePlannerGearItems
+import ru.dikora.app.data.planner.visiblePlannerOutings
+import ru.dikora.app.data.planner.PlannerOutingSummary
+import ru.dikora.app.data.gear.GearItem
+import ru.dikora.app.data.gear.GearKit
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.util.Locale
+
+internal enum class PlannerWorkspaceSection(val label: String) {
+    UPCOMING("Ближайшие"),
+    ALL("Все планы"),
+    CALENDAR("Календарь"),
+    PREPARATION("Подготовка"),
+    COMPLETED("Завершённые"),
+    FAVORITES("Избранное")
+}
+
+internal enum class PlannerPlanSort(val label: String) {
+    DATE("По дате"), TITLE("По названию"), UPDATED("По изменению")
+}
+
+internal enum class PlannerPeriod(val label: String) {
+    ANY("Любой период"), TODAY("Сегодня"), NEXT_7_DAYS("7 дней"), NEXT_30_DAYS("30 дней"), THIS_MONTH("Этот месяц"), PAST("Прошедшие")
+}
+
+internal data class PlannerPreparationProgress(
+    val completedTasks: Int,
+    val totalTasks: Int,
+    val completedRequiredItems: Int,
+    val totalRequiredItems: Int,
+    val checkedGear: Int,
+    val packedGear: Int,
+    val selectedGear: Int
+) {
+    val completedWork: Int get() = completedTasks + completedRequiredItems + checkedGear + packedGear
+    val totalWork: Int get() = totalTasks + totalRequiredItems + selectedGear * 2
+    val fraction: Float get() = if (totalWork == 0) 1f else (completedWork.toFloat() / totalWork).coerceIn(0f, 1f)
+    val percent: Int get() = (fraction * 100).toInt()
+    val hasIncomplete: Boolean get() = completedWork < totalWork
+}
+
+internal fun plannerPreparationProgress(
+    plan: PlannerPlan,
+    kits: List<GearKit>,
+    items: List<GearItem>,
+    states: Map<PlannerGearPreparationKey, PlannerGearPreparationState>
+): PlannerPreparationProgress {
+    val checklistTasks = plan.checklist.filter { it.kind == PlannerChecklistKind.TASK }
+    val requiredItems = plan.checklist.filter { it.kind == PlannerChecklistKind.REQUIRED_ITEM }
+    val selectedKitIds = plan.gearKitIds.mapNotNull { kitId -> kits.firstOrNull { it.id == kitId } }
+        .flatMap { activePlannerGearItems(it, items) }.mapTo(mutableSetOf()) { it.id }
+    val selectedIds = (selectedKitIds + states.filterKeys { it.planId == plan.id }.filterValues { it.isSelected }.keys.map { it.gearItemId })
+        .intersect(items.mapTo(mutableSetOf()) { it.id })
+    val packed = selectedIds.count { states[PlannerGearPreparationKey(plan.id, it)]?.isPacked == true }
+    val checked = selectedIds.count { states[PlannerGearPreparationKey(plan.id, it)]?.isChecked == true }
+    return PlannerPreparationProgress(
+        completedTasks = checklistTasks.count { it.isCompleted },
+        totalTasks = checklistTasks.size,
+        completedRequiredItems = requiredItems.count { it.isCompleted },
+        totalRequiredItems = requiredItems.size,
+        checkedGear = checked,
+        packedGear = packed,
+        selectedGear = selectedIds.size
+    )
+}
+
+internal fun plannerMatchesPeriod(plan: PlannerPlan, period: PlannerPeriod, today: LocalDate, zoneId: ZoneId): Boolean {
+    val day = Instant.ofEpochMilli(plan.startsAt).atZone(zoneId).toLocalDate()
+    return when (period) {
+        PlannerPeriod.ANY -> true
+        PlannerPeriod.TODAY -> day == today
+        PlannerPeriod.NEXT_7_DAYS -> day >= today && day <= today.plusDays(6)
+        PlannerPeriod.NEXT_30_DAYS -> day >= today && day <= today.plusDays(29)
+        PlannerPeriod.THIS_MONTH -> YearMonth.from(day) == YearMonth.from(today)
+        PlannerPeriod.PAST -> day < today
+    }
+}
+
+internal fun plannerMatchesQuery(plan: PlannerPlan, placeName: String?, query: String): Boolean {
+    val normalized = query.trim().lowercase(Locale.ROOT)
+    if (normalized.isBlank()) return true
+    return listOf(plan.title, placeName.orEmpty(), plan.notes, plan.goals)
+        .any { normalized in it.lowercase(Locale.ROOT) }
+}
+
+internal fun plannerFactualOutingCount(plan: PlannerPlan, liveOutings: List<PlannerOutingSummary>): Int =
+    visiblePlannerOutings(plan, liveOutings).distinctBy { it.id }.size

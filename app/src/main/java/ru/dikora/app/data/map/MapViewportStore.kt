@@ -1,0 +1,31 @@
+package ru.dikora.app.data.map
+
+import android.content.Context
+import ru.dikora.app.data.PlaceCoordinates
+import ru.dikora.app.ui.map.MapViewport
+
+/** Small private viewport record. This uses a new preference file and leaves all existing keys untouched. */
+class MapViewportStore(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences("dikora_map_viewport_v1", Context.MODE_PRIVATE)
+
+    fun load(mapId: String): MapViewport? {
+        val prefix = "viewport.$mapId."
+        val latitude = preferences.getString(prefix + "lat", null)?.toDoubleOrNull() ?: return null
+        val longitude = preferences.getString(prefix + "lon", null)?.toDoubleOrNull() ?: return null
+        val zoom = preferences.getInt(prefix + "zoom", -1).takeIf { it >= 0 } ?: return null
+        val rotation = preferences.getFloat(prefix + "rotation", 0f)
+        if (!latitude.isFinite() || latitude !in -90.0..90.0 || !longitude.isFinite() || longitude !in -180.0..180.0) return null
+        if (zoom !in 0..22 || !rotation.isFinite()) return null
+        return MapViewport(PlaceCoordinates(latitude, longitude), zoom, rotation)
+    }
+
+    fun save(mapId: String, viewport: MapViewport) {
+        val prefix = "viewport.$mapId."
+        preferences.edit()
+            .putString(prefix + "lat", viewport.center.latitude.toString())
+            .putString(prefix + "lon", viewport.center.longitude.toString())
+            .putInt(prefix + "zoom", viewport.zoom)
+            .putFloat(prefix + "rotation", viewport.rotationDegrees)
+            .apply()
+    }
+}

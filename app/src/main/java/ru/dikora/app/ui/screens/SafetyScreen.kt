@@ -103,7 +103,18 @@ private enum class SafetySection(val title: String) {
 }
 
 @Composable
-fun SafetyScreen(repository: SafetyRepository, reminderScheduler: SafetyReminderScheduler, onBack: () -> Unit) {
+fun SafetyScreen(
+    repository: SafetyRepository,
+    reminderScheduler: SafetyReminderScheduler,
+    initialPlanId: String? = null,
+    onInitialPlanConsumed: () -> Unit = {},
+    initialPlanDraft: SafetyPlanDraft? = null,
+    onInitialPlanDraftConsumed: () -> Unit = {},
+    initialOpenChecklists: Boolean = false,
+    onInitialOpenChecklistsConsumed: () -> Unit = {},
+    onSafetyPlanCreated: suspend (String) -> String? = { null },
+    onBack: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -111,6 +122,7 @@ fun SafetyScreen(repository: SafetyRepository, reminderScheduler: SafetyReminder
     var loadError by remember { mutableStateOf<String?>(null) }
     var section by remember { mutableStateOf(SafetySection.PLANS) }
     var planToEdit by remember { mutableStateOf<SafetyPlan?>(null) }
+    var planPrefill by remember { mutableStateOf<SafetyPlanDraft?>(null) }
     var showPlanForm by remember { mutableStateOf(false) }
     var contactToEdit by remember { mutableStateOf<SafetyContact?>(null) }
     var showContactForm by remember { mutableStateOf(false) }
@@ -135,7 +147,7 @@ fun SafetyScreen(repository: SafetyRepository, reminderScheduler: SafetyReminder
         }
     }
     fun launchRefresh() { scope.launch { runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось открыть SAFETY." } } }
-    fun mutate(action: () -> Result<*>, after: (() -> Unit)? = null) {
+    fun mutate(action: () -> Result<*>, after: (suspend () -> Unit)? = null) {
         if (busy) return
         busy = true
         scope.launch {
@@ -158,6 +170,31 @@ fun SafetyScreen(repository: SafetyRepository, reminderScheduler: SafetyReminder
     }
 
     LaunchedEffect(repository) { runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось открыть SAFETY." } }
+    LaunchedEffect(initialOpenChecklists) {
+        if (initialOpenChecklists) {
+            section = SafetySection.CHECKLISTS
+            onInitialOpenChecklistsConsumed()
+        }
+    }
+    LaunchedEffect(initialPlanId, initialPlanDraft, snapshot) {
+        val loaded = snapshot ?: return@LaunchedEffect
+        if (initialPlanId != null) {
+            val target = loaded.plans.singleOrNull { it.id == initialPlanId }
+            if (target == null) {
+                scope.launch { snackbar.showSnackbar("Связанный план SAFETY не найден. Исходная связь не удалена.") }
+            } else {
+                planToEdit = target
+                planPrefill = null
+                showPlanForm = true
+            }
+            onInitialPlanConsumed()
+        } else if (initialPlanDraft != null) {
+            planToEdit = null
+            planPrefill = initialPlanDraft
+            showPlanForm = true
+            onInitialPlanDraftConsumed()
+        }
+    }
     BackHandler(enabled = true) { onBack() }
 
     Column(Modifier.fillMaxSize()) {
@@ -218,10 +255,18 @@ fun SafetyScreen(repository: SafetyRepository, reminderScheduler: SafetyReminder
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 
-    if (showPlanForm) SafetyPlanDialog(planToEdit, onDismiss = { showPlanForm = false }) { draft ->
-        mutate({ repository.savePlan(draft) }) {
+    if (showPlanForm) SafetyPlanDialog(planToEdit, prefill = planPrefill, onDismiss = { showPlanForm = false; planPrefill = null }) { draft ->
+        val shouldLinkCreatedPlan = planPrefill != null
+        var createdPlanId: String? = null
+        mutate({
+            repository.savePlan(draft).also { saved ->
+                if (draft.id == null) createdPlanId = saved.getOrNull()?.id
+            }
+        }) {
             showPlanForm = false
+            planPrefill = null
             snapshot?.plans?.firstOrNull { it.id == draft.id || it.title == draft.title.trim() }?.let { reminderState = reminderScheduler.schedule(it) }
+            if (shouldLinkCreatedPlan) createdPlanId?.let { id -> onSafetyPlanCreated(id)?.let { snackbar.showSnackbar(it) } }
         }
     }
     if (showContactForm) SafetyContactDialog(contactToEdit, onDismiss = { showContactForm = false }) { id, name, phone, relation ->
@@ -312,16 +357,16 @@ private fun ColumnScope.PlansSection(
 }
 
 @Composable
-private fun SafetyPlanDialog(plan: SafetyPlan?, onDismiss: () -> Unit, onSave: (SafetyPlanDraft) -> Unit) {
+private fun SafetyPlanDialog(plan: SafetyPlan?, prefill: SafetyPlanDraft? = null, onDismiss: () -> Unit, onSave: (SafetyPlanDraft) -> Unit) {
     val context = LocalContext.current
-    var title by remember(plan?.id) { mutableStateOf(plan?.title.orEmpty()) }
-    var type by remember(plan?.id) { mutableStateOf(plan?.type ?: SafetyTripType.FISHING) }
-    var place by remember(plan?.id) { mutableStateOf(plan?.place.orEmpty()) }
-    var returnAt by remember(plan?.id) { mutableStateOf(plan?.returnAt) }
-    var participants by remember(plan?.id) { mutableStateOf(plan?.participants.orEmpty()) }
-    var trusted by remember(plan?.id) { mutableStateOf(plan?.trustedContact.orEmpty()) }
-    var notes by remember(plan?.id) { mutableStateOf(plan?.notes.orEmpty()) }
-    var error by remember(plan?.id) { mutableStateOf<String?>(null) }
+    var title by remember(plan?.id, prefill) { mutableStateOf(plan?.title ?: prefill?.title.orEmpty()) }
+    var type by remember(plan?.id, prefill) { mutableStateOf(plan?.type ?: prefill?.type ?: SafetyTripType.FISHING) }
+    var place by remember(plan?.id, prefill) { mutableStateOf(plan?.place ?: prefill?.place.orEmpty()) }
+    var returnAt by remember(plan?.id, prefill) { mutableStateOf(plan?.returnAt ?: prefill?.returnAt) }
+    var participants by remember(plan?.id, prefill) { mutableStateOf(plan?.participants ?: prefill?.participants.orEmpty()) }
+    var trusted by remember(plan?.id, prefill) { mutableStateOf(plan?.trustedContact ?: prefill?.trustedContact.orEmpty()) }
+    var notes by remember(plan?.id, prefill) { mutableStateOf(plan?.notes ?: prefill?.notes.orEmpty()) }
+    var error by remember(plan?.id, prefill) { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (plan == null) "Новый план безопасности" else "Изменить план") },

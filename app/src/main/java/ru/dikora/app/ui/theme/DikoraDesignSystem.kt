@@ -242,5 +242,5 @@ fun DikoraCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 
 @Composable
 fun DikoraClickableCard(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(onClick = onClick, modifier = modifier, shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), content = content)
+    Card(onClick = onClick, modifier = modifier.heightIn(min = DikoraTokens.touchTarget), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), content = content)
 }

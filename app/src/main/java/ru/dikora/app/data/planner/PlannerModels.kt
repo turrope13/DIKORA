@@ -65,10 +65,20 @@ data class PlannerJournalLaunch(
     val title: String,
     val type: PlannerTripType,
     val placeId: String?,
-    val placeName: String?
+    val placeName: String?,
+    val goals: String = "",
+    val notes: String = ""
 )
 
-data class PlannerOutingSummary(val id: String, val title: String, val startedAt: Long, val status: String)
+data class PlannerOutingSummary(
+    val id: String,
+    val title: String,
+    val startedAt: Long,
+    val status: String,
+    val finalComment: String? = null,
+    val note: String? = null,
+    val completedAt: Long? = null
+)
 
 sealed interface PlannerLoadResult {
     data class Success(val plans: List<PlannerPlan>) : PlannerLoadResult

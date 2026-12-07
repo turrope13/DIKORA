@@ -26,10 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -47,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,7 +62,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import ru.dikora.app.data.LocalStore
 import ru.dikora.app.data.LocalPlaceRepository
 import ru.dikora.app.data.InternalPlacePhotoStorage
@@ -67,33 +72,79 @@ import ru.dikora.app.data.PlaceRepository
 import ru.dikora.app.data.PlaceVisitStore
 import ru.dikora.app.data.JournalPlaceVisitHistorySource
 import ru.dikora.app.data.PlaceVisitHistorySource
+import ru.dikora.app.data.gear.GearFavoriteStore
+import ru.dikora.app.data.gear.GearMaintenanceStore
 import ru.dikora.app.data.gear.GearRepository
 import ru.dikora.app.data.gear.InternalGearPhotoStorage
+import ru.dikora.app.data.search.GlobalSearchCoordinator
+import ru.dikora.app.data.search.GlobalSearchResult
+import ru.dikora.app.data.search.GlobalSearchTarget
 import ru.dikora.app.data.gear.SharedPreferencesGearStorage
+import ru.dikora.app.data.planner.PlannerFavoriteStore
+import ru.dikora.app.data.planner.PlannerGearPreparationStore
+import ru.dikora.app.data.planner.PlannerTripLinkType
+import ru.dikora.app.data.planner.PlannerTripLinksStore
+import ru.dikora.app.data.planner.PlannerTripLinksWriteResult
+import ru.dikora.app.data.planner.PlannerTripType
 import ru.dikora.app.data.planner.PlannerJournalLaunch
 import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.planner.PlannerRepository
 import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
 import ru.dikora.app.data.knowledge.AssetKnowledgeCatalogProvider
 import ru.dikora.app.data.knowledge.KnowledgeRepository
+import ru.dikora.app.data.knowledge.KnowledgeCollectionRepository
+import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgeCollectionStorage
 import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgeCatalogStorage
 import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgePersonalStorage
+import ru.dikora.app.ui.screens.KnowledgeCollectionCreateRetry
+import ru.dikora.app.data.safety.SafetyPlanDraft
+import ru.dikora.app.data.safety.SafetyTripType
 import ru.dikora.app.data.safety.SafetyReminderScheduler
 import ru.dikora.app.data.safety.SafetyRepository
 import ru.dikora.app.data.safety.SharedPreferencesSafetyStorage
+import ru.dikora.app.data.weather.SharedPreferencesWeatherStorage
+import ru.dikora.app.data.weather.WeatherPhotoStore
+import ru.dikora.app.data.weather.WeatherRepository
+import ru.dikora.app.data.weather.WeatherLoadResult
+import ru.dikora.app.data.community.CommunityPhotoStore
+import ru.dikora.app.data.community.CommunityReference
+import ru.dikora.app.data.community.CommunityReferenceKind
+import ru.dikora.app.data.community.CommunityRepository
+import ru.dikora.app.data.community.CommunityLoadResult
+import ru.dikora.app.data.community.SharedPreferencesCommunityStorage
+import ru.dikora.app.data.ai.AiContextGateway
+import ru.dikora.app.data.ai.AiLaunchContext
+import ru.dikora.app.data.ai.AiModule
+import ru.dikora.app.data.ai.AiRepository
+import ru.dikora.app.data.ai.AiSource
+import ru.dikora.app.data.ai.sanitizeAiText
+import ru.dikora.app.data.ai.SharedPreferencesAiStorage
 import ru.dikora.app.data.journal.InternalJournalPhotoStore
 import ru.dikora.app.data.journal.JournalDatabase
 import ru.dikora.app.data.journal.JournalGearRepository
+import ru.dikora.app.data.journal.JournalFavoriteStore
 import ru.dikora.app.data.journal.SharedPreferencesJournalGearStorage
 import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.ui.screens.GearScreen
+import ru.dikora.app.ui.screens.FeatureCatalogScreen
 import ru.dikora.app.ui.screens.JournalScreen
 import ru.dikora.app.ui.screens.HomeScreen
 import ru.dikora.app.ui.screens.PlacesScreen
 import ru.dikora.app.ui.screens.ProfileScreen
 import ru.dikora.app.ui.screens.PlannerScreen
+import ru.dikora.app.ui.screens.PlannerWorkspaceSection
+import ru.dikora.app.ui.screens.FieldModeScreen
+import ru.dikora.app.ui.screens.GlobalSearchScreen
 import ru.dikora.app.ui.screens.KnowledgeScreen
 import ru.dikora.app.ui.screens.SafetyScreen
+import ru.dikora.app.ui.screens.WeatherScreen
+import ru.dikora.app.ui.screens.CommunityScreen
+import ru.dikora.app.ui.screens.AiAssistantScreen
+import ru.dikora.app.ui.screens.PersonalControlCenterScreen
+import ru.dikora.app.ui.screens.ControlCenterModule
+import ru.dikora.app.ui.screens.ControlCenterModuleInfo
+import ru.dikora.app.ui.screens.ControlCenterStoreState
+import ru.dikora.app.ui.screens.OfflineCenterScreen
 import ru.dikora.app.ui.components.LocalExportCoordinatorHost
 import ru.dikora.app.ui.theme.DikoraTheme
 import ru.dikora.app.ui.theme.DikoraPalette
@@ -105,6 +156,14 @@ enum class AppTab(val title: String, val icon: ImageVector) {
     PLACES("Места", Icons.Rounded.Place),
     PROFILE("Профиль", Icons.Rounded.Person)
 }
+
+private enum class FieldModeOrigin { SHELL, PLANNER, JOURNAL, PLACES }
+private data class FieldModeReturnContext(
+    val origin: FieldModeOrigin,
+    val planId: String?,
+    val outingId: String?,
+    val placeId: String?
+)
 
 @Composable
 fun DikoraApp() {
@@ -120,10 +179,16 @@ fun DikoraApp() {
     val journalGearRepository = remember {
         JournalGearRepository(SharedPreferencesJournalGearStorage(context.applicationContext))
     }
+    val journalFavoriteStore = remember { JournalFavoriteStore(context.applicationContext) }
     val placeVisitHistorySource = remember(journalRepository) { JournalPlaceVisitHistorySource(journalRepository) }
     val gearRepository = remember {
         GearRepository(SharedPreferencesGearStorage(context.applicationContext), InternalGearPhotoStorage(context.applicationContext))
     }
+    val gearFavoriteStore = remember { GearFavoriteStore(context.applicationContext) }
+    val gearMaintenanceStore = remember { GearMaintenanceStore(context.applicationContext) }
+    val plannerGearPreparationStore = remember { PlannerGearPreparationStore(context.applicationContext) }
+    val plannerTripLinksStore = remember { PlannerTripLinksStore(context.applicationContext) }
+    val plannerFavoriteStore = remember { PlannerFavoriteStore(context.applicationContext) }
     val plannerRepository = remember { PlannerRepository(SharedPreferencesPlannerStorage(context.applicationContext)) }
     val knowledgeRepository = remember {
         KnowledgeRepository(
@@ -132,13 +197,37 @@ fun DikoraApp() {
             AssetKnowledgeCatalogProvider(context.applicationContext)
         )
     }
+    val knowledgeCollectionRepository = remember {
+        KnowledgeCollectionRepository(SharedPreferencesKnowledgeCollectionStorage(context.applicationContext))
+    }
+    val weatherRepository = remember {
+        WeatherRepository(SharedPreferencesWeatherStorage(context.applicationContext), WeatherPhotoStore(context.applicationContext))
+    }
+    val communityRepository = remember {
+        CommunityRepository(SharedPreferencesCommunityStorage(context.applicationContext), CommunityPhotoStore(context.applicationContext))
+    }
     val safetyRepository = remember { SafetyRepository(SharedPreferencesSafetyStorage(context.applicationContext)) }
     val safetyReminderScheduler = remember { SafetyReminderScheduler(context.applicationContext) }
+    val globalSearchCoordinator = remember {
+        GlobalSearchCoordinator(
+            journalRepository, journalFavoriteStore, placeRepository, placeVisitStore,
+            gearRepository, gearFavoriteStore, plannerRepository, plannerFavoriteStore, plannerTripLinksStore,
+            knowledgeRepository, weatherRepository, safetyRepository, communityRepository
+        )
+    }
+    val aiRepository = remember {
+        AiRepository(
+            SharedPreferencesAiStorage(context.applicationContext),
+            AiContextGateway(journalRepository, placeRepository, placeVisitStore, gearRepository, gearMaintenanceStore, journalGearRepository,
+                plannerRepository, plannerGearPreparationStore, plannerTripLinksStore, knowledgeRepository, weatherRepository, safetyRepository, communityRepository)
+        )
+    }
     var darkTheme by remember { mutableStateOf(store.isDarkTheme) }
     var showSplash by remember { mutableStateOf(true) }
     var welcomeDone by remember { mutableStateOf(store.hasCompletedWelcome) }
     var selectedTab by remember { mutableStateOf(AppTab.HOME) }
     var journalDestinationId by remember { mutableStateOf<String?>(null) }
+    var collectionCreateRetry by remember { mutableStateOf<KnowledgeCollectionCreateRetry?>(null) }
 
     LaunchedEffect(Unit) {
         delay(1000)
@@ -183,11 +272,24 @@ fun DikoraApp() {
                 placeRepository = placeRepository,
                 journalRepository = journalRepository,
                 journalGearRepository = journalGearRepository,
+                journalFavoriteStore = journalFavoriteStore,
                 placeVisitHistorySource = placeVisitHistorySource,
                 placeVisitStore = placeVisitStore,
                 gearRepository = gearRepository,
+                gearFavoriteStore = gearFavoriteStore,
+                gearMaintenanceStore = gearMaintenanceStore,
                 plannerRepository = plannerRepository,
+                plannerGearPreparationStore = plannerGearPreparationStore,
+                plannerFavoriteStore = plannerFavoriteStore,
+                plannerTripLinksStore = plannerTripLinksStore,
+                globalSearchCoordinator = globalSearchCoordinator,
                 knowledgeRepository = knowledgeRepository,
+                knowledgeCollectionRepository = knowledgeCollectionRepository,
+                collectionCreateRetry = collectionCreateRetry,
+                onCollectionCreateRetryChange = { collectionCreateRetry = it },
+                weatherRepository = weatherRepository,
+                communityRepository = communityRepository,
+                aiRepository = aiRepository,
                 safetyRepository = safetyRepository,
                 safetyReminderScheduler = safetyReminderScheduler,
                 journalDestinationId = journalDestinationId,
@@ -286,11 +388,24 @@ private fun MainShell(
     placeRepository: PlaceRepository,
     journalRepository: JournalRepository,
     journalGearRepository: JournalGearRepository,
+    journalFavoriteStore: JournalFavoriteStore,
     placeVisitHistorySource: PlaceVisitHistorySource,
     placeVisitStore: PlaceVisitStore,
     gearRepository: GearRepository,
+    gearFavoriteStore: GearFavoriteStore,
+    gearMaintenanceStore: GearMaintenanceStore,
     plannerRepository: PlannerRepository,
+    plannerGearPreparationStore: PlannerGearPreparationStore,
+    plannerFavoriteStore: PlannerFavoriteStore,
+    plannerTripLinksStore: PlannerTripLinksStore,
+    globalSearchCoordinator: GlobalSearchCoordinator,
     knowledgeRepository: KnowledgeRepository,
+    knowledgeCollectionRepository: KnowledgeCollectionRepository,
+    collectionCreateRetry: KnowledgeCollectionCreateRetry?,
+    onCollectionCreateRetryChange: (KnowledgeCollectionCreateRetry?) -> Unit,
+    weatherRepository: WeatherRepository,
+    communityRepository: CommunityRepository,
+    aiRepository: AiRepository,
     safetyRepository: SafetyRepository,
     safetyReminderScheduler: SafetyReminderScheduler,
     journalDestinationId: String?,
@@ -303,28 +418,739 @@ private fun MainShell(
     var showPlanner by remember { mutableStateOf(false) }
     var showKnowledge by remember { mutableStateOf(false) }
     var showSafety by remember { mutableStateOf(false) }
+    var showWeather by remember { mutableStateOf(false) }
+    var showCommunity by remember { mutableStateOf(false) }
+    var showControlCenter by remember { mutableStateOf(false) }
+    var returnToControlCenter by remember { mutableStateOf(false) }
+    var showOfflineCenter by remember { mutableStateOf(false) }
+    var returnToOfflineCenter by remember { mutableStateOf(false) }
+    var offlineCenterOriginTab by remember { mutableStateOf(selectedTab) }
+    var controlCenterModuleInfo by remember { mutableStateOf(ControlCenterModule.entries.map { ControlCenterModuleInfo(it, state = "Не проверено", detail = "Чтение выполняется при открытии центра управления.") }) }
+    var controlCenterStoreStates by remember { mutableStateOf(listOf(ControlCenterStoreState("Локальные хранилища", "Не проверено", "Проверка выполняется при открытии центра управления."))) }
+    var showAi by remember { mutableStateOf(false) }
+    var aiLaunchContext by remember { mutableStateOf(AiLaunchContext()) }
+    var pendingAiQuestion by remember { mutableStateOf<String?>(null) }
+    var pendingAiKnowledgeArticleId by remember { mutableStateOf<String?>(null) }
+    var pendingSearchKnowledgeArticleId by remember { mutableStateOf<String?>(null) }
+    var pendingAiWeatherObservationId by remember { mutableStateOf<String?>(null) }
+    var pendingCommunityOutingId by remember { mutableStateOf<String?>(null) }
+    var pendingCommunityDraftId by remember { mutableStateOf<String?>(null) }
+    var pendingCommunityProfile by remember { mutableStateOf(false) }
+    var pendingWeatherOutingId by remember { mutableStateOf<String?>(null) }
+    var pendingWeatherMapPlaceId by remember { mutableStateOf<String?>(null) }
+    var pendingWeatherPlanId by remember { mutableStateOf<String?>(null) }
+    var showFeatureCatalog by remember { mutableStateOf(false) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
+    var globalSearchQuery by remember { mutableStateOf("") }
+    var globalSearchReturnToCatalog by remember { mutableStateOf(false) }
+    var returnToGlobalSearchFromJournal by remember { mutableStateOf(false) }
+    var returnToGlobalSearchFromPlace by remember { mutableStateOf(false) }
+    var showFieldMode by remember { mutableStateOf(false) }
+    var returnToFieldAfterModule by remember { mutableStateOf(false) }
+    var fieldModeOrigin by remember { mutableStateOf(FieldModeOrigin.SHELL) }
+    var parentFieldModeContext by remember { mutableStateOf<FieldModeReturnContext?>(null) }
+    var fieldModePlanId by remember { mutableStateOf<String?>(null) }
+    var fieldModeOutingId by remember { mutableStateOf<String?>(null) }
+    var fieldModePlaceId by remember { mutableStateOf<String?>(null) }
     var plannerLaunch by remember { mutableStateOf<PlannerJournalLaunch?>(null) }
-    val liveOutingEntities by journalRepository.observeOutings().collectAsState(initial = emptyList())
-    val liveOutings = remember(liveOutingEntities) {
-        liveOutingEntities.map { outing -> PlannerOutingSummary(outing.id, outing.title, outing.startedAt, outing.status.label) }
+    var pendingPlaceId by remember { mutableStateOf<String?>(null) }
+    var pendingPlannerPlanId by remember { mutableStateOf<String?>(null) }
+    var pendingPlannerKitId by remember { mutableStateOf<String?>(null) }
+    var pendingPlannerSection by remember { mutableStateOf<PlannerWorkspaceSection?>(null) }
+    var pendingSafetyPlanId by remember { mutableStateOf<String?>(null) }
+    var pendingSafetyPlanDraft by remember { mutableStateOf<SafetyPlanDraft?>(null) }
+    var pendingSafetyOpenChecklists by remember { mutableStateOf(false) }
+    var pendingPlannerSafetyLinkPlanId by remember { mutableStateOf<String?>(null) }
+    var returnToPlannerAfterSafety by remember { mutableStateOf(false) }
+    var returnToPlannerAfterKnowledge by remember { mutableStateOf(false) }
+    var returnToPlannerAfterGear by remember { mutableStateOf(false) }
+    var returnToPlannerAfterWeather by remember { mutableStateOf(false) }
+    var pendingGearItemId by remember { mutableStateOf<String?>(null) }
+    var pendingAiGearKitId by remember { mutableStateOf<String?>(null) }
+    var pendingWeatherForecastLocationId by remember { mutableStateOf<String?>(null) }
+    var journalStartRequest by remember { mutableIntStateOf(0) }
+    var placeLaunchForJournal by remember { mutableStateOf<String?>(null) }
+    var placeCreateRequest by remember { mutableIntStateOf(0) }
+    var gearCreateRequest by remember { mutableIntStateOf(0) }
+    var plannerCreateRequest by remember { mutableIntStateOf(0) }
+    var homeRefreshKey by remember { mutableIntStateOf(0) }
+    var plannerWeatherLoad by remember(weatherRepository) { mutableStateOf<WeatherLoadResult?>(null) }
+    LaunchedEffect(showPlanner, weatherRepository) {
+        if (showPlanner) {
+            plannerWeatherLoad = null
+            plannerWeatherLoad = withContext(Dispatchers.IO) {
+                runCatching { weatherRepository.load() }
+                    .getOrElse { WeatherLoadResult.Failure(it.message ?: "Не удалось прочитать погодный дневник.") }
+            }
+        }
     }
-    BackHandler(enabled = showGear || showPlanner || showKnowledge || showSafety) {
+    LaunchedEffect(showControlCenter) {
+        if (showControlCenter) {
+            val summary = withContext(Dispatchers.IO) {
+                val places = runCatching { placeRepository.loadPlaces() }.getOrElse { ru.dikora.app.data.PlaceLoadResult.Failure(it.message ?: "Не удалось прочитать MAP.") }
+                val gear = runCatching { gearRepository.load() }.getOrElse { ru.dikora.app.data.gear.GearLoadResult.Failure(it.message ?: "Не удалось прочитать GEAR.") }
+                val plans = runCatching { plannerRepository.load() }.getOrElse { ru.dikora.app.data.planner.PlannerLoadResult.Failure(it.message ?: "Не удалось прочитать PLANNER.") }
+                val knowledge = runCatching { knowledgeRepository.loadPersonalRecords().getOrThrow() }
+                val weather = runCatching { weatherRepository.load() }.getOrElse { WeatherLoadResult.Failure(it.message ?: "Не удалось прочитать WEATHER.") }
+                val safety = runCatching { safetyRepository.load() }.getOrElse { ru.dikora.app.data.safety.SafetyLoadResult.Failure(it.message ?: "Не удалось прочитать SAFETY.") }
+                val community = runCatching { communityRepository.load() }.getOrElse { CommunityLoadResult.Failure(it.message ?: "Не удалось прочитать COMMUNITY.") }
+                val intelligence = runCatching { aiRepository.load() }.getOrElse { ru.dikora.app.data.ai.AiLoadResult.Failure(it.message ?: "Не удалось прочитать локальную историю.") }
+                val modules = listOf(
+                    ControlCenterModuleInfo(ControlCenterModule.JOURNAL, state = "Не проверено", detail = "Журнал использует Room; число и целостность записей здесь отдельно не проверяются."),
+                    when (places) {
+                        is ru.dikora.app.data.PlaceLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.MAP, "${places.places.size} мест", "Работает")
+                        is ru.dikora.app.data.PlaceLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.MAP, state = "Ошибка чтения", detail = places.message)
+                    },
+                    when (gear) {
+                        is ru.dikora.app.data.gear.GearLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.GEAR, "${gear.snapshot.items.size} предметов", "Работает", "Комплектов: ${gear.snapshot.kits.size} (включая встроенные).")
+                        is ru.dikora.app.data.gear.GearLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.GEAR, state = "Ошибка чтения", detail = gear.message)
+                    },
+                    when (plans) {
+                        is ru.dikora.app.data.planner.PlannerLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.PLANNER, "${plans.plans.size} планов", "Работает")
+                        is ru.dikora.app.data.planner.PlannerLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.PLANNER, state = "Ошибка чтения", detail = plans.message)
+                    },
+                    if (knowledge.isSuccess) ControlCenterModuleInfo(ControlCenterModule.KNOWLEDGE, "${knowledge.getOrThrow().size} личных записей", "Работает", "Число касается только сохранённых личных записей, не встроенного каталога.")
+                    else ControlCenterModuleInfo(ControlCenterModule.KNOWLEDGE, state = "Ошибка чтения", detail = knowledge.exceptionOrNull()?.message ?: "Не удалось прочитать личные записи."),
+                    when (weather) {
+                        is WeatherLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.WEATHER, "${weather.observations.size} наблюдений", "Работает", "Сохранённых мест: ${weather.locations.size}; прогнозы: ${weather.forecasts.size} (кэш).")
+                        is WeatherLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.WEATHER, state = "Ошибка чтения", detail = weather.message)
+                    },
+                    when (safety) {
+                        is ru.dikora.app.data.safety.SafetyLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.SAFETY, "${safety.snapshot.plans.size} планов · ${safety.snapshot.contacts.size} контактов", "Работает")
+                        is ru.dikora.app.data.safety.SafetyLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.SAFETY, state = "Ошибка чтения", detail = safety.message)
+                    },
+                    when (community) {
+                        is CommunityLoadResult.Success -> {
+                            val drafts = community.snapshot.drafts.count { it.status != ru.dikora.app.data.community.CommunityDraftStatus.PUBLISHED }
+                            ControlCenterModuleInfo(ControlCenterModule.COMMUNITY, "$drafts локальных черновиков", "Работает", "Опубликованные сервером записи в это число не входят.")
+                        }
+                        is CommunityLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.COMMUNITY, state = "Ошибка чтения", detail = community.message)
+                    },
+                    when (intelligence) {
+                        is ru.dikora.app.data.ai.AiLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.INTELLIGENCE, "${intelligence.snapshot.conversations.size} локальных диалогов", "История читается", "Доступность выполнения ответа этим обзором не проверяется; модуль использует только доступный локальный контекст.")
+                        is ru.dikora.app.data.ai.AiLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.INTELLIGENCE, state = "Ошибка чтения", detail = intelligence.message)
+                    }
+                )
+                val mapCatalog = runCatching { ru.dikora.app.data.map.OfflineMapCatalog(context).snapshot() }.getOrNull()
+                val activeMap = mapCatalog?.activeMap
+                val states = listOf(
+                    ControlCenterStoreState("JOURNAL · Room", "Не проверено", "Целостность базы отдельно не проверялась."),
+                    ControlCenterStoreState("MAP · локальные места", if (places is ru.dikora.app.data.PlaceLoadResult.Success) "Работает" else "Ошибка", (places as? ru.dikora.app.data.PlaceLoadResult.Failure)?.message),
+                    ControlCenterStoreState("GEAR · хранилище", if (gear is ru.dikora.app.data.gear.GearLoadResult.Success) "Работает" else "Ошибка", (gear as? ru.dikora.app.data.gear.GearLoadResult.Failure)?.message),
+                    ControlCenterStoreState("PLANNER · хранилище", if (plans is ru.dikora.app.data.planner.PlannerLoadResult.Success) "Работает" else "Ошибка", (plans as? ru.dikora.app.data.planner.PlannerLoadResult.Failure)?.message),
+                    ControlCenterStoreState("KNOWLEDGE · личные записи", if (knowledge.isSuccess) "Работает" else "Ошибка", knowledge.exceptionOrNull()?.message),
+                    ControlCenterStoreState("WEATHER · локальные записи", if (weather is WeatherLoadResult.Success) "Работает" else "Ошибка", (weather as? WeatherLoadResult.Failure)?.message),
+                    ControlCenterStoreState("WEATHER · прогнозный провайдер", if (weatherRepository.forecastProvider is ru.dikora.app.data.weather.NotConfiguredWeatherProvider) "Не настроено" else "Настроен · не проверен", "Получение прогноза также зависит от доступности сети; сохранённый кэш читается локально."),
+                    ControlCenterStoreState(
+                        "MAP · офлайн-карта",
+                        if (activeMap != null) "Активна" else if ((mapCatalog?.entries?.size ?: 0) > 0) "Не выбрана" else "Каталог пуст",
+                        if (activeMap != null) "Активна карта: ${activeMap.displayName} (Mapsforge v${activeMap.formatVersion ?: "н/д"})."
+                        else "Импортируйте и активируйте файл .map в каталоге карт."
+                    ),
+                    ControlCenterStoreState("SAFETY · хранилище", if (safety is ru.dikora.app.data.safety.SafetyLoadResult.Success) "Работает" else "Ошибка", (safety as? ru.dikora.app.data.safety.SafetyLoadResult.Failure)?.message),
+                    ControlCenterStoreState("COMMUNITY · локальные данные", if (community is CommunityLoadResult.Success) "Работает" else "Ошибка", (community as? CommunityLoadResult.Failure)?.message),
+                    ControlCenterStoreState("DIKORA INTELLIGENCE · история", if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Читается локально" else "Ошибка", (intelligence as? ru.dikora.app.data.ai.AiLoadResult.Failure)?.message ?: if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Выполнение ответа этим обзором не запускалось." else null)
+                )
+                modules to states
+            }
+            controlCenterModuleInfo = summary.first
+            controlCenterStoreStates = summary.second
+        }
+    }
+    fun openGlobalSearch(initialQuery: String = "", fromCatalog: Boolean = false) {
+        globalSearchQuery = initialQuery
+        globalSearchReturnToCatalog = fromCatalog
+        returnToGlobalSearchFromJournal = false
+        returnToGlobalSearchFromPlace = false
+        showFeatureCatalog = false
+        showGlobalSearch = true
+    }
+    fun closeGlobalSearch() {
+        showGlobalSearch = false
+        globalSearchCoordinator.invalidate()
+        if (globalSearchReturnToCatalog) {
+            globalSearchReturnToCatalog = false
+            showFeatureCatalog = true
+        } else homeRefreshKey++
+    }
+    fun openGlobalSearchResult(result: GlobalSearchResult) {
+        globalSearchCoordinator.invalidate()
+        when (result.target) {
+            GlobalSearchTarget.JOURNAL_OUTING -> {
+                returnToGlobalSearchFromJournal = true
+                showGlobalSearch = false
+                journalDestinationId = result.recordId
+                onSelectTab(AppTab.DIARY)
+            }
+            GlobalSearchTarget.MAP_PLACE -> {
+                returnToGlobalSearchFromPlace = true
+                showGlobalSearch = false
+                pendingPlaceId = result.recordId
+                onSelectTab(AppTab.PLACES)
+            }
+            GlobalSearchTarget.GEAR_ITEM -> { pendingGearItemId = result.recordId; showGear = true }
+            GlobalSearchTarget.GEAR_KIT -> { pendingAiGearKitId = result.recordId; showGear = true }
+            GlobalSearchTarget.PLANNER_PLAN -> { pendingPlannerPlanId = result.recordId; showPlanner = true }
+            GlobalSearchTarget.KNOWLEDGE_ARTICLE -> { pendingSearchKnowledgeArticleId = result.recordId; showKnowledge = true }
+            GlobalSearchTarget.WEATHER_OBSERVATION -> { pendingAiWeatherObservationId = result.recordId; showWeather = true }
+            GlobalSearchTarget.SAFETY_PLAN -> { pendingSafetyPlanId = result.recordId; showSafety = true }
+            GlobalSearchTarget.COMMUNITY_DRAFT -> { pendingCommunityDraftId = result.recordId; pendingCommunityProfile = false; showCommunity = true }
+            GlobalSearchTarget.COMMUNITY_PROFILE -> { pendingCommunityDraftId = null; pendingCommunityProfile = true; showCommunity = true }
+        }
+    }
+    val selectTabFromShell: (AppTab) -> Unit = { tab ->
+        if (tab == AppTab.HOME) homeRefreshKey++
+        if (tab != AppTab.PLACES && placeCreateRequest > 0) placeCreateRequest = 0
+        if (tab != AppTab.DIARY) returnToGlobalSearchFromJournal = false
+        if (tab != AppTab.PLACES) returnToGlobalSearchFromPlace = false
+        if (returnToFieldAfterModule && tab != selectedTab) returnToFieldAfterModule = false
+        onSelectTab(tab)
+    }
+    fun launchFieldMode(planId: String?, outingId: String?, placeId: String?, origin: FieldModeOrigin) {
+        parentFieldModeContext = if (returnToFieldAfterModule) {
+            FieldModeReturnContext(fieldModeOrigin, fieldModePlanId, fieldModeOutingId, fieldModePlaceId)
+        } else null
+        fieldModePlanId = planId
+        fieldModeOutingId = outingId
+        fieldModePlaceId = placeId
+        fieldModeOrigin = origin
+        returnToFieldAfterModule = false
+        showFieldMode = true
+        if (origin == FieldModeOrigin.PLANNER) showPlanner = false
+        if (origin == FieldModeOrigin.JOURNAL) {
+            onSelectTab(AppTab.DIARY)
+            journalDestinationId = outingId
+        }
+        if (origin == FieldModeOrigin.PLACES) {
+            onSelectTab(AppTab.PLACES)
+            pendingPlaceId = placeId
+        }
+    }
+    fun openGlobalSearchFieldMode(result: GlobalSearchResult) {
+        globalSearchCoordinator.invalidate()
+        launchFieldMode(result.fieldModePlanId, result.fieldModeOutingId, result.fieldModePlaceId, FieldModeOrigin.SHELL)
+    }
+    fun returnFromFieldMode() {
+        val parent = parentFieldModeContext
+        showFieldMode = false
+        when (fieldModeOrigin) {
+            FieldModeOrigin.SHELL -> Unit
+            FieldModeOrigin.PLANNER -> { pendingPlannerPlanId = fieldModePlanId; showPlanner = true }
+            FieldModeOrigin.JOURNAL -> { journalDestinationId = fieldModeOutingId; onSelectTab(AppTab.DIARY) }
+            FieldModeOrigin.PLACES -> { pendingPlaceId = fieldModePlaceId; onSelectTab(AppTab.PLACES) }
+        }
+        if (parent != null) {
+            fieldModeOrigin = parent.origin
+            fieldModePlanId = parent.planId
+            fieldModeOutingId = parent.outingId
+            fieldModePlaceId = parent.placeId
+            parentFieldModeContext = null
+            returnToFieldAfterModule = true
+        } else {
+            returnToFieldAfterModule = false
+        }
+    }
+    fun openFieldChild(action: () -> Unit) {
+        returnToFieldAfterModule = true
+        showFieldMode = false
+        action()
+    }
+    fun returnFromFieldChild() {
         showGear = false
         showPlanner = false
         showKnowledge = false
         showSafety = false
+        showWeather = false
+        showCommunity = false
+        showFeatureCatalog = false
+        returnToPlannerAfterGear = false
+        returnToPlannerAfterSafety = false
+        returnToPlannerAfterKnowledge = false
+        returnToPlannerAfterWeather = false
+        pendingPlannerPlanId = null
+        pendingPlaceId = null
+        pendingGearItemId = null
+        pendingSafetyPlanId = null
+        pendingSafetyPlanDraft = null
+        pendingSafetyOpenChecklists = false
+        pendingCommunityDraftId = null
+        pendingWeatherOutingId = null
+        pendingWeatherMapPlaceId = null
+        pendingWeatherPlanId = null
+        pendingAiKnowledgeArticleId = null
+        pendingSearchKnowledgeArticleId = null
+        journalDestinationId = null
+        journalStartRequest = 0
+        plannerCreateRequest = 0
+        showFieldMode = true
+        returnToFieldAfterModule = false
+    }
+    val liveOutingEntities by journalRepository.observeOutings().collectAsState(initial = emptyList())
+    val liveOutings = remember(liveOutingEntities) {
+        liveOutingEntities.map { outing ->
+            PlannerOutingSummary(outing.id, outing.title, outing.startedAt, outing.status.label, outing.finalComment, outing.note, outing.completedAt)
+        }
+    }
+    fun launchAiFromCurrentScreen() {
+        val module = when {
+            showCommunity -> AiModule.COMMUNITY
+            showWeather -> AiModule.WEATHER
+            showSafety -> AiModule.SAFETY
+            showKnowledge -> AiModule.KNOWLEDGE
+            showPlanner -> AiModule.PLANNER
+            showGear -> AiModule.GEAR
+            showFeatureCatalog -> null
+            selectedTab == AppTab.DIARY -> AiModule.JOURNAL
+            selectedTab == AppTab.PLACES -> AiModule.MAP
+            else -> null
+        }
+        val recordId = when (module) {
+            AiModule.MAP -> pendingPlaceId
+            AiModule.GEAR -> pendingAiGearKitId ?: pendingGearItemId
+            AiModule.PLANNER -> pendingPlannerPlanId
+            AiModule.KNOWLEDGE -> pendingAiKnowledgeArticleId
+            AiModule.WEATHER -> pendingAiWeatherObservationId ?: pendingWeatherForecastLocationId ?: pendingWeatherOutingId ?: pendingWeatherPlanId
+            AiModule.JOURNAL -> journalDestinationId
+            else -> null
+        }
+        aiLaunchContext = AiLaunchContext(module, recordId, module?.let { sanitizeAiText(it.label, 100) })
+        pendingAiQuestion = when (module) {
+            AiModule.JOURNAL -> "Кратко проанализируй выбранную запись JOURNAL только по разрешённым данным. Отдели факты от неизвестного."
+            AiModule.MAP -> "Суммируй выбранную запись MAP без координат и не делай выводов о посещении без связанных фактических записей."
+            AiModule.GEAR -> "Помоги разобраться с выбранной записью GEAR только по разрешённым данным. Не считай отметки подготовки фактическим использованием."
+            AiModule.PLANNER -> "Суммируй выбранный план и укажи, чего не хватает для подготовки; не создавай факты."
+            AiModule.KNOWLEDGE -> "Суммируй выбранный материал KNOWLEDGE и явно укажи его статус проверки и ограничения."
+            AiModule.WEATHER -> "Суммируй только сохранённые записи WEATHER; не выдавай их за текущий прогноз."
+            AiModule.SAFETY -> "Суммируй доступный план SAFETY и его ограничения. Не передавай контакты и не делай медицинских выводов."
+            AiModule.COMMUNITY -> "Объясни доступные локальные данные COMMUNITY без предположений о публикациях или пользователях."
+            null -> null
+        }
+        showAi = true
+    }
+    fun returnToControlCenterNow() {
+        showAi = false
+        showGear = false
+        showPlanner = false
+        showKnowledge = false
+        showSafety = false
+        showWeather = false
+        showCommunity = false
+        pendingAiQuestion = null
+        journalDestinationId = null
+        pendingPlaceId = null
+        pendingAiKnowledgeArticleId = null
+        pendingAiWeatherObservationId = null
+        pendingSearchKnowledgeArticleId = null
+        pendingGearItemId = null
+        pendingAiGearKitId = null
+        pendingPlannerPlanId = null
+        pendingPlannerSection = null
+        pendingSafetyPlanId = null
+        pendingSafetyPlanDraft = null
+        pendingSafetyOpenChecklists = false
+        pendingPlannerSafetyLinkPlanId = null
+        pendingWeatherOutingId = null
+        pendingWeatherMapPlaceId = null
+        pendingWeatherPlanId = null
+        pendingWeatherForecastLocationId = null
+        pendingCommunityOutingId = null
+        pendingCommunityDraftId = null
+        pendingCommunityProfile = false
+        returnToPlannerAfterSafety = false
+        returnToPlannerAfterKnowledge = false
+        returnToPlannerAfterGear = false
+        returnToPlannerAfterWeather = false
+        returnToControlCenter = false
+        if (returnToOfflineCenter) {
+            returnToOfflineCenter = false
+            onSelectTab(offlineCenterOriginTab)
+            showOfflineCenter = true
+        } else {
+            onSelectTab(AppTab.PROFILE)
+            showControlCenter = true
+        }
+    }
+    fun openOfflineCenter() {
+        offlineCenterOriginTab = selectedTab
+        returnToOfflineCenter = false
+        showOfflineCenter = true
+    }
+    fun openOfflineCenterModule(module: ControlCenterModule, recordId: String?) {
+        showOfflineCenter = false
+        returnToOfflineCenter = true
+        when (module) {
+            ControlCenterModule.JOURNAL -> { journalDestinationId = recordId; onSelectTab(AppTab.DIARY) }
+            ControlCenterModule.MAP -> { pendingPlaceId = recordId; onSelectTab(AppTab.PLACES) }
+            ControlCenterModule.GEAR -> { pendingGearItemId = recordId; pendingAiGearKitId = null; showGear = true }
+            ControlCenterModule.PLANNER -> { pendingPlannerPlanId = recordId; showPlanner = true }
+            ControlCenterModule.KNOWLEDGE -> { pendingSearchKnowledgeArticleId = recordId; showKnowledge = true }
+            ControlCenterModule.WEATHER -> { pendingAiWeatherObservationId = recordId; showWeather = true }
+            ControlCenterModule.SAFETY -> { pendingSafetyPlanId = recordId; showSafety = true }
+            ControlCenterModule.COMMUNITY -> { pendingCommunityDraftId = recordId; pendingCommunityProfile = false; showCommunity = true }
+            ControlCenterModule.INTELLIGENCE -> { aiLaunchContext = AiLaunchContext(); pendingAiQuestion = null; showAi = true }
+        }
+    }
+    fun openControlCenterModule(module: ControlCenterModule) {
+        showControlCenter = false
+        returnToControlCenter = true
+        when (module) {
+            ControlCenterModule.JOURNAL -> { journalDestinationId = null; onSelectTab(AppTab.DIARY) }
+            ControlCenterModule.MAP -> { pendingPlaceId = null; onSelectTab(AppTab.PLACES) }
+            ControlCenterModule.GEAR -> { pendingGearItemId = null; pendingAiGearKitId = null; showGear = true }
+            ControlCenterModule.PLANNER -> { pendingPlannerPlanId = null; pendingPlannerSection = null; showPlanner = true }
+            ControlCenterModule.KNOWLEDGE -> { pendingAiKnowledgeArticleId = null; pendingSearchKnowledgeArticleId = null; showKnowledge = true }
+            ControlCenterModule.WEATHER -> { pendingWeatherOutingId = null; pendingWeatherMapPlaceId = null; pendingWeatherPlanId = null; pendingAiWeatherObservationId = null; pendingWeatherForecastLocationId = null; showWeather = true }
+            ControlCenterModule.SAFETY -> { pendingSafetyPlanId = null; pendingSafetyPlanDraft = null; pendingSafetyOpenChecklists = false; showSafety = true }
+            ControlCenterModule.COMMUNITY -> { pendingCommunityOutingId = null; pendingCommunityDraftId = null; pendingCommunityProfile = false; showCommunity = true }
+            ControlCenterModule.INTELLIGENCE -> { aiLaunchContext = AiLaunchContext(); pendingAiQuestion = null; showAi = true }
+        }
+    }
+    BackHandler(enabled = showControlCenter || returnToControlCenter || showOfflineCenter || returnToOfflineCenter || showFieldMode || returnToFieldAfterModule || showAi || showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog || showGlobalSearch || returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace) {
+        if (showOfflineCenter) {
+            showOfflineCenter = false
+        } else if (returnToOfflineCenter) {
+            returnToControlCenterNow()
+        } else if (showControlCenter) {
+            showControlCenter = false
+        } else if (returnToControlCenter) {
+            returnToControlCenterNow()
+        } else if (showFieldMode) {
+            returnFromFieldMode()
+        } else if (returnToFieldAfterModule) {
+            showGear = false
+            showPlanner = false
+            showKnowledge = false
+            showSafety = false
+            showWeather = false
+            showCommunity = false
+            showFeatureCatalog = false
+            returnFromFieldChild()
+        } else if (showAi) {
+            showAi = false
+            aiLaunchContext = AiLaunchContext()
+            pendingAiQuestion = null
+            homeRefreshKey++
+        } else if (showGear && returnToPlannerAfterGear) {
+            showGear = false
+            gearCreateRequest = 0
+            returnToPlannerAfterGear = false
+            showPlanner = true
+        } else if (showWeather && returnToPlannerAfterWeather) {
+            showWeather = false
+            returnToPlannerAfterWeather = false
+            pendingWeatherOutingId = null
+            pendingWeatherMapPlaceId = null
+            pendingWeatherPlanId = null
+            showPlanner = true
+        } else if (returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace) {
+            returnToGlobalSearchFromJournal = false
+            returnToGlobalSearchFromPlace = false
+            pendingPlaceId = null
+            showGlobalSearch = true
+        } else if (showGlobalSearch && !showGear && !showPlanner && !showKnowledge && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog) {
+            closeGlobalSearch()
+        } else {
+            showGear = false
+            gearCreateRequest = 0
+            showPlanner = false
+            showKnowledge = false
+            showSafety = false
+            showWeather = false
+            showCommunity = false
+            pendingCommunityOutingId = null
+            pendingCommunityDraftId = null
+            pendingCommunityProfile = false
+            pendingSearchKnowledgeArticleId = null
+            pendingWeatherOutingId = null
+            pendingWeatherMapPlaceId = null
+            pendingWeatherPlanId = null
+            showFeatureCatalog = false
+            returnToPlannerAfterSafety = false
+            returnToPlannerAfterKnowledge = false
+            returnToPlannerAfterGear = false
+            returnToPlannerAfterWeather = false
+            homeRefreshKey++
+        }
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        floatingActionButton = {
+            if (!showAi && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter) FloatingActionButton(onClick = ::launchAiFromCurrentScreen, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = "Открыть DIKORA AI")
+            }
+        },
         bottomBar = {
-            if (!showGear && !showPlanner && !showKnowledge && !showSafety) {
-                DikoraBottomNavigation(selectedTab, onSelectTab)
+            if (!showGear && !showPlanner && !showKnowledge && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showAi && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter) {
+                DikoraBottomNavigation(selectedTab, selectTabFromShell)
             }
         }
     ) { padding ->
-        if (showGear) {
+        if (showOfflineCenter) {
             Box(Modifier.fillMaxSize().padding(padding)) {
-                GearScreen(repository = gearRepository, onBack = { showGear = false })
+                OfflineCenterScreen(
+                    journalRepository = journalRepository,
+                    journalFavoriteStore = journalFavoriteStore,
+                    placeRepository = placeRepository,
+                    placeVisitStore = placeVisitStore,
+                    gearRepository = gearRepository,
+                    gearFavoriteStore = gearFavoriteStore,
+                    gearMaintenanceStore = gearMaintenanceStore,
+                    plannerRepository = plannerRepository,
+                    plannerFavoriteStore = plannerFavoriteStore,
+                    plannerGearPreparationStore = plannerGearPreparationStore,
+                    knowledgeRepository = knowledgeRepository,
+                    weatherRepository = weatherRepository,
+                    safetyRepository = safetyRepository,
+                    safetyReminderScheduler = safetyReminderScheduler,
+                    communityRepository = communityRepository,
+                    aiRepository = aiRepository,
+                    onOpenModule = ::openOfflineCenterModule,
+                    onBack = { showOfflineCenter = false; returnToOfflineCenter = false }
+                )
+            }
+        } else if (showControlCenter) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                PersonalControlCenterScreen(
+                    darkTheme = darkTheme,
+                    onDarkThemeChange = onDarkThemeChange,
+                    version = BuildConfig.VERSION_NAME,
+                    moduleInfo = controlCenterModuleInfo,
+                    storeStates = controlCenterStoreStates,
+                    onOpenModule = ::openControlCenterModule,
+                    onOpenCommunityPrivacy = {
+                        pendingCommunityOutingId = null
+                        pendingCommunityDraftId = null
+                        pendingCommunityProfile = false
+                        showControlCenter = false
+                        returnToControlCenter = true
+                        showCommunity = true
+                    },
+                    onBack = { showControlCenter = false }
+                )
+            }
+        } else if (showFieldMode) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                FieldModeScreen(
+                    journalRepository = journalRepository,
+                    placeRepository = placeRepository,
+                    placeVisitStore = placeVisitStore,
+                    gearRepository = gearRepository,
+                    gearPreparationStore = plannerGearPreparationStore,
+                    journalGearRepository = journalGearRepository,
+                    plannerRepository = plannerRepository,
+                    tripLinksStore = plannerTripLinksStore,
+                    safetyRepository = safetyRepository,
+                    knowledgeRepository = knowledgeRepository,
+                    weatherRepository = weatherRepository,
+                    initialPlanId = fieldModePlanId,
+                    initialOutingId = fieldModeOutingId,
+                    initialPlaceId = fieldModePlaceId,
+                    onBack = ::returnFromFieldMode,
+                    onOpenPlan = { id -> openFieldChild { pendingPlannerPlanId = id; showPlanner = true } },
+                    onCreatePlan = { openFieldChild { pendingPlannerPlanId = null; plannerCreateRequest++; showPlanner = true } },
+                    onStartOuting = { openFieldChild { journalStartRequest++; onSelectTab(AppTab.DIARY) } },
+                    onOpenJournal = { id -> openFieldChild { journalDestinationId = id; onSelectTab(AppTab.DIARY) } },
+                    onOpenPlace = { id -> openFieldChild { pendingPlaceId = id; onSelectTab(AppTab.PLACES) } },
+                    onOpenGear = { id -> openFieldChild { pendingGearItemId = id; showGear = true } },
+                    onOpenSafety = { id -> openFieldChild { pendingSafetyPlanId = id; pendingSafetyPlanDraft = null; pendingSafetyOpenChecklists = false; returnToPlannerAfterSafety = false; showSafety = true } },
+                    onOpenSafetyChecklists = { openFieldChild { pendingSafetyPlanId = null; pendingSafetyPlanDraft = null; pendingSafetyOpenChecklists = true; returnToPlannerAfterSafety = false; showSafety = true } },
+                    onOpenWeather = { outingId, placeId, planId -> openFieldChild {
+                        pendingWeatherOutingId = outingId
+                        pendingWeatherMapPlaceId = placeId
+                        pendingWeatherPlanId = planId
+                        returnToPlannerAfterWeather = false
+                        showWeather = true
+                    } },
+                    onOpenKnowledge = { id -> openFieldChild { pendingAiKnowledgeArticleId = id; returnToPlannerAfterKnowledge = false; showKnowledge = true } }
+                )
+            }
+        } else if (showAi) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                AiAssistantScreen(
+                    repository = aiRepository,
+                    launchContext = aiLaunchContext,
+                    initialQuestion = pendingAiQuestion,
+                    onInitialQuestionConsumed = { pendingAiQuestion = null },
+                    onBack = { showAi = false; aiLaunchContext = AiLaunchContext(); pendingAiQuestion = null; if (returnToControlCenter || returnToOfflineCenter) returnToControlCenterNow() else homeRefreshKey++ },
+                    onOpenSource = { source: AiSource ->
+                        showAi = false
+                        pendingAiQuestion = null
+                        showGear = false; showPlanner = false; showKnowledge = false; showSafety = false; showWeather = false; showCommunity = false; showFeatureCatalog = false
+                        when (source.module) {
+                            AiModule.JOURNAL -> { journalDestinationId = source.id; onSelectTab(AppTab.DIARY) }
+                            AiModule.MAP -> { pendingPlaceId = source.id; onSelectTab(AppTab.PLACES) }
+                            AiModule.GEAR -> {
+                                returnToPlannerAfterGear = aiLaunchContext.module == AiModule.PLANNER
+                                if (returnToPlannerAfterGear) pendingPlannerPlanId = aiLaunchContext.recordId
+                                if (source.detail.contains("kit", ignoreCase = true)) { pendingAiGearKitId = source.id; showGear = true } else { pendingGearItemId = source.id; showGear = true }
+                            }
+                            AiModule.PLANNER -> { pendingPlannerPlanId = source.id; showPlanner = true }
+                            AiModule.KNOWLEDGE -> {
+                                returnToPlannerAfterKnowledge = aiLaunchContext.module == AiModule.PLANNER
+                                if (returnToPlannerAfterKnowledge) pendingPlannerPlanId = aiLaunchContext.recordId
+                                pendingAiKnowledgeArticleId = source.id
+                                showKnowledge = true
+                            }
+                            AiModule.WEATHER -> {
+                                returnToPlannerAfterWeather = aiLaunchContext.module == AiModule.PLANNER
+                                if (returnToPlannerAfterWeather) pendingPlannerPlanId = aiLaunchContext.recordId
+                                if (source.detail.contains("forecast", ignoreCase = true)) { pendingWeatherForecastLocationId = source.id; showWeather = true } else { pendingAiWeatherObservationId = source.id; showWeather = true }
+                            }
+                            AiModule.SAFETY -> {
+                                returnToPlannerAfterSafety = aiLaunchContext.module == AiModule.PLANNER
+                                if (returnToPlannerAfterSafety) pendingPlannerPlanId = aiLaunchContext.recordId
+                                pendingSafetyPlanId = source.id
+                                showSafety = true
+                            }
+                            AiModule.COMMUNITY -> showCommunity = true
+                        }
+                    }
+                )
+            }
+        } else if (showCommunity) {
+            val communityPlaceResult = remember(showCommunity, placeRepository) { placeRepository.loadPlaces() }
+            val communityGearResult = remember(showCommunity, gearRepository) { gearRepository.load() }
+            val communityKnowledgeResult = remember(showCommunity, knowledgeRepository) { knowledgeRepository.load() }
+            val communityWeatherResult = remember(showCommunity, weatherRepository) { weatherRepository.load() }
+            val communityReferences = buildList<CommunityReference> {
+                liveOutingEntities.forEach { outing ->
+                    add(CommunityReference(CommunityReferenceKind.OUTING, outing.id, outing.title, outing.kind.label, canSelect = outing.status == ru.dikora.app.data.journal.OutingStatus.COMPLETED))
+                }
+                (communityPlaceResult as? ru.dikora.app.data.PlaceLoadResult.Success)?.places.orEmpty().forEach { place ->
+                    add(CommunityReference(CommunityReferenceKind.MAP_PLACE, place.id, place.name, "Приватное место MAP · точные координаты не передаются"))
+                }
+                (communityGearResult as? ru.dikora.app.data.gear.GearLoadResult.Success)?.snapshot?.items.orEmpty().forEach { item ->
+                    add(CommunityReference(CommunityReferenceKind.GEAR_ITEM, item.id, item.name, item.category.label))
+                }
+                (communityGearResult as? ru.dikora.app.data.gear.GearLoadResult.Success)?.snapshot?.kits.orEmpty().forEach { kit ->
+                    add(CommunityReference(CommunityReferenceKind.GEAR_KIT, kit.id, kit.name, "Локальный комплект"))
+                }
+                (communityKnowledgeResult as? ru.dikora.app.data.knowledge.KnowledgeLoadResult.Success)?.entries.orEmpty()
+                    .filterNot { it.article.sourceStatus == ru.dikora.app.data.knowledge.KnowledgeSourceStatus.WITHDRAWN || it.article.isArchived }
+                    .forEach { entry -> add(CommunityReference(CommunityReferenceKind.KNOWLEDGE_ARTICLE, entry.article.id, entry.article.title, entry.article.sourceStatus.label)) }
+                (communityWeatherResult as? WeatherLoadResult.Success)?.observations.orEmpty().forEach { row ->
+                    add(CommunityReference(CommunityReferenceKind.WEATHER_OBSERVATION, row.id, row.locationName.ifBlank { "Погодное наблюдение · ${row.observedAt}" }, "Личная запись · не прогноз"))
+                }
+            }
+            val communitySourceWarnings = buildList {
+                if (communityPlaceResult is ru.dikora.app.data.PlaceLoadResult.Failure) add("MAP: ${communityPlaceResult.message}")
+                if (communityGearResult is ru.dikora.app.data.gear.GearLoadResult.Failure) add("GEAR: ${communityGearResult.message}")
+                if (communityKnowledgeResult is ru.dikora.app.data.knowledge.KnowledgeLoadResult.Failure) add("KNOWLEDGE: ${communityKnowledgeResult.message}")
+                if (communityWeatherResult is WeatherLoadResult.Failure) add("WEATHER: ${communityWeatherResult.message}")
+            }
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                CommunityScreen(
+                    repository = communityRepository,
+                    references = communityReferences,
+                    sourceWarnings = communitySourceWarnings,
+                    initialOutingId = pendingCommunityOutingId,
+                    onInitialOutingConsumed = { pendingCommunityOutingId = null },
+                    initialDraftId = pendingCommunityDraftId,
+                    onInitialDraftConsumed = { pendingCommunityDraftId = null },
+                    initialProfile = pendingCommunityProfile,
+                    onInitialProfileConsumed = { pendingCommunityProfile = false },
+                    onBack = { showCommunity = false; pendingCommunityOutingId = null; pendingCommunityDraftId = null; pendingCommunityProfile = false; if (returnToControlCenter || returnToOfflineCenter) returnToControlCenterNow() else homeRefreshKey++ }
+                )
+            }
+        } else if (showWeather) {
+            val mapWeatherResult = remember(placeRepository) { placeRepository.loadPlaces() }
+            val weatherPlannerResult = remember(plannerRepository) { plannerRepository.load() }
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                WeatherScreen(
+                    repository = weatherRepository,
+                    mapPlaces = (mapWeatherResult as? ru.dikora.app.data.PlaceLoadResult.Success)?.places.orEmpty(),
+                    mapLoadError = (mapWeatherResult as? ru.dikora.app.data.PlaceLoadResult.Failure)?.message,
+                    outings = liveOutingEntities,
+                    plans = (weatherPlannerResult as? ru.dikora.app.data.planner.PlannerLoadResult.Success)?.plans.orEmpty(),
+                    initialOutingId = pendingWeatherOutingId,
+                    initialMapPlaceId = pendingWeatherMapPlaceId,
+                    initialPlanId = pendingWeatherPlanId,
+                    initialObservationId = pendingAiWeatherObservationId,
+                    onInitialObservationConsumed = { pendingAiWeatherObservationId = null },
+                    initialForecastLocationId = pendingWeatherForecastLocationId,
+                    onInitialForecastConsumed = { pendingWeatherForecastLocationId = null },
+                    onOpenMapPlace = { placeId ->
+                        returnToPlannerAfterWeather = false
+                        pendingPlaceId = placeId
+                        showWeather = false
+                        pendingWeatherOutingId = null
+                        pendingWeatherMapPlaceId = null
+                        pendingWeatherPlanId = null
+                        onSelectTab(AppTab.PLACES)
+                    },
+                    onBack = {
+                        showWeather = false
+                        pendingAiWeatherObservationId = null
+                        pendingWeatherForecastLocationId = null
+                        pendingWeatherOutingId = null
+                        pendingWeatherMapPlaceId = null
+                        pendingWeatherPlanId = null
+                        if (returnToControlCenter || returnToOfflineCenter) {
+                            returnToControlCenterNow()
+                        } else if (returnToFieldAfterModule) {
+                            returnFromFieldChild()
+                        } else if (returnToPlannerAfterWeather) {
+                            returnToPlannerAfterWeather = false
+                            showPlanner = true
+                        } else homeRefreshKey++
+                    }
+                )
+            }
+        } else if (showFeatureCatalog) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                FeatureCatalogScreen(
+                    onBack = { showFeatureCatalog = false; homeRefreshKey++ },
+                    onOpenGear = { showFeatureCatalog = false; showGear = true },
+                    onOpenPlanner = { showFeatureCatalog = false; showPlanner = true },
+                    onOpenKnowledge = { showFeatureCatalog = false; showKnowledge = true },
+                    onOpenSafety = { showFeatureCatalog = false; showSafety = true },
+                    onOpenWeather = { pendingWeatherOutingId = null; pendingWeatherMapPlaceId = null; pendingWeatherPlanId = null; showFeatureCatalog = false; showWeather = true },
+                    onOpenCommunity = { pendingCommunityOutingId = null; showFeatureCatalog = false; showCommunity = true },
+                    onOpenAi = { launchAiFromCurrentScreen() },
+                    onOpenSearch = { openGlobalSearch(fromCatalog = true) }
+                )
+            }
+        } else if (showGear) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                GearScreen(
+                    repository = gearRepository,
+                    favoriteStore = gearFavoriteStore,
+                    maintenanceStore = gearMaintenanceStore,
+                    plannerRepository = plannerRepository,
+                    journalGearRepository = journalGearRepository,
+                    initialItemId = pendingGearItemId,
+                    onInitialItemConsumed = { pendingGearItemId = null },
+                    initialKitId = pendingAiGearKitId,
+                    onInitialKitConsumed = { pendingAiGearKitId = null },
+                    initialCreateRequest = gearCreateRequest,
+                    onInitialCreateConsumed = { gearCreateRequest = 0 },
+                    onBack = {
+                        showGear = false
+                        gearCreateRequest = 0
+                        pendingGearItemId = null
+                        pendingAiGearKitId = null
+                        if (returnToControlCenter || returnToOfflineCenter) {
+                            returnToControlCenterNow()
+                        } else if (returnToFieldAfterModule) {
+                            returnFromFieldChild()
+                        } else if (returnToPlannerAfterGear) {
+                            returnToPlannerAfterGear = false
+                            showPlanner = true
+                        } else homeRefreshKey++
+                    },
+                    onOpenRelatedOuting = { outingId ->
+                        returnToPlannerAfterGear = false
+                        journalDestinationId = outingId
+                        showGear = false
+                        onSelectTab(AppTab.DIARY)
+                    },
+                    onOpenRelatedPlans = { kitId ->
+                        returnToPlannerAfterGear = false
+                        pendingPlannerKitId = kitId
+                        showGear = false
+                        showPlanner = true
+                    }
+                )
             }
         } else if (showPlanner) {
             Box(Modifier.fillMaxSize().padding(padding)) {
@@ -332,22 +1158,190 @@ private fun MainShell(
                     repository = plannerRepository,
                     placeRepository = placeRepository,
                     gearRepository = gearRepository,
+                    gearPreparationStore = plannerGearPreparationStore,
+                    tripLinksStore = plannerTripLinksStore,
+                    safetyRepository = safetyRepository,
+                    knowledgeRepository = knowledgeRepository,
+                    favoriteStore = plannerFavoriteStore,
                     liveOutings = liveOutings,
-                    onBack = { showPlanner = false },
+                    weatherObservations = (plannerWeatherLoad as? WeatherLoadResult.Success)?.observations.orEmpty(),
+                    weatherLoadError = (plannerWeatherLoad as? WeatherLoadResult.Failure)?.message,
+                    weatherLoading = plannerWeatherLoad == null,
+                    onOpenSafetyPlan = { planId, safetyPlanId ->
+                        pendingPlannerPlanId = planId
+                        pendingSafetyPlanId = safetyPlanId
+                        pendingSafetyPlanDraft = null
+                        returnToPlannerAfterSafety = true
+                        showPlanner = false
+                        showSafety = true
+                    },
+                    onCreateSafetyPlan = { plan, placeName ->
+                        pendingPlannerPlanId = plan.id
+                        pendingPlannerSafetyLinkPlanId = plan.id
+                        pendingSafetyPlanId = null
+                        pendingSafetyPlanDraft = SafetyPlanDraft(
+                            title = plan.title,
+                            type = when (plan.type) {
+                                PlannerTripType.FISHING -> SafetyTripType.FISHING
+                                PlannerTripType.HUNTING -> SafetyTripType.HUNTING
+                                PlannerTripType.REST -> SafetyTripType.HIKE
+                            },
+                            place = placeName.orEmpty()
+                        )
+                        returnToPlannerAfterSafety = true
+                        showPlanner = false
+                        showSafety = true
+                    },
+                    onOpenSafety = { planId ->
+                        pendingPlannerPlanId = planId
+                        pendingSafetyPlanId = null
+                        pendingSafetyPlanDraft = null
+                        pendingPlannerSafetyLinkPlanId = null
+                        returnToPlannerAfterSafety = true
+                        showPlanner = false
+                        showSafety = true
+                    },
+                    onOpenKnowledgeArticle = { planId, articleId ->
+                        pendingPlannerPlanId = planId
+                        pendingAiKnowledgeArticleId = articleId
+                        returnToPlannerAfterKnowledge = true
+                        showPlanner = false
+                        showKnowledge = true
+                    },
+                    onAskAiAboutPlan = { plan ->
+                        aiLaunchContext = AiLaunchContext(AiModule.PLANNER, plan.id, sanitizeAiText(plan.title, 100))
+                        pendingAiQuestion = "Помоги подготовить поездку по плану «${sanitizeAiText(plan.title, 100)}». Используй только разрешённые записи, укажи неизвестное и не придумывай факты."
+                        pendingPlannerPlanId = plan.id
+                        showAi = true
+                    },
+                    onOpenWeather = { planId ->
+                        pendingWeatherPlanId = planId
+                        pendingPlannerPlanId = planId
+                        returnToPlannerAfterWeather = true
+                        pendingWeatherOutingId = null
+                        pendingWeatherMapPlaceId = null
+                        showPlanner = false
+                        showWeather = true
+                    },
+                    onBack = {
+                        showPlanner = false
+                        pendingPlannerPlanId = null
+                        if (returnToControlCenter || returnToOfflineCenter) returnToControlCenterNow() else if (returnToFieldAfterModule) returnFromFieldChild() else homeRefreshKey++
+                    },
+                    onOpenFieldMode = { planId -> launchFieldMode(planId, null, null, FieldModeOrigin.PLANNER) },
+                    onOpenMapPlace = { placeId ->
+                        pendingPlaceId = placeId
+                        showPlanner = false
+                        onSelectTab(AppTab.PLACES)
+                    },
+                    onOpenJournalOuting = { outingId ->
+                        showPlanner = false
+                        onOpenJournalOuting(outingId)
+                    },
+                    onOpenGearItem = { itemId ->
+                        pendingGearItemId = itemId
+                        returnToPlannerAfterGear = true
+                        showPlanner = false
+                        showGear = true
+                    },
                     onStartOuting = { launch ->
                         plannerLaunch = launch
                         showPlanner = false
                         onSelectTab(AppTab.DIARY)
-                    }
+                    },
+                    initialPlanId = pendingPlannerPlanId,
+                    onInitialPlanConsumed = { pendingPlannerPlanId = null },
+                    initialCreateRequest = plannerCreateRequest,
+                    onInitialCreateConsumed = { plannerCreateRequest = 0 },
+                    initialGearKitId = pendingPlannerKitId,
+                    onInitialGearKitConsumed = { pendingPlannerKitId = null },
+                    initialWorkspaceSection = pendingPlannerSection,
+                    onInitialWorkspaceSectionConsumed = { pendingPlannerSection = null }
                 )
             }
         } else if (showKnowledge) {
             Box(Modifier.fillMaxSize().padding(padding)) {
-                KnowledgeScreen(repository = knowledgeRepository, onBack = { showKnowledge = false })
+                KnowledgeScreen(
+                    repository = knowledgeRepository,
+                    collectionsRepository = knowledgeCollectionRepository,
+                    pendingCreateRetry = collectionCreateRetry,
+                    onPendingCreateRetryChange = onCollectionCreateRetryChange,
+                    onBack = {
+                        showKnowledge = false
+                        pendingSearchKnowledgeArticleId = null
+                        if (returnToControlCenter || returnToOfflineCenter) {
+                            returnToControlCenterNow()
+                        } else if (returnToFieldAfterModule) {
+                            returnFromFieldChild()
+                        } else if (returnToPlannerAfterKnowledge) {
+                            returnToPlannerAfterKnowledge = false
+                            showPlanner = true
+                        } else homeRefreshKey++
+                    },
+                    onOpenGear = { returnToPlannerAfterKnowledge = false; showKnowledge = false; showGear = true },
+                    onOpenPlanner = { returnToPlannerAfterKnowledge = false; showKnowledge = false; pendingPlannerSection = PlannerWorkspaceSection.PREPARATION; showPlanner = true },
+                    onOpenJournal = { returnToPlannerAfterKnowledge = false; showKnowledge = false; onSelectTab(AppTab.DIARY) },
+                    onOpenSafety = {
+                        returnToPlannerAfterSafety = returnToPlannerAfterKnowledge
+                        returnToPlannerAfterKnowledge = false
+                        showKnowledge = false
+                        showSafety = true
+                    },
+                    initialArticleId = pendingSearchKnowledgeArticleId ?: pendingAiKnowledgeArticleId,
+                    onInitialArticleConsumed = { pendingSearchKnowledgeArticleId = null; pendingAiKnowledgeArticleId = null },
+                    recordInitialArticleView = pendingSearchKnowledgeArticleId == null
+                )
             }
         } else if (showSafety) {
             Box(Modifier.fillMaxSize().padding(padding)) {
-                SafetyScreen(repository = safetyRepository, reminderScheduler = safetyReminderScheduler, onBack = { showSafety = false })
+                SafetyScreen(
+                    repository = safetyRepository,
+                    reminderScheduler = safetyReminderScheduler,
+                    initialPlanId = pendingSafetyPlanId,
+                    onInitialPlanConsumed = { pendingSafetyPlanId = null },
+                    initialPlanDraft = pendingSafetyPlanDraft,
+                    onInitialPlanDraftConsumed = { pendingSafetyPlanDraft = null },
+                    initialOpenChecklists = pendingSafetyOpenChecklists,
+                    onInitialOpenChecklistsConsumed = { pendingSafetyOpenChecklists = false },
+                    onSafetyPlanCreated = { safetyPlanId ->
+                        val plannerPlanId = pendingPlannerSafetyLinkPlanId
+                        if (plannerPlanId == null) null else {
+                            val result = withContext(Dispatchers.IO) {
+                                plannerTripLinksStore.setLinked(plannerPlanId, PlannerTripLinkType.SAFETY_PLAN, safetyPlanId, true)
+                            }
+                            pendingPlannerSafetyLinkPlanId = null
+                            when (result) {
+                                is PlannerTripLinksWriteResult.Saved -> null
+                                is PlannerTripLinksWriteResult.Failure -> "План SAFETY сохранён, но связь с PLANNER не записана: ${result.message}"
+                            }
+                        }
+                    },
+                    onBack = {
+                        showSafety = false
+                        pendingSafetyPlanId = null
+                        pendingSafetyPlanDraft = null
+                        pendingPlannerSafetyLinkPlanId = null
+                        if (returnToControlCenter || returnToOfflineCenter) {
+                            returnToControlCenterNow()
+                        } else if (returnToFieldAfterModule) {
+                            returnFromFieldChild()
+                        } else if (returnToPlannerAfterSafety) {
+                            returnToPlannerAfterSafety = false
+                            showPlanner = true
+                        } else homeRefreshKey++
+                    }
+                )
+            }
+        } else if (showGlobalSearch) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                GlobalSearchScreen(
+                    coordinator = globalSearchCoordinator,
+                    query = globalSearchQuery,
+                    onQueryChange = { globalSearchQuery = it },
+                    onBack = ::closeGlobalSearch,
+                    onOpenResult = ::openGlobalSearchResult,
+                    onOpenFieldMode = ::openGlobalSearchFieldMode
+                )
             }
         } else AnimatedContent(
             targetState = selectedTab,
@@ -357,11 +1351,60 @@ private fun MainShell(
         ) { tab ->
             when (tab) {
                 AppTab.HOME -> HomeScreen(
-                    onNavigate = onSelectTab,
-                    onOpenGear = { showGear = true },
-                    onOpenPlanner = { showPlanner = true },
-                    onOpenKnowledge = { showKnowledge = true },
-                    onOpenSafety = { showSafety = true }
+                    journalRepository = journalRepository,
+                    placeRepository = placeRepository,
+                    placeVisitStore = placeVisitStore,
+                    gearRepository = gearRepository,
+                    plannerRepository = plannerRepository,
+                    gearPreparationStore = plannerGearPreparationStore,
+                    safetyRepository = safetyRepository,
+                    knowledgeRepository = knowledgeRepository,
+                    weatherRepository = weatherRepository,
+                    communityRepository = communityRepository,
+                    aiRepository = aiRepository,
+                    refreshKey = homeRefreshKey,
+                    onNavigate = selectTabFromShell,
+                    onOpenOuting = onOpenJournalOuting,
+                    onOpenPlace = { placeId -> pendingPlaceId = placeId; onSelectTab(AppTab.PLACES) },
+                    onCreateOuting = { journalStartRequest++; onSelectTab(AppTab.DIARY) },
+                    onOpenPlan = { planId -> pendingPlannerPlanId = planId; showPlanner = true },
+                    onOpenPlannerSection = { section -> pendingPlannerSection = section; showPlanner = true },
+                    onCreatePlan = { plannerCreateRequest++; showPlanner = true },
+                    onCreatePlace = {
+                        placeCreateRequest++
+                        pendingPlaceId = null
+                        onSelectTab(AppTab.PLACES)
+                    },
+                    onCreateGearItem = {
+                        gearCreateRequest++
+                        pendingGearItemId = null
+                        pendingAiGearKitId = null
+                        showGear = true
+                    },
+                    onOpenCatalog = { showFeatureCatalog = true },
+                    onOpenGear = { returnToPlannerAfterGear = false; showGear = true },
+                    onOpenGearKit = { kitId -> returnToPlannerAfterGear = false; pendingAiGearKitId = kitId; showGear = true },
+                    onOpenKnowledge = { returnToPlannerAfterKnowledge = false; showKnowledge = true },
+                    onOpenSafety = {
+                        pendingSafetyPlanId = null
+                        pendingSafetyPlanDraft = null
+                        pendingPlannerSafetyLinkPlanId = null
+                        returnToPlannerAfterSafety = false
+                        showSafety = true
+                    },
+                    onOpenWeather = {
+                        pendingWeatherOutingId = null
+                        pendingWeatherMapPlaceId = null
+                        pendingWeatherPlanId = null
+                        returnToPlannerAfterWeather = false
+                        showWeather = true
+                    },
+                    onOpenCommunity = { pendingCommunityOutingId = null; pendingCommunityDraftId = null; pendingCommunityProfile = false; showCommunity = true },
+                    onOpenCommunityDraft = { draftId -> pendingCommunityOutingId = null; pendingCommunityDraftId = draftId; pendingCommunityProfile = false; showCommunity = true },
+                    onOpenAi = { launchAiFromCurrentScreen() },
+                    onOpenFieldMode = { planId, outingId -> launchFieldMode(planId, outingId, null, FieldModeOrigin.SHELL) },
+                    onOpenSearch = { query -> openGlobalSearch(query) },
+                    onOpenOfflineCenter = ::openOfflineCenter
                 )
                 AppTab.DIARY -> JournalScreen(
                     repository = journalRepository,
@@ -369,19 +1412,65 @@ private fun MainShell(
                     journalGearRepository = journalGearRepository,
                     placeRepository = placeRepository,
                     placeVisitStore = placeVisitStore,
+                    favoriteStore = journalFavoriteStore,
+                    plannerRepository = plannerRepository,
+                    onOpenPlan = { planId -> pendingPlannerPlanId = planId; showPlanner = true },
+                    onOpenGearCatalog = { showGear = true },
                     initialOutingId = journalDestinationId,
                     onInitialOutingConsumed = onJournalDestinationConsumed,
                     plannerLaunch = plannerLaunch,
                     onPlannerLaunchConsumed = { plannerLaunch = null },
-                    onPlannerOutingCreated = { planId, outingId -> plannerRepository.linkOuting(planId, outingId).map { Unit } }
+                    initialStartRequest = journalStartRequest,
+                    initialStartPlaceId = placeLaunchForJournal,
+                    onInitialStartConsumed = { journalStartRequest = 0; placeLaunchForJournal = null },
+                    onOpenPlace = { placeId -> pendingPlaceId = placeId; onSelectTab(AppTab.PLACES) },
+                    onPlannerOutingCreated = { planId, outingId -> plannerRepository.linkOuting(planId, outingId).map { Unit } },
+                    knowledgeRepository = knowledgeRepository,
+                    knowledgeCollectionsRepository = knowledgeCollectionRepository,
+                    pendingCollectionCreateRetry = collectionCreateRetry,
+                    onPendingCollectionCreateRetryChange = { collectionCreateRetry = it },
+                    weatherRepository = weatherRepository,
+                    onOpenWeather = { outingId -> pendingWeatherOutingId = outingId; pendingWeatherMapPlaceId = null; pendingWeatherPlanId = null; showWeather = true },
+                    onOpenCommunity = { outingId -> pendingCommunityOutingId = outingId; showCommunity = true },
+                    onOpenFieldMode = { outingId -> launchFieldMode(null, outingId, null, FieldModeOrigin.JOURNAL) },
+                    onInitialOutingBack = {
+                        if (returnToGlobalSearchFromJournal) {
+                            returnToGlobalSearchFromJournal = false
+                            showGlobalSearch = true
+                        }
+                    }
                 )
                 AppTab.PLACES -> PlacesScreen(
                     repository = placeRepository,
                     historySource = placeVisitHistorySource,
                     placeVisitStore = placeVisitStore,
-                    onOpenOuting = onOpenJournalOuting
+                    onOpenOuting = onOpenJournalOuting,
+                    onCreateOutingAtPlace = { placeId ->
+                        placeLaunchForJournal = placeId
+                        journalStartRequest++
+                        onSelectTab(AppTab.DIARY)
+                    },
+                    initialPlaceId = pendingPlaceId,
+                    onInitialPlaceConsumed = { pendingPlaceId = null },
+                    initialCreateRequest = placeCreateRequest,
+                    onInitialCreateConsumed = { placeCreateRequest = 0 },
+                    onOpenWeather = { placeId -> pendingWeatherMapPlaceId = placeId; pendingWeatherOutingId = null; pendingWeatherPlanId = null; showWeather = true },
+                    onOpenFieldMode = { placeId, outingId -> launchFieldMode(null, outingId, placeId, FieldModeOrigin.PLACES) },
+                    onInitialPlaceBack = {
+                        pendingPlaceId = null
+                        if (returnToGlobalSearchFromPlace) {
+                            returnToGlobalSearchFromPlace = false
+                            showGlobalSearch = true
+                        }
+                    }
                 )
-                AppTab.PROFILE -> ProfileScreen(darkTheme, onDarkThemeChange)
+                AppTab.PROFILE -> ProfileScreen(
+                    darkTheme,
+                    onDarkThemeChange,
+                    onOpenCommunity = { pendingCommunityOutingId = null; showCommunity = true },
+                    onOpenControlCenter = { showControlCenter = true; returnToControlCenter = false },
+                    onOpenOfflineCenter = ::openOfflineCenter
+                )
             }
         }
     }
