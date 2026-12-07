@@ -133,8 +133,20 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'apk_only' }}
         shell: bash
         run: |
-          set -o pipefail
-          ./gradlew --no-daemon assembleDebug --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/apk-only-gradle-output.log"
+          set +e
+          ./gradlew --no-daemon assembleDebug --stacktrace --console=plain > "$RUNNER_TEMP/apk-only-gradle-output.log" 2>&1
+          result=$?
+          grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/apk-only-gradle-output.log" | tail -n 50 | while IFS= read -r line; do
+            line=${line//'%'/'%25'}
+            line=${line//$'\r'/'%0D'}
+            line=${line//$'\n'/'%0A'}
+            echo "::error::$line"
+          done
+          if [ "$result" -ne 0 ]; then
+            echo "Gradle diagnostics (last 80 lines):"
+            tail -n 80 "$RUNNER_TEMP/apk-only-gradle-output.log"
+          fi
+          exit "$result"
 
       - name: Print all unit test failures and totals
         if: always()

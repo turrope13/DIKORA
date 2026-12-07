@@ -1,9 +1,35 @@
 package ru.dikora.app.ui.map
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceCoordinates
+import kotlin.math.abs
+import kotlin.math.cos
 
 /** Stable-ID point sent to a renderer; the place repository remains authoritative. */
 data class MapPlacePoint(
@@ -67,11 +93,11 @@ fun MapScaleBar(
     modifier: Modifier = Modifier
 ) {
     if (viewport == null) return
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     val lat = viewport.center.latitude.coerceIn(-85.0511, 85.0511)
     val zoom = viewport.zoom.coerceIn(0, 22)
 
-    val cosLat = kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+    val cosLat = cos(Math.toRadians(lat)).coerceAtLeast(0.01)
     // Meters per pixel at equator is 40_075_016.686 / (256 * 2^zoom)
     val metersPerPixel = (40_075_016.686 * cosLat) / (256.0 * (1 shl zoom))
 
@@ -83,41 +109,41 @@ fun MapScaleBar(
         1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0, 50_000.0,
         100_000.0, 200_000.0, 500_000.0
     )
-    val chosenMeters = steps.minByOrNull { kotlin.math.abs(it - targetMeters) } ?: 1000.0
+    val chosenMeters = steps.minByOrNull { abs(it - targetMeters) } ?: 1000.0
     val barWidthPx = (chosenMeters / metersPerPixel).toFloat()
-    val barWidthDp = with(density) { barWidthPx.toDp() }.coerceIn(36.androidx.compose.ui.unit.dp, 120.androidx.compose.ui.unit.dp)
+    val barWidthDp = with(density) { barWidthPx.toDp() }.coerceIn(36.dp, 120.dp)
     val label = if (chosenMeters >= 1000.0) "${(chosenMeters / 1000.0).toInt()} км" else "${chosenMeters.toInt()} м"
 
-    androidx.compose.material3.Surface(
+    Surface(
         modifier = modifier,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(4.androidx.compose.ui.unit.dp),
-        color = androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-        shadowElevation = 1.androidx.compose.ui.unit.dp
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+        shadowElevation = 1.dp
     ) {
-        androidx.compose.foundation.layout.Column(
-            modifier = androidx.compose.ui.Modifier.padding(horizontal = 6.androidx.compose.ui.unit.dp, vertical = 3.androidx.compose.ui.unit.dp),
-            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            androidx.compose.material3.Text(
+            Text(
                 text = label,
-                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                fontSize = 10.androidx.compose.ui.unit.sp,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
             )
-            androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(2.androidx.compose.ui.unit.dp))
-            val lineColor = androidx.compose.material3.MaterialTheme.colorScheme.onSurface
-            androidx.compose.foundation.Canvas(
-                modifier = androidx.compose.ui.Modifier
+            Spacer(Modifier.height(2.dp))
+            val lineColor = MaterialTheme.colorScheme.onSurface
+            Canvas(
+                modifier = Modifier
                     .width(barWidthDp)
-                    .height(6.androidx.compose.ui.unit.dp)
+                    .height(6.dp)
             ) {
-                val strokeWidth = 2.androidx.compose.ui.unit.dp.toPx()
+                val strokeWidth = 2.dp.toPx()
                 val h = size.height
                 val w = size.width
-                drawLine(color = lineColor, start = androidx.compose.ui.geometry.Offset(0f, h), end = androidx.compose.ui.geometry.Offset(w, h), strokeWidth = strokeWidth)
-                drawLine(color = lineColor, start = androidx.compose.ui.geometry.Offset(0f, 0f), end = androidx.compose.ui.geometry.Offset(0f, h), strokeWidth = strokeWidth)
-                drawLine(color = lineColor, start = androidx.compose.ui.geometry.Offset(w, 0f), end = androidx.compose.ui.geometry.Offset(w, h), strokeWidth = strokeWidth)
+                drawLine(color = lineColor, start = Offset(0f, h), end = Offset(w, h), strokeWidth = strokeWidth)
+                drawLine(color = lineColor, start = Offset(0f, 0f), end = Offset(0f, h), strokeWidth = strokeWidth)
+                drawLine(color = lineColor, start = Offset(w, 0f), end = Offset(w, h), strokeWidth = strokeWidth)
             }
         }
     }
@@ -130,25 +156,25 @@ fun MapCompass(
     onResetNorth: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    androidx.compose.material3.Surface(
+    Surface(
         modifier = modifier
-            .androidx.compose.foundation.layout.size(40.androidx.compose.ui.unit.dp)
-            .androidx.compose.foundation.clickable(onClick = onResetNorth),
-        shape = androidx.compose.foundation.shape.CircleShape,
-        color = androidx.compose.material3.MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-        shadowElevation = 2.androidx.compose.ui.unit.dp
+            .size(40.dp)
+            .clickable(onClick = onResetNorth),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        shadowElevation = 2.dp
     ) {
-        androidx.compose.foundation.layout.Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-            androidx.compose.material3.Icon(
-                imageVector = androidx.compose.material.icons.Icons.Rounded.Navigation,
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Rounded.Navigation,
                 contentDescription = "Сброс на север",
-                modifier = androidx.compose.ui.Modifier
-                    .androidx.compose.foundation.layout.size(24.androidx.compose.ui.unit.dp)
-                    .androidx.compose.ui.draw.rotate(-rotationDegrees),
-                tint = if (kotlin.math.abs(rotationDegrees) > 1f) {
-                    androidx.compose.material3.MaterialTheme.colorScheme.primary
+                modifier = Modifier
+                    .size(24.dp)
+                    .rotate(-rotationDegrees),
+                tint = if (abs(rotationDegrees) > 1f) {
+                    MaterialTheme.colorScheme.primary
                 } else {
-                    androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 }
             )
         }
