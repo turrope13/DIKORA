@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -588,7 +590,9 @@ fun ActionCard(
     subtitle: String,
     icon: ImageVector,
     onClick: () -> Unit
-) = ActionCard(title = title, subtitle = subtitle, icon = icon, onClick = onClick, modifier = modifier)
+) {
+    ActionCard(title = title, subtitle = subtitle, icon = icon, onClick = onClick, modifier = modifier)
+}
 
 @Composable
 fun PhotoCard(

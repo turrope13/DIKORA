@@ -10,6 +10,7 @@ import ru.dikora.app.ui.theme.DikoraEmptyState
 import ru.dikora.app.ui.theme.DikoraPageHeading
 import ru.dikora.app.ui.theme.DikoraAssetImage
 import ru.dikora.app.ui.theme.StatusBadge
+import ru.dikora.app.ui.theme.ActionCard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material.icons.rounded.Water
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Lock
