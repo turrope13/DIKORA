@@ -9,6 +9,7 @@ import ru.dikora.app.ui.theme.DikoraSectionHeading
 import ru.dikora.app.ui.theme.DikoraEmptyState
 import ru.dikora.app.ui.theme.DikoraPageHeading
 import ru.dikora.app.ui.theme.DikoraAssetImage
+import ru.dikora.app.ui.theme.StatusBadge
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -751,7 +753,7 @@ private fun HomeSavedForecastCard(forecast: WeatherForecast, locationName: Strin
                     .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
             }
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text("Сохранённый прогноз погоды", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -1559,7 +1561,7 @@ private fun ScreenHeading(title: String, subtitle: String) {
 }
 
 @Composable
-private fun SectionHeading(title: String, caption: String) {
+private fun SectionHeading(title: String, caption: String = "") {
     DikoraSectionHeading(title = title, caption = caption)
 }
 
