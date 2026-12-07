@@ -628,9 +628,9 @@ class BackupArchiveManager(private val context: Context) {
             restoreReadiness = BackupRestoreReadiness.UNSUPPORTED
         )
         if (version !in setOf(1, FORMAT_VERSION)) return invalid("Версия архива не поддерживается.", dataContract = BackupVerificationStatus.INVALID)
-        val listed = try {
+        val listed: List<BackupEntryDigest> = try {
             val array = root.optJSONArray("files") ?: throw JSONException("Manifest lacks files list.")
-            buildList {
+            buildList<BackupEntryDigest> {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: throw JSONException("Malformed manifest file record #$i.")
                     val path = item.optString("path")
@@ -829,7 +829,7 @@ class BackupArchiveManager(private val context: Context) {
                     portableRecordCount = portableSnapshot.records.size, relationshipCount = portableSnapshot.relationships.size,
                     dataContract = BackupVerificationStatus.PARTIAL, overallVerification = BackupVerificationStatus.PARTIAL)
             }
-            val mediaPaths = listed.filter { it.path.startsWith("media/") }.associateBy { it.path }
+            val mediaPaths: Map<String, BackupEntryDigest> = listed.filter { it.path.startsWith("media/") }.associateBy { it.path }
             val contractMediaPaths = portableSnapshot.media.flatMap { listOf(it.archivePath) + it.duplicatePaths }.toSet()
             if (contractMediaPaths != mediaPaths.keys) return invalid("Portable media manifest does not describe the exact archive media set.", mediaValidation = BackupVerificationStatus.INVALID)
             for (media in portableSnapshot.media) {
@@ -1599,6 +1599,16 @@ internal class ZipStreamReader(private val input: InputStream) {
             ((b[1].toLong() and 0xFF) shl 8) or
             ((b[2].toLong() and 0xFF) shl 16) or
             ((b[3].toLong() and 0xFF) shl 24)
+    }
+
+    fun readU64(): Long {
+        val b = ByteArray(8)
+        if (!readExact(b)) throw IOException("Unexpected EOF while reading U64")
+        var value = 0L
+        for (i in 0 until 8) {
+            value = value or ((b[i].toLong() and 0xFF) shl (i * 8))
+        }
+        return value
     }
 
     fun peekU32(): Long? {
