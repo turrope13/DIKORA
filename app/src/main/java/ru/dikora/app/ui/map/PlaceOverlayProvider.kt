@@ -13,9 +13,10 @@ import kotlin.math.sqrt
 data class MapPlaceCluster(
     val id: String,
     val center: PlaceCoordinates,
-    val points: List<MapPlacePoint>,
+    val points: List<MapPlacePoint>
+) {
     val isCluster: Boolean get() = points.size > 1
-)
+}
 
 /**
  * Architectural bridge between domain Place models and UI map renderer overlay elements.
