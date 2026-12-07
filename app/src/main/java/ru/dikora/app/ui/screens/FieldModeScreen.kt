@@ -525,7 +525,7 @@ fun FieldModeScreen(
                             selectedKits.forEach { kit -> FieldInfoLine("Комплект", "${kit.name} · текущее содержимое GEAR") }
                             if (missingKits > 0 || missingKitItems > 0 || danglingExtraCount > 0) FieldNotice("Недоступных ссылок в текущем GEAR: комплектов $missingKits · предметов ${missingKitItems + danglingExtraCount}. История и ID не изменены.", error = true)
                             if (!gearIdsUnique) FieldNotice("В каталоге GEAR повторяются ID предметов; прогресс подготовки для него не рассчитывается.", error = true)
-                            if (selectedGearItems.isNotEmpty() && prepStates != null) {
+                            if (plan != null && selectedGearItems.isNotEmpty() && prepStates != null) {
                                 Text("Отметки относятся только к этому плану и не меняют глобальный инвентарь GEAR.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 selectedGearItems.forEach { item ->
                                     val key = PlannerGearPreparationKey(plan.id, item.id)

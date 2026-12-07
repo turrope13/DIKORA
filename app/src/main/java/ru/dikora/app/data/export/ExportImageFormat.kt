@@ -28,7 +28,7 @@ enum class ExportImageFormat(
 
     fun acceptsMime(value: String): Boolean = value.trim().lowercase() in aliases
     fun acceptsExtension(value: String): Boolean = value.trim().removePrefix(".").lowercase() in extensions
-    private fun isHeifFamilyWith(other: ExportImageFormat): Boolean =
+    fun isHeifFamilyWith(other: ExportImageFormat): Boolean =
         this in setOf(HEIC, HEIF) && other in setOf(HEIC, HEIF)
 
     companion object {
@@ -145,7 +145,9 @@ object ExportImageVerifier {
 
     private fun decodeWithAndroid(input: InputStream): Bitmap {
         try {
-            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(NonClosingInputStream(input))) { decoder, info, _ ->
+            val bytes = input.readBytes()
+            val buffer = java.nio.ByteBuffer.wrap(bytes)
+            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(buffer)) { decoder, info, _ ->
                 val width = info.size.width
                 val height = info.size.height
                 if (width <= 0 || height <= 0 || width > MAX_SOURCE_EDGE || height > MAX_SOURCE_EDGE ||

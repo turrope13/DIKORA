@@ -622,6 +622,7 @@ private fun GearEmptyState(title: String, body: String) {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun GearItemDetailsDialog(
     item: GearItem,

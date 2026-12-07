@@ -414,6 +414,7 @@ private fun MainShell(
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
+    val context = LocalContext.current
     var journalDestinationId by remember(externalJournalDestinationId) { mutableStateOf(externalJournalDestinationId) }
     var showGear by remember { mutableStateOf(false) }
     var showPlanner by remember { mutableStateOf(false) }
