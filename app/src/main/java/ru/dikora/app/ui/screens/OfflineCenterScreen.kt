@@ -691,7 +691,7 @@ private suspend fun loadOfflineCenterData(
     weather?.observations.orEmpty().sortedByDescending { it.observedAt }.take(3).forEach { observation ->
         observation.photoFileName?.let { fileName -> addPhoto("${observation.locationName.ifBlank { "Погодная запись" }} · фото", ControlCenterModule.WEATHER, observation.id, runCatching { weatherRepository.photoFile(fileName) }.getOrNull()) }
     }
-    community?.drafts.orEmpty().filter { it.status != CommunityDraftStatus.PUBLISHED }.sortedByDescending(CommunityDraft::updatedAt).take(2).forEach { draft ->
+    community?.drafts.orEmpty().filter { it.status != CommunityDraftStatus.PUBLISHED }.sortedByDescending { it.updatedAt }.take(2).forEach { draft ->
         draft.photoFileNames.take(2).forEachIndexed { index, fileName ->
             val file = runCatching { communityPhotoStore.file(fileName) }.getOrNull()
             addPhoto("${draft.title.ifBlank { "Черновик COMMUNITY" }} · фото ${index + 1}", ControlCenterModule.COMMUNITY, draft.id, file)

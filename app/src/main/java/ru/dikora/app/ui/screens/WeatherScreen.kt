@@ -289,7 +289,7 @@ fun WeatherScreen(
                         onSelect = { location ->
                             val write = when {
                                 location.mapPlaceId != null -> mapPlaces.firstOrNull { it.id == location.mapPlaceId }?.let { repository.saveMapPlace(it.name, it.id, it.latitude, it.longitude) }
-                                location.latitude != null -> repository.saveGpsPlace(location.latitude, location.longitude)
+                                location.latitude != null && location.longitude != null -> repository.saveGpsPlace(location.latitude, location.longitude)
                                 else -> repository.saveNamedPlace(location.name)
                             }
                             menuOpen = false

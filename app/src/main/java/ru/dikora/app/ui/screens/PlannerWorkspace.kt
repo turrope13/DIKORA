@@ -17,7 +17,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 
-internal enum class PlannerWorkspaceSection(val label: String) {
+enum class PlannerWorkspaceSection(val label: String) {
     UPCOMING("Ближайшие"),
     ALL("Все планы"),
     CALENDAR("Календарь"),
