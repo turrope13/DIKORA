@@ -15,11 +15,34 @@ class AiLocalEngine {
         val expanded = if (clean.length < 48 && previousUserTurns.isNotEmpty() && hasFollowUp(clean)) {
             (previousUserTurns.takeLast(3) + clean).joinToString(" ")
         } else clean
+        val isFishingPrep = listOf("рыбал", "рыб").any { clean.contains(it, true) } &&
+            listOf("взят", "собрат", "нужн", "снаряж", "экипир", "снаст", "подготов", "экипировк").any { clean.contains(it, true) }
+        if (isFishingPrep) {
+            return answerFishingPreparation(clean, context, selectedMode)
+        }
+
         val chosen = selectModule(expanded, selectedMode, launch, context.records)
         val enabled = context.usedModules
         if (chosen != null && chosen !in enabled) {
-            val why = if (!context.records.any { it.module == chosen }) "Для этого раздела нет разрешённого или доступного локального контекста. Открой настройки приватности и включи доступ к ${chosen.label}, если хочешь анализ." else ""
-            return unsupported(selectedMode, why.ifBlank { "Локальных данных для этого вопроса нет или они не были разрешены." }, context)
+            val knowledgeRows = context.records.filter { it.module == AiModule.KNOWLEDGE }
+            val relevantKnowledge = rank(clean, knowledgeRows).take(3)
+            val why = if (!context.isPersonalDataEnabled) {
+                "Анализ личных данных отключён в настройках приватности (главный переключатель выключен). Помощник работает локально и не обращается к твоим выездам, местам, снаряжению и планам без твоего согласия.\n\nЧтобы разрешить анализ, открой настройки приватности, включи главный переключатель и выбери нужные разделы."
+            } else {
+                "Анализ личных данных включён, но доступ к разделу ${chosen.label} выключен в настройках приватности.\n\nЧтобы помощник мог анализировать эти записи, разреши доступ к ${chosen.label} в настройках приватности."
+            }
+            val knowledgeText = if (relevantKnowledge.isNotEmpty()) {
+                "\n\nПо теме запроса найдены материалы из библиотеки KNOWLEDGE:\n" +
+                    relevantKnowledge.joinToString("\n") { "• «${it.title}» — ${it.fields["category"].orEmpty()}: ${sanitizeAiText(it.body, 160)}" }
+            } else ""
+            return AiAnswer(
+                text = why + knowledgeText,
+                sources = relevantKnowledge.map(AiLocalRecord::citation),
+                evidenceSummary = "Локальная проверка прав доступа. Помощник работает строго в рамках разрешённых разделов.",
+                nextActions = listOf("Открыть настройки приватности") + if (relevantKnowledge.isNotEmpty()) listOf("Открыть KNOWLEDGE") else emptyList(),
+                mode = selectedMode,
+                insufficientData = true
+            )
         }
         if (chosen == null) return unsupported(selectedMode, "Не получилось надёжно определить тему. Я отвечаю только поиском и правилами по локальным данным и энциклопедии. Уточни модуль или тип записи.", context)
         val rows = context.records.filter { it.module == chosen }
@@ -408,13 +431,88 @@ class AiLocalEngine {
         return requestedModule(query, mode, launch)
     }
 
+    private fun answerFishingPreparation(query: String, context: AiContextRead, mode: AiMode): AiAnswer {
+        val gearRows = context.records.filter { it.module == AiModule.GEAR }
+        val knowledgeRows = context.records.filter { it.module == AiModule.KNOWLEDGE }
+        val gearAllowed = AiModule.GEAR in context.usedModules && context.isPersonalDataEnabled
+        val citations = mutableListOf<AiSource>()
+
+        val personalGearSection = if (gearAllowed) {
+            val items = gearRows.filter { it.kind == "item" }
+            val kits = gearRows.filter { it.kind == "kit" }
+            val fishingTerms = listOf("рыб", "удилищ", "спиннинг", "катуш", "леск", "блесн", "приманк", "крючок", "поплавок", "сапог", "подсачек", "эхолот", "снаст")
+            val matchingItems = items.filter { item ->
+                item.fields["direction"] == "FISHING" || fishingTerms.any { item.title.contains(it, true) || item.body.contains(it, true) }
+            }
+            val matchingKits = kits.filter { kit ->
+                fishingTerms.any { kit.title.contains(it, true) || kit.body.contains(it, true) }
+            }
+            citations += matchingItems.take(5).map(AiLocalRecord::citation)
+            citations += matchingKits.take(3).map(AiLocalRecord::citation)
+
+            buildString {
+                append("Личное снаряжение из каталога GEAR:\n")
+                if (matchingKits.isNotEmpty()) {
+                    append("• Комплекты: ").append(matchingKits.joinToString { it.title }).append("\n")
+                }
+                if (matchingItems.isNotEmpty()) {
+                    append("• Предметы: ").append(matchingItems.take(8).joinToString { it.title })
+                    if (matchingItems.size > 8) append(" (и ещё ${matchingItems.size - 8})")
+                    append("\n")
+                }
+                if (matchingKits.isEmpty() && matchingItems.isEmpty()) {
+                    append("• В твоём каталоге GEAR пока нет снастей или комплектов с направлением «Рыбалка».\n")
+                }
+            }
+        } else {
+            val reason = if (!context.isPersonalDataEnabled) {
+                "Анализ личных данных отключён в настройках приватности (главный переключатель выключен)."
+            } else {
+                "Доступ к модулю GEAR выключен в настройках приватности."
+            }
+            "Личное снаряжение GEAR не проверялось: $reason Чтобы помощник мог сверить твои реальные снасти и комплекты, разреши доступ в настройках приватности.\n"
+        }
+
+        val relevantArticles = knowledgeRows.filter { article ->
+            article.id in setOf("gear-day-pack", "gear-layering", "safety-cold-water", "rules-fishing-official-check", "guide-first-outing", "fish-perch-eu", "fish-pike", "fish-zander") ||
+                listOf("рюкзак", "одежд", "рыбал", "безопасн", "вод").any { article.title.contains(it, true) }
+        }.distinctBy { it.id }.take(5)
+        citations += relevantArticles.map(AiLocalRecord::citation)
+
+        val knowledgeSection = buildString {
+            append("\nРекомендации по сбору и подготовке из справочника KNOWLEDGE:\n")
+            append("• Базовый рюкзак: аптечка первой помощи, нож, мультитул, налобный фонарь, запас питьевой воды, навигатор или компас (карточка «Проверка дневного рюкзака»).\n")
+            append("• Одежда по слоям: влагоотводящий базовый слой, тёплый флис/шерсть и непродуваемая влагозащитная куртка для ветра у воды (карточка «Одежда слоями для переменчивой погоды»).\n")
+            append("• Безопасность у воды: спасательный жилет на лодке, защита от гипотермии при падении в холодную воду, нескользкая обувь для мокрых камней (памятка «Холодная вода и риск переохлаждения»).\n")
+            append("• Правила ловли: перед выездом обязательно проверь местные правила рыболовства, суточные нормы вылова и требования к путёвкам (статья «Рыбалка в Финляндии: сначала проверь официальные правила»).")
+        }
+
+        val actions = buildList {
+            add("Открыть справочник KNOWLEDGE")
+            if (gearAllowed) add("Открыть каталог GEAR")
+            else add("Открыть настройки приватности")
+        }
+
+        val text = personalGearSection + knowledgeSection +
+            "\n\nОтвет сформирован детерминированным локальным движком по локальным записям и справочнику. Это не генеративная нейросеть; данные не передаются в сеть."
+
+        return AiAnswer(
+            text = text,
+            sources = citations.distinctBy { it.id }.take(10),
+            evidenceSummary = "Локальные правила DIKORA. Использованы ${if (gearAllowed) "данные GEAR и " else ""}проверенные карточки справочника KNOWLEDGE.",
+            nextActions = actions,
+            mode = mode,
+            insufficientData = !gearAllowed
+        )
+    }
+
     private fun topicModule(query: String): AiModule? {
         val scores = linkedMapOf(
+            AiModule.GEAR to listOf("снаряж", "вещ", "предмет", "комплект", "обслуж", "инвентар", "катуш", "удилищ", "спиннинг", "снаст", "взят", "собрат", "экипир"),
             AiModule.KNOWLEDGE to listOf("стать", "энциклоп", "вид", "рыб", "птиц", "растен", "гриб", "след", "закон", "правил", "определ", "что такое", "животн"),
-            AiModule.JOURNAL to listOf("выезд", "дневник", "журнал", "рыбал", "улов", "охот", "сколько езд", "истори", "сравни период", "снасти использ"),
-            AiModule.MAP to listOf("мест", "координат", "карта", "избран", "посещ", "где я", "давно не был"),
-            AiModule.GEAR to listOf("снаряж", "вещ", "предмет", "комплект", "обслуж", "инвентар", "катуш", "удилищ", "спиннинг"),
+            AiModule.JOURNAL to listOf("выезд", "дневник", "журнал", "улов", "охот", "сколько езд", "истори", "сравни период"),
             AiModule.PLANNER to listOf("план", "подготов", "чек-лист", "осталось", "следующ поезд", "незаверш"),
+            AiModule.MAP to listOf("мест", "координат", "карта", "избран", "посещ", "где я", "давно не был"),
             AiModule.WEATHER to listOf("погод", "температур", "ветер", "осадк", "давлен", "прогноз"),
             AiModule.SAFETY to listOf("безопас", "возвращ", "контрольное время", "чеклист safety", "контакт довер"),
             AiModule.COMMUNITY to listOf("community", "публикац", "черновик сообщ")
@@ -468,5 +566,6 @@ class AiLocalEngine {
 
     private fun hasFollowUp(query: String): Boolean = listOf("а ", "их", "там", "тогда", "а что", "покажи ещё", "подробнее", "они", "это").any { query.contains(it, true) }
     private fun normalize(value: String): String = value.lowercase(Locale.ROOT).replace('ё', 'е')
-    private fun unsupported(mode: AiMode, message: String, context: AiContextRead? = null) = AiAnswer(message, emptyList(), context?.warnings?.joinToString("; ").orEmpty(), mode = mode, insufficientData = true)
+    private fun unsupported(mode: AiMode, message: String, context: AiContextRead? = null, nextActions: List<String> = emptyList()) =
+        AiAnswer(message, emptyList(), context?.warnings?.joinToString("; ").orEmpty(), nextActions = nextActions, mode = mode, insufficientData = true)
 }

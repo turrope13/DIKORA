@@ -8,6 +8,7 @@ import ru.dikora.app.ui.theme.DikoraClickableCard
 import ru.dikora.app.ui.theme.DikoraSectionHeading
 import ru.dikora.app.ui.theme.DikoraEmptyState
 import ru.dikora.app.ui.theme.DikoraPageHeading
+import ru.dikora.app.ui.theme.DikoraAssetImage
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -166,7 +167,6 @@ fun HomeScreen(
     onOpenSearch: (String) -> Unit = {},
     onOpenOfflineCenter: () -> Unit = {}
 ) {
-    var homeSearchQuery by remember { mutableStateOf("") }
     var journalFlowLoaded by remember(journalRepository, refreshKey) { mutableStateOf(false) }
     var journalFlowError by remember(journalRepository, refreshKey) { mutableStateOf<String?>(null) }
     val outings by remember(journalRepository, refreshKey) {
@@ -288,12 +288,16 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
     ) {
+        // 1. Компактная шапка DIKORA & 2. Приветствие и краткий статус
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LogoMark(44.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(top = DikoraTokens.spaceTight)
+            ) {
+                LogoMark(38.dp)
                 Column(Modifier.padding(start = DikoraTokens.spaceSmall).weight(1f)) {
-                    Text("DIKORA", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
-                    Text("ЛИЧНОЕ ПРОСТРАНСТВО ДЛЯ ВЫЕЗДОВ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
+                    Text("ЛИЧНОЕ ПРОСТРАНСТВО ДЛЯ ВЫЕЗДОВ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = onOpenOfflineCenter, modifier = Modifier.size(DikoraTokens.touchTarget)) {
                     Icon(Icons.Rounded.CloudOff, contentDescription = "Открыть офлайн-центр", tint = MaterialTheme.colorScheme.primary)
@@ -302,107 +306,139 @@ fun HomeScreen(
                     Icon(Icons.Rounded.Person, contentDescription = "Открыть профиль", tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            Spacer(Modifier.height(DikoraTokens.spaceMedium))
-            Surface(shape = DikoraTokens.controlRadius, color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("  Гость · данные на устройстве", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                }
-            }
             Spacer(Modifier.height(DikoraTokens.spaceSmall))
             Text(greetingForNow(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(
-                journalFlowError?.let { "JOURNAL временно недоступен. Историю не удалось прочитать; исходные данные не изменены." }
-                    ?: if (!journalFlowLoaded) "Загружаем локальную историю JOURNAL…" else homeStatusLine(openOuting, upcomingPlan),
+                journalFlowError?.let { "Дневник временно недоступен. Исходные записи не изменены." }
+                    ?: if (!journalFlowLoaded) "Загружаем статус…" else homeStatusLine(openOuting, upcomingPlan),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (journalFlowError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
             )
-            OutlinedTextField(
-                value = homeSearchQuery,
-                onValueChange = { homeSearchQuery = it },
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                label = { Text("Поиск по DIKORA") },
-                placeholder = { Text("Выезды, места, снаряжение…") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    IconButton(onClick = { onOpenSearch(homeSearchQuery) }) {
-                        Icon(Icons.Rounded.Search, contentDescription = "Искать по DIKORA")
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onOpenSearch(homeSearchQuery) })
-            )
-            DikoraPrimaryButton(
-                onClick = {
-                    if (journalFlowError != null || !journalFlowLoaded) onNavigate(AppTab.DIARY)
-                    else onOpenFieldMode(fieldPlanId, openOuting?.id)
-                },
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
+            Surface(
+                shape = DikoraTokens.controlRadius,
+                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
+                modifier = Modifier.padding(top = 6.dp)
             ) {
-                Icon(Icons.Rounded.Explore, contentDescription = null)
-                Text(when {
-                    journalFlowError != null -> "  Проверить JOURNAL"
-                    !journalFlowLoaded -> "  Открыть JOURNAL"
-                    openOuting != null -> "  Продолжить в FIELD MODE"
-                    upcomingPlan != null -> "  Открыть подготовку поездки"
-                    else -> "  Открыть FIELD MODE"
-                })
-            }
-        }
-
-        item {
-            SectionHeading("Быстрые действия", "")
-            Row(horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall), modifier = Modifier.fillMaxWidth()) {
-                when {
-                    journalFlowError != null -> HomeQuickAction(Modifier.weight(1f), "Открыть JOURNAL", "Проверить локальную историю", Icons.Rounded.Explore) { onNavigate(AppTab.DIARY) }
-                    !journalFlowLoaded -> HomeQuickAction(Modifier.weight(1f), "Загрузка JOURNAL", "Сначала проверим активный выезд", Icons.Rounded.Explore) { onNavigate(AppTab.DIARY) }
-                    openOuting == null -> HomeQuickAction(Modifier.weight(1f), "Начать выезд", "Рыбалка или охота", Icons.Rounded.Explore, onCreateOuting)
-                    else -> HomeQuickAction(Modifier.weight(1f), "Открыть выезд", "Продолжить JOURNAL", Icons.Rounded.Explore) { onOpenOuting(openOuting.id) }
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("  Гость · данные хранятся на устройстве", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
-                HomeQuickAction(Modifier.weight(1f), "Создать план", "Подготовить поездку", Icons.Rounded.CalendarMonth, onCreatePlan)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall), modifier = Modifier.fillMaxWidth()) {
-                HomeQuickAction(Modifier.weight(1f), "Сохранить место", "Личная точка MAP", Icons.Rounded.Place, onCreatePlace)
-                HomeQuickAction(Modifier.weight(1f), "Добавить снаряжение", "Новый предмет GEAR", Icons.Rounded.Build, onCreateGearItem)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall), modifier = Modifier.fillMaxWidth()) {
-                HomeQuickAction(Modifier.weight(1f), "Погода", "Дневник · прогноз при подключении", Icons.Rounded.CloudOff, onOpenWeather)
-                HomeQuickAction(Modifier.weight(1f), "Спросить AI", "Локально и с разрешения", Icons.Rounded.AutoAwesome, onOpenAi)
-            }
-        }
-
-        item {
-            SectionHeading("Текущий выезд", "JOURNAL")
-            when {
-                !journalFlowLoaded -> HomeQuietEmpty("Загружаем текущий статус JOURNAL…")
-                journalFlowError != null -> HomeQuietEmpty("Не удалось проверить активный выезд: ${journalFlowError}. Исходные записи не изменены.")
-                openOuting != null -> {
-                    val outing = openOuting
-                    val linkedPlaceId = placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)?.takeIf { it in placeById }
-                    HomeOutingCard(
-                        outing = outing,
-                        placeName = linkedPlaceId?.let { placeById[it]?.name } ?: outing.place,
-                        onClick = { onOpenOuting(outing.id) },
-                        onOpenPlace = linkedPlaceId?.let { id -> { onOpenPlace(id) } }
+            Spacer(Modifier.height(DikoraTokens.spaceSmall))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(125.dp)
+                    .clip(DikoraTokens.cardRadius)
+            ) {
+                DikoraAssetImage(
+                    assetPath = "images/home_hero.jpg",
+                    contentDescription = "Атмосфера дикой природы",
+                    modifier = Modifier.matchParentSize(),
+                    shape = DikoraTokens.cardRadius
+                )
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, DikoraPalette.OverlayInk.copy(alpha = 0.85f))
+                            )
+                        )
+                )
+                Column(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(14.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = DikoraPalette.ForestGreen.copy(alpha = 0.75f)
+                    ) {
+                        Text(
+                            "ЛИЧНАЯ ЭКОСИСТЕМА ДИКОЙ ПРИРОДЫ",
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DikoraPalette.SoftIvory,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Тайга, реки и озёра · Офлайн на устройстве",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-                else -> HomeEmptyAction(
-                    icon = Icons.Rounded.Explore,
-                    title = "Готов к рыбалке или охоте?",
-                    body = "Выбери направление и начни запись фактического выезда.",
-                    actionLabel = "Начать выезд",
-                    onClick = onCreateOuting
+            }
+        }
+
+        // 3. Карточка активного выезда, если он существует
+        if (openOuting != null) {
+            item {
+                SectionHeading("Активный выезд", "СЕЙЧАС В ПОЛЕ")
+                val outing = openOuting
+                val linkedPlaceId = placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)?.takeIf { it in placeById }
+                HomeOutingCard(
+                    outing = outing,
+                    placeName = linkedPlaceId?.let { placeById[it]?.name } ?: outing.place,
+                    onClick = { onOpenOuting(outing.id) },
+                    onOpenPlace = linkedPlaceId?.let { id -> { onOpenPlace(id) } }
                 )
             }
         }
 
+        // 4. Крупные основные действия: Начать выезд, Сохранить место, Создать план
         item {
-            SectionHeading("Ближайший план", "PLANNER")
-            when (val result = plannerResult) {
-                null -> HomeQuietEmpty("Загружаем ближайший план…")
-                is PlannerLoadResult.Failure -> HomeQuietEmpty("Планы временно недоступны. Исходные данные не изменены.")
-                is PlannerLoadResult.Success -> if (upcomingPlan != null) {
+            SectionHeading("Основные действия")
+            DikoraPrimaryButton(
+                onClick = {
+                    if (openOuting != null) onOpenFieldMode(fieldPlanId, openOuting.id)
+                    else onCreateOuting()
+                },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (openOuting != null) "Продолжить в полевом режиме" else "Начать выезд",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.height(DikoraTokens.spaceSmall))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                HomeQuickAction(
+                    modifier = Modifier.weight(1f),
+                    title = "Сохранить место",
+                    subtitle = "Точка на карте",
+                    icon = Icons.Rounded.Place,
+                    onClick = onCreatePlace
+                )
+                HomeQuickAction(
+                    modifier = Modifier.weight(1f),
+                    title = "Создать план",
+                    subtitle = "Подготовка выезда",
+                    icon = Icons.Rounded.CalendarMonth,
+                    onClick = onCreatePlan
+                )
+            }
+        }
+
+        // 5. Блок «Продолжить» — незавершённые действия и ближайший план
+        item {
+            SectionHeading("Продолжить", "БЛИЖАЙШИЙ ПЛАН")
+            when {
+                upcomingPlan != null -> {
                     HomePlanCard(
                         plan = upcomingPlan,
                         placeName = upcomingPlan.placeId?.let(placeById::get)?.name,
@@ -417,171 +453,70 @@ fun HomeScreen(
                         } else null,
                         onClick = { onOpenPlan(upcomingPlan.id) }
                     )
-                } else {
-                    HomeEmptyAction(
-                        icon = Icons.Rounded.CalendarMonth,
-                        title = "Нет ближайшего запланированного выезда",
-                        body = "Собери детали поездки и комплект заранее.",
-                        actionLabel = "Создать план",
-                        onClick = onCreatePlan
-                    )
                 }
-            }
-        }
-
-        item {
-            SectionHeading("Планы на сегодня", "PLANNER")
-            when (val result = plannerResult) {
-                null -> HomeQuietEmpty("Загружаем планы на сегодня…")
-                is PlannerLoadResult.Failure -> HomeQuietEmpty("Планы на сегодня временно недоступны.")
-                is PlannerLoadResult.Success -> if (todayPlans.isEmpty()) HomeQuietEmpty("На сегодня планов нет.")
-                else todayPlans.take(3).forEach { plan ->
-                    HomePlannerShortcutCard(plan, SimpleDateFormat("HH:mm", Locale("ru")).format(Date(plan.startsAt))) { onOpenPlan(plan.id) }
+                incompletePreparationPlans.isNotEmpty() -> {
+                    val plan = incompletePreparationPlans.first()
+                    val progress = plannerPreparationProgress(plan, gear?.kits.orEmpty(), gear?.items.orEmpty(), preparationStates.orEmpty())
+                    HomePlannerShortcutCard(plan, "Подготовка ${progress.percent}% · ${plan.status.label}") { onOpenPlan(plan.id) }
                 }
-            }
-            TextButton(onClick = { onOpenPlannerSection(PlannerWorkspaceSection.CALENDAR) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.CalendarMonth, null); Text("Календарь планов  →")
-            }
-        }
-
-        item {
-            SectionHeading("Подготовка", "PLANNER")
-            when {
-                prepResult == null -> HomeQuietEmpty("Загружаем подготовку планов…")
-                prepResult is PlannerGearPreparationLoadResult.Failure -> HomeQuietEmpty("Локальная подготовка временно недоступна; планы не изменены.")
-                plannerResult is PlannerLoadResult.Failure || gearResult is GearLoadResult.Failure -> HomeQuietEmpty("Для сводки подготовки временно недоступны планы или GEAR.")
-                plannerResult !is PlannerLoadResult.Success || gear == null -> HomeQuietEmpty("Загружаем планы и GEAR…")
-                incompletePreparationPlans.isEmpty() -> HomeQuietEmpty("Незавершённой подготовки нет.")
                 else -> {
-                    Text("Планов с незавершённой подготовкой: ${incompletePreparationPlans.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    incompletePreparationPlans.take(2).forEach { plan ->
-                        val progress = plannerPreparationProgress(plan, gear?.kits.orEmpty(), gear?.items.orEmpty(), preparationStates.orEmpty())
-                        HomePlannerShortcutCard(plan, "Подготовка ${progress.percent}% · ${plan.status.label}") { onOpenPlan(plan.id) }
-                    }
-                    TextButton(onClick = { onOpenPlannerSection(PlannerWorkspaceSection.PREPARATION) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Открыть подготовку всех планов  →")
-                    }
+                    HomeQuietEmpty("Нет запланированных поездок или незавершённой подготовки.")
                 }
             }
         }
 
+        // 6. Последние записи дневника
         item {
-            SectionHeading("Последние записи", "JOURNAL")
+            SectionHeading("Последние записи дневника", "ДНЕВНИК")
             when {
                 !journalFlowLoaded -> HomeQuietEmpty("Загружаем историю выездов…")
-                journalFlowError != null -> HomeQuietEmpty("История выездов временно недоступна: ${journalFlowError}. Данные не заменены пустым списком.")
-                recentOutings.isEmpty() -> HomeQuietEmpty("Здесь появятся твои выезды и истории.")
-                else -> recentOutings.forEach { outing ->
-                    HomeOutingRow(outing, onClick = { onOpenOuting(outing.id) })
-                    Spacer(Modifier.height(7.dp))
-                }
-            }
-            TextButton(onClick = { onNavigate(AppTab.DIARY) }, modifier = Modifier.fillMaxWidth()) { Text("Вся история  →") }
-        }
-
-        item {
-            SectionHeading("Сохранённые места", "MAP · ЛИЧНОЕ")
-            when (placesResult) {
-                null -> HomeQuietEmpty("Загружаем места…")
-                is PlaceLoadResult.Failure -> HomeQuietEmpty("Каталог мест временно недоступен. Данные не изменены.")
-                is PlaceLoadResult.Success -> {
-                    when {
-                        visitsResult == null -> HomeQuietEmpty("Загружаем связи MAP↔JOURNAL; список недавних мест пока не готов.")
-                        visitsResult is PlaceVisitLoadResult.Failure -> HomeQuietEmpty("Историю связей с местами не удалось прочитать; сохранённые места и избранное не затронуты.")
-                        journalFlowError != null -> HomeQuietEmpty("Недавние места не рассчитаны: историю JOURNAL прочитать не удалось.")
+                journalFlowError != null -> HomeQuietEmpty("История выездов временно недоступна: ${journalFlowError}")
+                recentOutings.isEmpty() -> HomeQuietEmpty("Здесь появятся твои записи выездов и трофеев.")
+                else -> {
+                    recentOutings.forEach { outing ->
+                        HomeOutingRow(outing, onClick = { onOpenOuting(outing.id) })
+                        Spacer(Modifier.height(6.dp))
                     }
-                    val shownFavorites = favoritePlaces
-                    if (shownFavorites.isNotEmpty()) {
-                        Text("ИЗБРАННОЕ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        shownFavorites.forEach { place -> HomePlaceRow(place, "Избранное", onClick = { onOpenPlace(place.id) }) }
+                    TextButton(onClick = { onNavigate(AppTab.DIARY) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Все записи дневника  →")
                     }
-                    val recentPlaces = recentlyUsedIds.mapNotNull(placeById::get).filterNot { it.id in shownFavorites.map(PlaceEntry::id) }
-                    if (recentPlaces.isNotEmpty()) {
-                        Text("НЕДАВНО ИСПОЛЬЗОВАЛИСЬ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, modifier = Modifier.padding(top = 8.dp))
-                        recentPlaces.forEach { place -> HomePlaceRow(place, "Есть в истории выездов", onClick = { onOpenPlace(place.id) }) }
-                    }
-                    if (shownFavorites.isEmpty() && recentPlaces.isEmpty()) {
-                        if (places.isEmpty()) {
-                            HomeEmptyAction(Icons.Rounded.Place, "Места пока не сохранены", "Добавь точку вручную или сохрани её по явному GPS-действию.", "Открыть места") { onNavigate(AppTab.PLACES) }
-                        } else {
-                            HomeSummaryCard(
-                                icon = Icons.Rounded.Place,
-                                title = "${places.size} сохранённых мест",
-                                body = "Нет избранных или однозначно связанных с недавней историей точек.",
-                                action = "Открыть MAP",
-                                onClick = { onNavigate(AppTab.PLACES) }
-                            )
-                        }
-                    } else TextButton(onClick = { onNavigate(AppTab.PLACES) }, modifier = Modifier.fillMaxWidth()) { Text("Все места  →") }
                 }
             }
         }
 
+        // 7. Компактный блок снаряжения
         item {
-            SectionHeading("Снаряжение", "GEAR")
+            SectionHeading("Снаряжение", "ИНВЕНТАРЬ")
             when (gearResult) {
                 null -> HomeQuietEmpty("Загружаем каталог снаряжения…")
-                is GearLoadResult.Failure -> HomeQuietEmpty("Каталог снаряжения временно недоступен. Данные не изменены.")
+                is GearLoadResult.Failure -> HomeQuietEmpty("Каталог снаряжения временно недоступен.")
                 is GearLoadResult.Success -> {
                     val items = gear?.items.orEmpty()
                     val itemCount = items.size
                     val kitCount = gear?.kits?.size ?: 0
                     val directionCount = items.map { it.direction }.distinct().size
-                    val knownCost = items.mapNotNull { it.cost }.takeIf { it.isNotEmpty() }?.sum()
-                    val gearSummary = buildString {
-                        append("$kitCount ${pluralRu(kitCount, "комплект", "комплекта", "комплектов")} · $directionCount ${pluralRu(directionCount, "направление", "направления", "направлений")}")
-                        if (knownCost != null) append(" · сумма указанных стоимостей: ${String.format(Locale.ROOT, "%.2f", knownCost).trimEnd('0').trimEnd('.')}")
-                        append(" · локальный каталог")
-                    }
+                    val gearSummary = "$kitCount ${pluralRu(kitCount, "комплект", "комплекта", "комплектов")} · $directionCount ${pluralRu(directionCount, "направление", "направления", "направлений")}"
                     HomeSummaryCard(
                         icon = Icons.Rounded.Build,
                         title = if (itemCount == 0) "Инвентарь пока пуст" else "$itemCount ${pluralRu(itemCount, "предмет", "предмета", "предметов")}",
                         body = gearSummary,
-                        action = if (itemCount == 0) "Открыть GEAR" else "Предметы и комплекты",
+                        action = "Открыть снаряжение",
                         onClick = onOpenGear
                     )
-                    val currentItemIds = items.mapTo(mutableSetOf()) { it.id }
-                    gear?.kits.orEmpty().take(2).forEach { kit ->
-                        val availableCount = kit.itemIds.distinct().count { it in currentItemIds }
-                        HomeGearKitShortcutCard(kit.name, availableCount) { onOpenGearKit(kit.id) }
-                    }
                 }
             }
         }
 
+        // 8. Погода и безопасность
         item {
-            SectionHeading("Личная сводка", "ТОЛЬКО ИЗ ТВОИХ ДАННЫХ")
-            if (placesResult == null || gearResult == null) {
-                HomeQuietEmpty("Собираем сводку из локальных данных…")
-            } else if (!journalFlowLoaded) {
-                HomeQuietEmpty("Загружаем JOURNAL для сводки; количество выездов пока не показываем.")
-            } else if (journalFlowError != null) {
-                HomeQuietEmpty("Статистика JOURNAL недоступна: ${journalFlowError}. Нулевые значения не подставлены.")
-            } else {
-                HomeStatsCard(
-                    completed = completedCount,
-                    places = (placesResult as? PlaceLoadResult.Success)?.places?.size,
-                    gearItems = (gearResult as? GearLoadResult.Success)?.snapshot?.items?.size,
-                    gearKits = (gearResult as? GearLoadResult.Success)?.snapshot?.kits?.size,
-                    plans = (plannerResult as? PlannerLoadResult.Success)?.plans?.size,
-                    knowledgeMaterials = knowledgeMaterialCount,
-                    outings = outings
-                )
-                (knowledgeResult as? KnowledgeLoadResult.Failure)?.let { failure ->
-                    Text("Библиотека KNOWLEDGE недоступна: ${failure.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-            }
-        }
-
-        item {
-            SectionHeading("Погода", "WEATHER · ЛОКАЛЬНЫЕ ДАННЫЕ")
+            SectionHeading("Погода и безопасность")
             when (val result = weatherResult) {
-                null -> HomeQuietEmpty("Загружаем сохранённые погодные данные…")
+                null -> HomeQuietEmpty("Загружаем погодные данные…")
                 is WeatherLoadResult.Failure -> HomeEmptyAction(
                     Icons.Rounded.CloudOff,
                     "Погодный дневник недоступен",
                     "Не удалось прочитать сохранённые данные; исходная запись не изменена.",
-                    "Открыть WEATHER",
+                    "Открыть погоду",
                     onOpenWeather
                 )
                 is WeatherLoadResult.Success -> {
@@ -595,62 +530,43 @@ fun HomeScreen(
                     }
                 }
             }
+            if (activeSafetyPlan != null) {
+                Spacer(Modifier.height(6.dp))
+                HomeSafetyCard(activeSafetyPlan, safetyChecklistPending, onOpenSafety)
+            }
         }
 
+        // 9. Кнопка «Все возможности»
         item {
-            SectionHeading("Безопасность поездки", "SAFETY · ЛОКАЛЬНО")
-            when (val result = safetyResult) {
-                null -> HomeQuietEmpty("Загружаем локальные планы SAFETY…")
-                is SafetyLoadResult.Failure -> HomeEmptyAction(
-                    Icons.Rounded.Security,
-                    "Планы SAFETY недоступны",
-                    "Не удалось прочитать локальные данные; исходная запись не изменена.",
-                    "Открыть SAFETY",
-                    onOpenSafety
-                )
-                is SafetyLoadResult.Success -> if (activeSafetyPlan == null) {
-                    HomeEmptyAction(
-                        Icons.Rounded.Security,
-                        "Активных планов безопасности нет",
-                        "Локальные планы и памятки доступны в SAFETY. GPS-контроль не выполняется.",
-                        "Открыть SAFETY",
-                        onOpenSafety
+            SectionHeading("Все возможности")
+            DikoraClickableCard(
+                onClick = onOpenCatalog,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DikoraAssetImage(
+                        assetPath = "images/map_landscape.jpg",
+                        contentDescription = "Все возможности",
+                        modifier = Modifier.size(52.dp),
+                        shape = DikoraTokens.controlRadius,
+                        fallbackIcon = Icons.Rounded.Explore
                     )
-                } else HomeSafetyCard(activeSafetyPlan, safetyChecklistPending, onOpenSafety)
-            }
-        }
-
-        item {
-            SectionHeading("DIKORA INTELLIGENCE", "ЛОКАЛЬНО · ПО РАЗРЕШЕНИЮ")
-            FeatureRow("Личные сводки и связи по stable ID", "Факты записей · пользовательские наблюдения · метрики · неполнота источников", Icons.Rounded.AutoAwesome, onOpenAi)
-            when {
-                !intelligenceLoaded -> HomeQuietEmpty("Обновляем персональную сводку из разрешённых источников…")
-                homeInsight != null -> {
-                    HomeSummaryCard(Icons.Rounded.AutoAwesome, "Персональный вывод", homeInsight.text.take(150) + " · источников: ${homeInsight.sources.size}", "Перейти в DIKORA INTELLIGENCE", onOpenAi)
-                    if (intelligenceWarnings.isNotEmpty()) HomeQuietEmpty("Источники прочитаны не полностью: ${intelligenceWarnings.size} предупреждений. Проверь основание в DIKORA INTELLIGENCE.")
-                }
-                intelligenceWarnings.isNotEmpty() -> HomeQuietEmpty("Сводка временно неполна: ${intelligenceWarnings.size} предупреждений источников. Проверь DIKORA INTELLIGENCE.")
-                else -> HomeQuietEmpty("Пока нет выводов из включённых личных данных.")
-            }
-        }
-
-        item {
-            SectionHeading("COMMUNITY", "ЛОКАЛЬНАЯ МАСТЕРСКАЯ")
-            FeatureRow("Личные истории и материалы", "Черновики и фотоматериалы остаются на устройстве", Icons.Rounded.Person, onOpenCommunity)
-            when (communityResult) {
-                null -> Unit
-                is CommunityLoadResult.Failure -> HomeQuietEmpty("Материалы COMMUNITY временно недоступны; локальные данные не изменены.")
-                is CommunityLoadResult.Success -> communityDrafts.firstOrNull()?.let { draft ->
-                    HomeSummaryCard(Icons.Rounded.MenuBook, "Незавершённых материалов: ${communityDrafts.size}",
-                        draft.title.ifBlank { "Последний черновик не имеет заголовка" } + " · ${draft.status.label}",
-                        "Продолжить черновик", { onOpenCommunityDraft(draft.id) })
+                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                        Text("Все возможности DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Каталог 10 разделов: выезды, карта, снаряжение, планирование, справочник, погода, безопасность, помощник, сообщество, управление",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Открыть каталог", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                 }
             }
-        }
-
-        item {
-            SectionHeading("Возможности DIKORA", "КАТАЛОГ РАЗДЕЛОВ")
-            FeatureRow("Инструменты и справочник", "GEAR · PLANNER · KNOWLEDGE · SAFETY · WEATHER", Icons.Rounded.Explore, onOpenCatalog)
             Spacer(Modifier.height(DikoraTokens.pageGutter))
         }
 
@@ -678,7 +594,12 @@ private fun HomeOutingCard(outing: OutingEntity, placeName: String?, onClick: ()
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)) {
                     Icon(if (outing.status == OutingStatus.ACTIVE) Icons.Rounded.Explore else Icons.Rounded.History, contentDescription = null, modifier = Modifier.padding(9.dp).size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
-                Text("  ${outing.status.label.uppercase(Locale("ru"))} · ${outing.kind.label}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                StatusBadge(
+                    text = "${outing.status.label.uppercase(Locale("ru"))} · ${outing.kind.label}",
+                    containerColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             }
             Text(outing.title, modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${formatHomeDate(outing.startedAt)} · ${placeName ?: "Место не указано"}", modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -696,7 +617,14 @@ private fun HomeOutingCard(outing: OutingEntity, placeName: String?, onClick: ()
 private fun HomePlannerShortcutCard(plan: PlannerPlan, subtitle: String, onClick: () -> Unit) {
     Card(onClick = onClick, shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.CalendarMonth, null, tint = MaterialTheme.colorScheme.primary)
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.CalendarMonth, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text(plan.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("$subtitle · ${plan.type.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -723,10 +651,22 @@ private fun HomeGearKitShortcutCard(name: String, availableItemCount: Int, onCli
 private fun HomePlanCard(plan: PlannerPlan, placeName: String?, gearCount: Int, preparationLabel: String?, onClick: () -> Unit) {
     DikoraClickableCard(onClick = onClick) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("${formatHomeDate(plan.startsAt)} · ${plan.type.label} · ${plan.status.label}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-            Text(plan.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusBadge(
+                    text = "${plan.type.label} · ${plan.status.label}",
+                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                    contentColor = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    formatHomeDate(plan.startsAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(plan.title, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOfNotNull(placeName, preparationLabel, if (gearCount > 0) "$gearCount предметов в выбранных комплектах" else null).joinToString(" · ").ifBlank { "Открой план: детали, чек-лист и комплект" }, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Открыть план и комплект  →", modifier = Modifier.padding(top = 9.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+            Text("Открыть план и комплект  →", modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -735,18 +675,27 @@ private fun HomePlanCard(plan: PlannerPlan, placeName: String?, gearCount: Int, 
 private fun HomeSafetyCard(plan: SafetyPlan, pendingChecklistItems: Int?, onClick: () -> Unit) {
     DikoraClickableCard(onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            }
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("${plan.status.label} · ${plan.type.label}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                Text(plan.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusBadge(text = "${plan.status.label} · ${plan.type.label}")
+                }
+                Text(plan.title, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     plan.returnAt?.let { "Контрольное возвращение: ${formatSafetyReturnAt(it)}${if (it < System.currentTimeMillis()) " · время прошло" else ""}" }
                         ?: "Контрольное время возвращения не указано",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                pendingChecklistItems?.let { count -> Text("Невыполненных пунктов личных чек-листов SAFETY: $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Text("Состояние напоминания проверь в SAFETY · доставка зависит от Android. GPS-контроль и экстренная отправка не выполняются.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                pendingChecklistItems?.let { count -> Text("Невыполненных пунктов чек-листов: $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text("Локальное напоминание · GPS-контроль не выполняется", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -768,7 +717,14 @@ private fun HomeWeatherObservationCard(
     ).joinToString(" · ").ifBlank { "Показатели не заполнены" }
     DikoraClickableCard(onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            }
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text("Последнее сохранённое наблюдение", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text("$location · ${formatHomeDate(observation.observedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -789,6 +745,23 @@ private fun HomeSavedForecastCard(forecast: WeatherForecast, locationName: Strin
     ).joinToString(" · ").ifBlank { "В сохранённом прогнозе нет текущих показателей" }
     DikoraClickableCard(onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            }
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text("Сохранённый прогноз погоды", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("${locationName ?: "Точка прогноза"} · получен ${formatHomeDate(forecast.fetchedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(measurements, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
+                Text("Локальная копия · не автообновление", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
             Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text("Сохранённый прогноз · ${forecast.status().label}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -839,11 +812,18 @@ private fun HomeQuietEmpty(message: String) {
 @Composable
 private fun HomeQuickAction(modifier: Modifier, title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     DikoraClickableCard(onClick = onClick, modifier = modifier) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+            }
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -853,7 +833,14 @@ private fun HomeQuickAction(modifier: Modifier, title: String, subtitle: String,
 private fun HomeOutingRow(outing: OutingEntity, onClick: () -> Unit) {
     DikoraClickableCard(onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (outing.kind == OutingKind.FISHING) Icons.Rounded.Water else Icons.Rounded.Terrain, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(if (outing.kind == OutingKind.FISHING) Icons.Rounded.Water else Icons.Rounded.Terrain, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
             Column(Modifier.padding(start = 11.dp).weight(1f)) {
                 Text(outing.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${outing.kind.label} · ${formatHomeDate(outing.startedAt)} · ${outing.status.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
@@ -867,7 +854,14 @@ private fun HomeOutingRow(outing: OutingEntity, onClick: () -> Unit) {
 private fun HomePlaceRow(place: PlaceEntry, subtitle: String, onClick: () -> Unit) {
     DikoraClickableCard(onClick = onClick, modifier = Modifier.padding(top = 6.dp)) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Place, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Place, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            }
             Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text(place.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${place.category.label} · $subtitle", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -881,7 +875,14 @@ private fun HomePlaceRow(place: PlaceEntry, subtitle: String, onClick: () -> Uni
 private fun HomeSummaryCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, body: String, action: String, onClick: () -> Unit) {
     DikoraClickableCard(onClick = onClick) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            }
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -950,29 +951,431 @@ private fun pluralRu(value: Int, one: String, few: String, many: String): String
 }
 
 @Composable
-fun FeatureCatalogScreen(onBack: () -> Unit, onOpenGear: () -> Unit, onOpenPlanner: () -> Unit, onOpenKnowledge: () -> Unit, onOpenSafety: () -> Unit, onOpenWeather: () -> Unit = {}, onOpenCommunity: () -> Unit = {}, onOpenAi: () -> Unit = {}, onOpenSearch: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
-        ScreenHeading("Возможности DIKORA", "Локальные инструменты личной экосистемы")
-        DikoraPrimaryButton(onClick = onOpenSearch, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.Search, contentDescription = null)
-            Text("  Глобальный поиск")
+fun FeatureCatalogScreen(
+    onBack: () -> Unit,
+    onOpenGear: () -> Unit,
+    onOpenPlanner: () -> Unit,
+    onOpenKnowledge: () -> Unit,
+    onOpenSafety: () -> Unit,
+    onOpenWeather: () -> Unit = {},
+    onOpenCommunity: () -> Unit = {},
+    onOpenAi: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onOpenJournal: () -> Unit = {},
+    onOpenFieldMode: () -> Unit = {},
+    onOpenPlaces: () -> Unit = {},
+    onOpenOfflineCenter: () -> Unit = {},
+    onOpenBackupCenter: () -> Unit = {},
+    onOpenControlCenter: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
+    onSearchPersonalData: (String) -> Unit = {}
+) {
+    var searchQuery by remember { mutableStateOf("") }
+
+    val capabilities = remember(
+        onOpenJournal, onOpenFieldMode, onOpenPlaces, onOpenOfflineCenter,
+        onOpenGear, onOpenPlanner, onOpenKnowledge, onOpenAi,
+        onOpenWeather, onOpenSafety, onOpenCommunity, onOpenBackupCenter,
+        onOpenControlCenter, onOpenProfile
+    ) {
+        listOf(
+            // 1. Выезды и дневник
+            CatalogItem(
+                title = "Дневник выездов",
+                subtitle = "Запись выездов, трофеи, заметки и история",
+                moduleTag = "JOURNAL",
+                group = "Выезды и дневник",
+                icon = Icons.Rounded.Explore,
+                imageAssetPath = "images/fishing_hero.jpg",
+                keywords = listOf("выезд", "рыбалка", "охота", "дневник", "журнал", "трофеи", "улов", "journal", "начать рыбалку", "запись", "дневник охоты", "дневник рыбалки", "записи выездов"),
+                action = onOpenJournal
+            ),
+            CatalogItem(
+                title = "Полевой режим",
+                subtitle = "Быстрая фиксация событий прямо на воде или в лесу",
+                moduleTag = "FIELD MODE",
+                group = "Выезды и дневник",
+                icon = Icons.Rounded.Terrain,
+                imageAssetPath = "images/hunting_hero.jpg",
+                keywords = listOf("полевой режим", "поле", "активный выезд", "field mode", "быстрая запись", "событие"),
+                action = onOpenFieldMode
+            ),
+            CatalogItem(
+                title = "История и статистика",
+                subtitle = "Все прошлые выезды, хронология и сводка",
+                moduleTag = "JOURNAL",
+                group = "Выезды и дневник",
+                icon = Icons.Rounded.History,
+                imageAssetPath = "images/home_hero.jpg",
+                keywords = listOf("история", "статистика", "выезды", "архив", "прошлые выезды", "хронология"),
+                action = onOpenJournal
+            ),
+
+            // 2. Карта и места
+            CatalogItem(
+                title = "Карта и личные места",
+                subtitle = "Сохранённые точки стоянок, глубин, берегов и троп",
+                moduleTag = "MAP",
+                group = "Карта и места",
+                icon = Icons.Rounded.Place,
+                imageAssetPath = "images/map_landscape.jpg",
+                keywords = listOf("места", "карта", "точка", "координаты", "добавить место", "сохранить точку", "стоянка", "водоем", "map", "gps"),
+                action = onOpenPlaces
+            ),
+            CatalogItem(
+                title = "Офлайн-карты",
+                subtitle = "Загрузка и проверка пакетов территорий без интернета",
+                moduleTag = "OFFLINE",
+                group = "Карта и места",
+                icon = Icons.Rounded.CloudOff,
+                imageAssetPath = "images/map_landscape.jpg",
+                keywords = listOf("офлайн карты", "офлайн", "пакеты карт", "загрузка карт", "карты без интернета"),
+                action = onOpenOfflineCenter
+            ),
+
+            // 3. Снаряжение
+            CatalogItem(
+                title = "Каталог снаряжения",
+                subtitle = "Спиннинги, катушки, приманки, палатки и уход",
+                moduleTag = "GEAR",
+                group = "Снаряжение",
+                icon = Icons.Rounded.Build,
+                imageAssetPath = "images/gear_hero.jpg",
+                keywords = listOf("снаряжение", "вещи", "спиннинг", "катушка", "блесна", "приманка", "инвентарь", "gear", "посмотреть снаряжение", "что взять с собой", "собрать рюкзак", "рюкзак", "экипировка", "сбор снаряжения", "комплект снаряжения"),
+                action = onOpenGear
+            ),
+
+            // 4. Планирование
+            CatalogItem(
+                title = "Планировщик поездок",
+                subtitle = "Планы выездов, чек-листы и сбор экипировки",
+                moduleTag = "PLANNER",
+                group = "Планирование",
+                icon = Icons.Rounded.CalendarMonth,
+                imageAssetPath = "images/planner_hero.jpg",
+                keywords = listOf("план", "поездка", "планирование", "чек-лист", "запланировать поездку", "подготовка", "planner", "задачи", "план поездки", "собрать рюкзак", "сбор экипировки"),
+                action = onOpenPlanner
+            ),
+
+            // 5. Справочник
+            CatalogItem(
+                title = "Справочник и определители",
+                subtitle = "Виды рыб, птиц, животных, правила ловли и безопасность",
+                moduleTag = "KNOWLEDGE",
+                group = "Справочник",
+                icon = Icons.Rounded.MenuBook,
+                imageAssetPath = "images/knowledge_hero.jpg",
+                keywords = listOf("справочник", "энциклопедия", "рыбы", "щука", "окунь", "судак", "птицы", "животные", "следы", "правила", "knowledge", "найти статью о щуке", "справочник рыб", "определитель рыб", "рыбы россии"),
+                action = onOpenKnowledge
+            ),
+
+            // 6. Погода
+            CatalogItem(
+                title = "Погода и наблюдения",
+                subtitle = "Дневник погодных условий, давление, температура и ветер",
+                moduleTag = "WEATHER",
+                group = "Погода",
+                icon = Icons.Rounded.Cloud,
+                imageAssetPath = "images/weather_hero.jpg",
+                keywords = listOf("погода", "прогноз", "ветер", "температура", "давление", "осадки", "weather", "открыть прогноз"),
+                action = onOpenWeather
+            ),
+
+            // 7. Безопасность
+            CatalogItem(
+                title = "План безопасности",
+                subtitle = "Контрольное время возвращения, памятки и чеклисты",
+                moduleTag = "SAFETY",
+                group = "Безопасность",
+                icon = Icons.Rounded.Security,
+                imageAssetPath = "images/safety_hero.jpg",
+                keywords = listOf("безопасность", "план возвращения", "контрольное время", "памятка", "чеклист безопасности", "safety", "sos"),
+                action = onOpenSafety
+            ),
+
+            // 8. Помощник
+            CatalogItem(
+                title = "Локальный помощник",
+                subtitle = "Анализ записей устройства и ответы по справочнику",
+                moduleTag = "INTELLIGENCE",
+                group = "Помощник",
+                icon = Icons.Rounded.AutoAwesome,
+                imageAssetPath = null,
+                keywords = listOf("помощник", "ai", "intelligence", "вопрос", "совет", "что взять на рыбалку", "поиск"),
+                action = onOpenAi
+            ),
+
+            // 9. Сообщество
+            CatalogItem(
+                title = "Сообщество и публикации",
+                subtitle = "Локальные черновики отчётов и профиль путешественника",
+                moduleTag = "COMMUNITY",
+                group = "Сообщество",
+                icon = Icons.Rounded.Person,
+                imageAssetPath = "images/community_hero.jpg",
+                keywords = listOf("сообщество", "community", "публикация", "отчет", "черновик", "материалы"),
+                action = onOpenCommunity
+            ),
+
+            // 10. Управление приложением
+            CatalogItem(
+                title = "Офлайн-центр",
+                subtitle = "Статус локальных данных, кеша и пакетов территорий",
+                moduleTag = "OFFLINE",
+                group = "Управление приложением",
+                icon = Icons.Rounded.CloudOff,
+                imageAssetPath = null,
+                keywords = listOf("офлайн центр", "offline center", "кеш", "пакеты", "состояние сети"),
+                action = onOpenOfflineCenter
+            ),
+            CatalogItem(
+                title = "Резервное копирование",
+                subtitle = "Создание локального архива данных и проверка целостности",
+                moduleTag = "BACKUP",
+                group = "Управление приложением",
+                icon = Icons.Rounded.CloudUpload,
+                imageAssetPath = null,
+                keywords = listOf("бэкап", "резервная копия", "сделать резервную копию", "архив", "экспорт", "backup"),
+                action = onOpenBackupCenter
+            ),
+            CatalogItem(
+                title = "Центр управления",
+                subtitle = "Единый пульт контроля хранилищ и модулей",
+                moduleTag = "CONTROL",
+                group = "Управление приложением",
+                icon = Icons.Rounded.Settings,
+                imageAssetPath = null,
+                keywords = listOf("центр управления", "контрольный центр", "control center", "пульт"),
+                action = onOpenControlCenter
+            ),
+            CatalogItem(
+                title = "Профиль и приватность",
+                subtitle = "Настройки конфиденциальности и локальные согласия",
+                moduleTag = "PROFILE",
+                group = "Управление приложением",
+                icon = Icons.Rounded.Lock,
+                imageAssetPath = null,
+                keywords = listOf("профиль", "настройки", "приватность", "конфиденциальность", "согласия"),
+                action = onOpenProfile
+            )
+        )
+    }
+
+    val groupDescriptions = remember {
+        mapOf(
+            "Выезды и дневник" to "Запись выездов на охоту и рыбалку, полевой режим и история",
+            "Карта и места" to "Личные точки, стоянки, спуски лодок, глубины и координаты",
+            "Снаряжение" to "Инвентарь, готовые комплекты и отметки обслуживания",
+            "Планирование" to "Подготовка поездок, маршруты, даты и чек-листы экипировки",
+            "Справочник" to "Офлайн-энциклопедия: виды рыб, птиц, зверей, следы и правила",
+            "Погода" to "Фактические наблюдения на водоёме и сохранённые прогнозы",
+            "Безопасность" to "Контрольное время возвращения, памятки ЧС и правила выживания",
+            "Помощник" to "Локальный помощник: поиск по записям и справочнику без интернета",
+            "Сообщество" to "Личные черновики полевых отчётов и путевые заметки",
+            "Управление приложением" to "Резервные копии, автономный режим, хранилища и приватность"
+        )
+    }
+
+    val cleanQuery = searchQuery.trim().lowercase(Locale.ROOT).replace('ё', 'е')
+    val queryWords = cleanQuery.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }
+    val filteredCapabilities = if (cleanQuery.isBlank()) capabilities else {
+        capabilities.filter { item ->
+            val titleNorm = item.title.lowercase(Locale.ROOT).replace('ё', 'е')
+            val subNorm = item.subtitle.lowercase(Locale.ROOT).replace('ё', 'е')
+            val tagNorm = item.moduleTag.lowercase(Locale.ROOT)
+            titleNorm.contains(cleanQuery) || subNorm.contains(cleanQuery) || tagNorm.contains(cleanQuery) ||
+                item.keywords.any { kw ->
+                    val kwNorm = kw.lowercase(Locale.ROOT).replace('ё', 'е')
+                    kwNorm.contains(cleanQuery) || cleanQuery.contains(kwNorm) ||
+                        (queryWords.isNotEmpty() && queryWords.any { word -> kwNorm.contains(word) || word.contains(kwNorm) })
+                }
         }
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        FeatureRow("GEAR · Снаряжение", "Предметы и комплекты", Icons.Rounded.Build, onOpenGear)
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        FeatureRow("PLANNER · Планирование", "Планы, наборы и чек-листы", Icons.Rounded.CalendarMonth, onOpenPlanner)
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        FeatureRow("KNOWLEDGE · Справочник", "Офлайн-материалы и личные заметки", Icons.Rounded.MenuBook, onOpenKnowledge)
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        FeatureRow("SAFETY · План возвращения", "Локальные напоминания и чек-листы", Icons.Rounded.Security, onOpenSafety)
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        FeatureRow("WEATHER · Погода и наблюдения", "Локальный погодный дневник · прогноз пока недоступен", Icons.Rounded.CloudOff, onOpenWeather)
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        FeatureRow("DIKORA AI · Локальный помощник", "Поиск и анализ разрешённых данных · облака нет", Icons.Rounded.AutoAwesome, onOpenAi)
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        FeatureRow("COMMUNITY · Сообщество", "Локальный профиль и подготовка публикаций · сеть не подключена", Icons.Rounded.Person, onOpenCommunity)
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = DikoraTokens.pageGutter)
+    ) {
+        ScreenHeading("Все возможности DIKORA", "Единый каталог инструментов экосистемы")
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            label = { Text("Найти функцию") },
+            placeholder = { Text("Например: добавить место, снаряжение, прогноз…") },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = if (searchQuery.isNotBlank()) ({
+                IconButton(onClick = { searchQuery = "" }) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                }
+            }) else null
+        )
+
+        DikoraPrimaryButton(
+            onClick = {
+                if (searchQuery.isNotBlank()) onSearchPersonalData(searchQuery)
+                else onOpenSearch()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null)
+            Text(if (searchQuery.isNotBlank()) "  Искать «$searchQuery» в личных записях" else "  Глобальный поиск по всем записям")
+        }
+
+        Spacer(Modifier.height(DikoraTokens.spaceMedium))
+
+        if (cleanQuery.isNotBlank()) {
+            Text(
+                "Найдено функций: ${filteredCapabilities.size}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.height(8.dp))
+            if (filteredCapabilities.isEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    shape = DikoraTokens.cardRadius,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            "По запросу «$searchQuery» функция не найдена.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            "Возможно, это название статьи, трофея, сохранённой точки или снаряжения в твоём личном архиве.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+                        )
+                        Button(onClick = { onSearchPersonalData(searchQuery) }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Search, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Искать в личных записях и дневнике")
+                        }
+                    }
+                }
+            } else {
+                filteredCapabilities.forEach { item ->
+                    CatalogCapabilityCard(
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        moduleTag = item.moduleTag,
+                        icon = item.icon,
+                        imageAssetPath = item.imageAssetPath,
+                        onClick = item.action
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        } else {
+            val grouped = capabilities.groupBy { it.group }
+            grouped.forEach { (groupName, items) ->
+                Column(Modifier.padding(top = 18.dp, bottom = 6.dp)) {
+                    Text(
+                        groupName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    groupDescriptions[groupName]?.let { desc ->
+                        Text(
+                            desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
+                items.forEach { item ->
+                    CatalogCapabilityCard(
+                        title = item.title,
+                        subtitle = item.subtitle,
+                        moduleTag = item.moduleTag,
+                        icon = item.icon,
+                        imageAssetPath = item.imageAssetPath,
+                        onClick = item.action
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+
         Spacer(Modifier.height(DikoraTokens.spaceLarge))
-        TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Назад") }
+        TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Назад на Главную") }
+        Spacer(Modifier.height(88.dp))
+    }
+}
+
+private data class CatalogItem(
+    val title: String,
+    val subtitle: String,
+    val moduleTag: String,
+    val group: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val imageAssetPath: String? = null,
+    val keywords: List<String>,
+    val action: () -> Unit
+)
+
+@Composable
+private fun CatalogCapabilityCard(
+    title: String,
+    subtitle: String,
+    moduleTag: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    imageAssetPath: String? = null,
+    onClick: () -> Unit
+) {
+    DikoraClickableCard(onClick = onClick) {
+        Row(
+            Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (imageAssetPath != null) {
+                DikoraAssetImage(
+                    assetPath = imageAssetPath,
+                    contentDescription = title,
+                    modifier = Modifier.size(44.dp),
+                    shape = DikoraTokens.subtleRadius,
+                    fallbackIcon = icon
+                )
+            } else {
+                Box(
+                    Modifier.size(44.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            moduleTag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Rounded.ArrowForward, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+        }
     }
 }
 
@@ -982,7 +1385,20 @@ private fun OutdoorHero(onStart: () -> Unit) {
         OutdoorLandscape(Modifier.matchParentSize())
         Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, DikoraPalette.OverlayInk.copy(alpha = 0.85f)))))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(DikoraTokens.spaceMedium)) {
-            Text("ПОДГОТОВКА К ВЫЕЗДУ", style = MaterialTheme.typography.labelMedium, color = DikoraPalette.LimeAccent, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = DikoraPalette.ForestGreen.copy(alpha = 0.75f)
+            ) {
+                Text(
+                    "ПОДГОТОВКА К ВЫЕЗДУ",
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = DikoraPalette.SoftIvory,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             Text("Новый выезд", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.Bold)
             Text("Сохрани детали и вернись к ним позже.", style = MaterialTheme.typography.bodySmall, color = DikoraPalette.SoftIvory)
             Spacer(Modifier.height(DikoraTokens.spaceSmall))
@@ -1124,7 +1540,13 @@ fun ProfileScreen(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit, onOp
         Spacer(Modifier.height(24.dp))
         SectionHeading("Данные", "")
         Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        FutureFeatureCard(Icons.Rounded.CloudUpload, "Резервное копирование", "Облачная синхронизация и резервная копия не подтверждены")
+        ActionCard(
+            modifier = Modifier.fillMaxWidth(),
+            title = "Локальное резервное копирование",
+            subtitle = "Создание локального архива данных в Офлайн-центре · без облачной отправки",
+            icon = Icons.Rounded.CloudUpload,
+            onClick = onOpenOfflineCenter
+        )
         Spacer(Modifier.height(24.dp))
         SectionHeading("О приложении", "")
         Spacer(Modifier.height(DikoraTokens.spaceSmall))
@@ -1149,21 +1571,6 @@ private fun ScreenHeading(title: String, subtitle: String) {
 @Composable
 private fun SectionHeading(title: String, caption: String) {
     DikoraSectionHeading(title = title, caption = caption)
-}
-
-@Composable
-private fun ActionCard(modifier: Modifier, title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    DikoraClickableCard(onClick = onClick, modifier = modifier.heightIn(min = 148.dp)) {
-        Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium)) {
-            Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(Modifier.height(15.dp))
-            Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(3.dp))
-            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
 }
 
 @Composable

@@ -14,19 +14,19 @@ import androidx.compose.ui.unit.sp
 private val LightColors = lightColorScheme(
     primary = DikoraPalette.ForestGreen,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDCE8D7),
+    primaryContainer = Color(0xFFDCEAD9),
     onPrimaryContainer = DikoraPalette.ForestGreen,
     secondary = DikoraPalette.NatureGreen,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3EBD8),
-    onSecondaryContainer = Color(0xFF1C3923),
+    secondaryContainer = Color(0xFFE6EEDF),
+    onSecondaryContainer = Color(0xFF173820),
     tertiary = DikoraPalette.LimeAccent,
     onTertiary = DikoraPalette.ForestGreen,
     background = DikoraPalette.WarmIvory,
     onBackground = DikoraPalette.DeepInk,
     surface = DikoraPalette.LightSurface,
     onSurface = DikoraPalette.DeepInk,
-    surfaceVariant = Color(0xFFE7E8DB),
+    surfaceVariant = Color(0xFFE4E9DC),
     onSurfaceVariant = DikoraPalette.MutedGreen,
     outline = DikoraPalette.LightBorder,
     error = Color(0xFFBA1A1A),
@@ -36,28 +36,48 @@ private val LightColors = lightColorScheme(
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF9FC7A8),
-    onPrimary = DikoraPalette.ForestGreen,
-    primaryContainer = Color(0xFF294B36),
-    onPrimaryContainer = Color(0xFFD4E9D6),
-    secondary = Color(0xFF9CCA68),
-    onSecondary = Color(0xFF20351E),
-    secondaryContainer = Color(0xFF354B2B),
-    onSecondaryContainer = Color(0xFFD9EAC3),
+    primary = Color(0xFFA5D4AB),
+    onPrimary = Color(0xFF0A281A),
+    primaryContainer = Color(0xFF1C3A2A),
+    onPrimaryContainer = Color(0xFFD4EED8),
+    secondary = Color(0xFFA8D572),
+    onSecondary = Color(0xFF1B3618),
+    secondaryContainer = Color(0xFF2E4628),
+    onSecondaryContainer = Color(0xFFDCECC6),
     tertiary = DikoraPalette.LimeAccent,
     onTertiary = DikoraPalette.ForestGreen,
     background = DikoraPalette.DarkBackground,
-    onBackground = Color(0xFFE5E9DF),
+    onBackground = Color(0xFFE8ECE5),
     surface = DikoraPalette.DarkSurface,
-    onSurface = Color(0xFFE5E9DF),
-    surfaceVariant = Color(0xFF29382E),
-    onSurfaceVariant = Color(0xFFC2CCBF),
-    outline = Color(0xFF68766A),
+    onSurface = Color(0xFFE8ECE5),
+    surfaceVariant = DikoraPalette.DarkSurfaceVariant,
+    onSurfaceVariant = Color(0xFFA4B5A5),
+    outline = Color(0xFF425648),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6)
 )
+
+object DikoraFontFamily {
+    /**
+     * Primary font family for headings (display, headline, title).
+     * Configured with high-quality system Sans-Serif fallback.
+     * When local Manrope font binaries are packaged into res/font,
+     * this family can be declared as FontFamily(Font(R.font.manrope_bold, FontWeight.Bold), ...)
+     * without changing any screen code.
+     */
+    val Heading: FontFamily = FontFamily.SansSerif
+
+    /**
+     * Primary font family for body, captions and controls (body, label).
+     * Configured with high-quality system Sans-Serif fallback.
+     * When local Inter font binaries are packaged into res/font,
+     * this family can be declared as FontFamily(Font(R.font.inter_regular), ...)
+     * without changing any screen code.
+     */
+    val Body: FontFamily = FontFamily.SansSerif
+}
 
 private val SystemTypography = Typography().withDikoraSystemFonts()
 private val DikoraShapes = Shapes(
@@ -67,21 +87,21 @@ private val DikoraShapes = Shapes(
 )
 
 private fun Typography.withDikoraSystemFonts() = copy(
-    displayLarge = displayLarge.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    displayMedium = displayMedium.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold),
-    displaySmall = displaySmall.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold),
-    headlineLarge = headlineLarge.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
-    headlineMedium = headlineMedium.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold),
-    headlineSmall = headlineSmall.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold),
-    titleLarge = titleLarge.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold),
-    titleMedium = titleMedium.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold),
-    titleSmall = titleSmall.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold),
-    bodyLarge = bodyLarge.copy(fontFamily = FontFamily.SansSerif),
-    bodyMedium = bodyMedium.copy(fontFamily = FontFamily.SansSerif),
-    bodySmall = bodySmall.copy(fontFamily = FontFamily.SansSerif),
-    labelLarge = labelLarge.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium),
-    labelMedium = labelMedium.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium),
-    labelSmall = labelSmall.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium)
+    displayLarge = displayLarge.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    displayMedium = displayMedium.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
+    displaySmall = displaySmall.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.Bold),
+    headlineLarge = headlineLarge.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
+    headlineMedium = headlineMedium.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+    headlineSmall = headlineSmall.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.SemiBold),
+    titleLarge = titleLarge.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.Bold, letterSpacing = 0.15.sp),
+    titleMedium = titleMedium.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp),
+    titleSmall = titleSmall.copy(fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.SemiBold),
+    bodyLarge = bodyLarge.copy(fontFamily = DikoraFontFamily.Body, letterSpacing = 0.25.sp),
+    bodyMedium = bodyMedium.copy(fontFamily = DikoraFontFamily.Body, letterSpacing = 0.25.sp),
+    bodySmall = bodySmall.copy(fontFamily = DikoraFontFamily.Body, letterSpacing = 0.4.sp),
+    labelLarge = labelLarge.copy(fontFamily = DikoraFontFamily.Body, fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp),
+    labelMedium = labelMedium.copy(fontFamily = DikoraFontFamily.Body, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp),
+    labelSmall = labelSmall.copy(fontFamily = DikoraFontFamily.Body, fontWeight = FontWeight.Medium, letterSpacing = 0.5.sp)
 )
 
 @Composable

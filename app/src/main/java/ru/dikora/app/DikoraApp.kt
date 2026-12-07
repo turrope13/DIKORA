@@ -807,7 +807,8 @@ private fun MainShell(
             ControlCenterModule.INTELLIGENCE -> { aiLaunchContext = AiLaunchContext(); pendingAiQuestion = null; showAi = true }
         }
     }
-    BackHandler(enabled = showControlCenter || returnToControlCenter || showOfflineCenter || returnToOfflineCenter || showFieldMode || returnToFieldAfterModule || showAi || showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog || showGlobalSearch || returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace) {
+    val hasOverlayOpen = showControlCenter || returnToControlCenter || showOfflineCenter || returnToOfflineCenter || showFieldMode || returnToFieldAfterModule || showAi || showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog || showGlobalSearch || returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
+    BackHandler(enabled = hasOverlayOpen || selectedTab != AppTab.HOME) {
         if (showOfflineCenter) {
             showOfflineCenter = false
         } else if (returnToOfflineCenter) {
@@ -851,7 +852,7 @@ private fun MainShell(
             showGlobalSearch = true
         } else if (showGlobalSearch && !showGear && !showPlanner && !showKnowledge && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog) {
             closeGlobalSearch()
-        } else {
+        } else if (hasOverlayOpen) {
             showGear = false
             gearCreateRequest = 0
             showPlanner = false
@@ -872,12 +873,16 @@ private fun MainShell(
             returnToPlannerAfterGear = false
             returnToPlannerAfterWeather = false
             homeRefreshKey++
+        } else if (selectedTab != AppTab.HOME) {
+            onSelectTab(AppTab.HOME)
         }
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            if (!showAi && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter) FloatingActionButton(onClick = ::launchAiFromCurrentScreen, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+            val hideFab = showAi || showFieldMode || showGlobalSearch || showControlCenter || showOfflineCenter ||
+                showKnowledge || showGear || showPlanner || showSafety || showWeather || showCommunity || showFeatureCatalog
+            if (!hideFab) FloatingActionButton(onClick = ::launchAiFromCurrentScreen, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = "Открыть DIKORA AI")
             }
         },
@@ -1109,7 +1114,15 @@ private fun MainShell(
                     onOpenWeather = { pendingWeatherOutingId = null; pendingWeatherMapPlaceId = null; pendingWeatherPlanId = null; showFeatureCatalog = false; showWeather = true },
                     onOpenCommunity = { pendingCommunityOutingId = null; showFeatureCatalog = false; showCommunity = true },
                     onOpenAi = { launchAiFromCurrentScreen() },
-                    onOpenSearch = { openGlobalSearch(fromCatalog = true) }
+                    onOpenSearch = { openGlobalSearch(fromCatalog = true) },
+                    onOpenJournal = { showFeatureCatalog = false; onSelectTab(AppTab.DIARY) },
+                    onOpenFieldMode = { showFeatureCatalog = false; showFieldMode = true },
+                    onOpenPlaces = { showFeatureCatalog = false; onSelectTab(AppTab.PLACES) },
+                    onOpenOfflineCenter = { showFeatureCatalog = false; showOfflineCenter = true },
+                    onOpenBackupCenter = { showFeatureCatalog = false; showOfflineCenter = true },
+                    onOpenControlCenter = { showFeatureCatalog = false; showControlCenter = true },
+                    onOpenProfile = { showFeatureCatalog = false; onSelectTab(AppTab.PROFILE) },
+                    onSearchPersonalData = { query -> openGlobalSearch(initialQuery = query, fromCatalog = true) }
                 )
             }
         } else if (showGear) {
@@ -1480,21 +1493,37 @@ private fun MainShell(
 
 @Composable
 private fun DikoraBottomNavigation(selectedTab: AppTab, onSelectTab: (AppTab) -> Unit) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-        AppTab.entries.forEach { tab ->
-            NavigationBarItem(
-                selected = selectedTab == tab,
-                onClick = { onSelectTab(tab) },
-                icon = { Icon(tab.icon, contentDescription = tab.title) },
-                label = { Text(tab.title) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 3.dp,
+        shadowElevation = 4.dp
+    ) {
+        NavigationBar(
+            containerColor = Color.Transparent,
+            tonalElevation = 0.dp
+        ) {
+            AppTab.entries.forEach { tab ->
+                val selected = selectedTab == tab
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelectTab(tab) },
+                    icon = { Icon(tab.icon, contentDescription = tab.title) },
+                    label = {
+                        Text(
+                            tab.title,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
-            )
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ package ru.dikora.app.ui.screens
 import ru.dikora.app.ui.theme.DikoraTokens
 import ru.dikora.app.ui.theme.DikoraPageHeading
 import ru.dikora.app.ui.theme.DikoraSecondaryButton
+import ru.dikora.app.ui.theme.DikoraAssetImage
 
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -1045,11 +1046,17 @@ private fun OutingListCard(
 @Composable
 private fun JournalEmptyState(kind: OutingKind) {
     Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(kindIcon(kind), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DikoraAssetImage(
+                assetPath = "images/fishing_hero.jpg",
+                contentDescription = "Дневник выездов",
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+                shape = DikoraTokens.cardRadius,
+                fallbackIcon = kindIcon(kind)
+            )
             Spacer(Modifier.height(12.dp))
-            Text("Записей пока нет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Начни выезд, чтобы сохранить его ход и результат.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Text("Записей выездов пока нет", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Начни выезд, чтобы сохранить его ход, трофеи и результат.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

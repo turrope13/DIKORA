@@ -5,6 +5,7 @@ import ru.dikora.app.ui.theme.DikoraSearchField
 import ru.dikora.app.ui.theme.DikoraPageHeading
 import ru.dikora.app.ui.theme.DikoraErrorState
 import ru.dikora.app.ui.theme.DikoraLoadingState
+import ru.dikora.app.ui.theme.DikoraAssetImage
 
 import android.Manifest
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.location.Location
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -322,6 +324,17 @@ fun PlacesScreen(
         initialSearchPlaceId = null
         if (returnToSearch) onInitialPlaceBack()
     }
+    BackHandler(enabled = showPlaceDetail || selectedPlace != null || showEditor) {
+        when {
+            showEditor -> {
+                showEditor = false
+                editingPlace = null
+                editingInitialCoordinates = null
+            }
+            showPlaceDetail -> closePlaceDetail()
+            selectedPlace != null -> selectedPlace = null
+        }
+    }
     LaunchedEffect(initialCreateRequest, loadResult) {
         if (initialCreateRequest > 0 && loadResult is PlaceLoadResult.Success) {
             showMapOverview = false
@@ -625,9 +638,24 @@ fun PlacesScreen(
                         Text("Офлайн · Mapsforge 0.25 · ${available.attribution}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (mapCatalog.activeMap == null) {
-                        Text("Для настоящей карты импортируйте .map, дождитесь проверки Mapsforge и выберите файл в каталоге. Интернет и сетевые тайлы не используются.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        androidx.compose.material3.Button(onClick = { mapFilePicker.launch(arrayOf("*/*")) }, enabled = !importingMap) {
-                            Text(if (importingMap) "Импортируем / проверяем…" else "Импортировать офлайн-карту .map")
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            shape = DikoraTokens.controlRadius,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(
+                                    "Векторная подложка карты отключена",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "Все сохранённые точки, координаты и GPS работают полностью автономно. Импорт файлов карты .map не обязателен для работы с личными местами. При необходимости подключить свой файл карты используйте меню слоёв.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                            }
                         }
                     }
                     mapRendererMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -1116,10 +1144,16 @@ private fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyPlacesState(onAdd: () -> Unit) {
     Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Rounded.Place, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DikoraAssetImage(
+                assetPath = "images/map_landscape.jpg",
+                contentDescription = "Сохранённые места",
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+                shape = DikoraTokens.cardRadius,
+                fallbackIcon = Icons.Rounded.Place
+            )
             Spacer(Modifier.height(12.dp))
-            Text("Каталог пока пуст", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text("Каталог мест пока пуст", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Добавь первое место — название можно дополнить описанием, координатами и фотографиями.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(12.dp))
             TextButton(onClick = onAdd) { Text("Добавить первое место") }

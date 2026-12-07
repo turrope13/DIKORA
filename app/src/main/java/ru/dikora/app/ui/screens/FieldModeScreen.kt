@@ -122,6 +122,7 @@ import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraPrimaryButton
 import ru.dikora.app.ui.theme.DikoraSecondaryButton
 import ru.dikora.app.ui.theme.DikoraTokens
+import ru.dikora.app.ui.theme.DikoraAssetImage
 import java.io.File
 import java.text.SimpleDateFormat
 import java.time.Instant
@@ -376,6 +377,14 @@ fun FieldModeScreen(
                         FieldNotice("Есть другой активный выезд JOURNAL: «${otherActiveOuting.title}». Второй выезд не создаётся.", error = false)
                     }
                     if (plan == null && chosenOuting == null && selectedPlace == null) {
+                        DikoraAssetImage(
+                            assetPath = "images/hunting_hero.jpg",
+                            contentDescription = "Полевой режим",
+                            modifier = Modifier.fillMaxWidth().height(110.dp),
+                            shape = DikoraTokens.cardRadius,
+                            fallbackIcon = Icons.Rounded.Explore
+                        )
+                        Spacer(Modifier.height(8.dp))
                         Text("Здесь появится поездка, связанная с существующими записями. Ничего не создаётся автоматически.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             DikoraPrimaryButton(onClick = onCreatePlan, modifier = Modifier.weight(1f)) { Icon(Icons.Rounded.CalendarMonth, null); Text("Создать план") }

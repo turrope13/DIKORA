@@ -5,6 +5,7 @@ import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraSearchField
 import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraErrorState
+import ru.dikora.app.ui.theme.DikoraAssetImage
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -613,8 +614,14 @@ private fun GearItemCard(item: GearItem, repository: GearRepository, favorite: B
 @Composable
 private fun GearEmptyState(title: String, body: String) {
     Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Rounded.Build, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DikoraAssetImage(
+                assetPath = "images/gear_hero.jpg",
+                contentDescription = "Снаряжение",
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+                shape = DikoraTokens.subtleRadius,
+                fallbackIcon = Icons.Rounded.Build
+            )
             Spacer(Modifier.height(DikoraTokens.spaceSmall))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

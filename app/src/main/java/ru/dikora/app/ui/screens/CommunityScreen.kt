@@ -90,6 +90,7 @@ import ru.dikora.app.data.community.CommunityVisibility
 import ru.dikora.app.data.community.CommunityWriteResult
 import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraTokens
+import ru.dikora.app.ui.theme.DikoraAssetImage
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -1086,7 +1087,18 @@ private fun NetworkUnavailableCard(text: String) {
 @Composable
 private fun CommunityEmptyCard(title: String, message: String) {
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(16.dp)) { Text(title, fontWeight = FontWeight.SemiBold); Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DikoraAssetImage(
+                assetPath = "images/community_hero.jpg",
+                contentDescription = "Сообщество",
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+                shape = DikoraTokens.subtleRadius,
+                fallbackIcon = Icons.Rounded.Person
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

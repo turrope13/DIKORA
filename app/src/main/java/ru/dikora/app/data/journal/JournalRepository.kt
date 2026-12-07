@@ -2,6 +2,7 @@ package ru.dikora.app.data.journal
 
 import android.content.ContentResolver
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.room.withTransaction
@@ -12,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.util.UUID
 
@@ -293,28 +295,208 @@ interface JournalPhotoStore {
 }
 
 class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
-    private val resolver: ContentResolver = context.applicationContext.contentResolver
-    private val directory = File(context.applicationContext.filesDir, "journal_photos").apply { mkdirs() }
+    private val appContext: Context = context.applicationContext
+    private val resolver: ContentResolver = appContext.contentResolver
+    private val directory = File(appContext.filesDir, "journal_photos").apply { mkdirs() }
+
+    init {
+        synchronized(PHOTO_LOCK) {
+            runCatching { cleanupStaleTempFilesInternal(DEFAULT_MAX_TEMP_AGE_MS) }
+        }
+    }
+
+    fun cleanupStaleTempFiles(maxAgeMs: Long = DEFAULT_MAX_TEMP_AGE_MS): Int = synchronized(PHOTO_LOCK) {
+        cleanupStaleTempFilesInternal(maxAgeMs)
+    }
+
+    private fun cleanupStaleTempFilesInternal(maxAgeMs: Long): Int {
+        if (!directory.exists()) return 0
+        val now = System.currentTimeMillis()
+        var deletedCount = 0
+        val files = directory.listFiles() ?: return 0
+        for (file in files) {
+            if (!file.isFile) continue
+            val name = file.name
+            if (!TEMP_FILE_REGEX.matches(name)) continue
+            val lastModified = file.lastModified()
+            if (lastModified > 0L && (now - lastModified) > maxAgeMs) {
+                if (file.delete()) {
+                    deletedCount++
+                }
+            }
+        }
+        return deletedCount
+    }
 
     override suspend fun copyIntoPrivateStorage(uri: Uri): StoredJournalPhoto = withContext(Dispatchers.IO) {
-        val mime = resolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
-        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)?.take(8) ?: "jpg"
-        val name = "${UUID.randomUUID()}.$extension"
-        val target = File(directory, name)
+        synchronized(PHOTO_LOCK) {
+            check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог для фотографий JOURNAL." }
+
+            val initialUsableSpace = directory.usableSpace
+            if (initialUsableSpace > 0 && initialUsableSpace < MIN_FREE_SPACE_BYTES + MAX_PHOTO_BYTES) {
+                throw IOException("Недостаточно свободного места на устройстве для сохранения фотографии.")
+            }
+
+            val tempName = "${UUID.randomUUID()}.tmp"
+            val tempFile = File(directory, tempName)
+            var targetFile: File? = null
+            var targetCreated = false
+
+            try {
+                val input = resolver.openInputStream(uri)
+                    ?: throw IOException("Не удалось открыть выбранное изображение.")
+
+                var copiedBytes = 0L
+                input.use { source ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(COPY_BUFFER_SIZE)
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            copiedBytes += count
+                            if (copiedBytes > MAX_PHOTO_BYTES) {
+                                throw IOException("Фотография превышает допустимый размер 20 МБ.")
+                            }
+                            val currentUsable = directory.usableSpace
+                            if (currentUsable > 0 && currentUsable < MIN_FREE_SPACE_BYTES) {
+                                throw IOException("Память устройства почти заполнена. Запись фотографии остановлена для защиты базы данных.")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                        if (copiedBytes == 0L) {
+                            throw IOException("Выбранный файл пуст.")
+                        }
+                        output.flush()
+                        output.fd.sync()
+                    }
+                }
+
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(tempFile.absolutePath, options)
+                if (options.outWidth <= 0 || options.outHeight <= 0) {
+                    throw IOException("Выбранный файл не является допустимым изображением или повреждён.")
+                }
+
+                val detectedMime = options.outMimeType?.trim()?.lowercase()
+                val rawMime = resolver.getType(uri)?.trim()?.lowercase()
+
+                val resolvedMime = when {
+                    detectedMime != null && detectedMime in SUPPORTED_MIME_TYPES -> detectedMime
+                    rawMime != null && rawMime in SUPPORTED_MIME_TYPES -> rawMime
+                    else -> null
+                } ?: throw IOException("Формат изображения не поддерживается или повреждён.")
+
+                val finalMime = if (resolvedMime == "image/jpg") "image/jpeg" else resolvedMime
+                val extension = SUPPORTED_MIME_TYPES[resolvedMime] ?: "jpg"
+
+                val finalName = "${UUID.randomUUID()}.$extension"
+                val candidateTarget = File(directory, finalName)
+                targetFile = candidateTarget
+
+                finalizePhotoFile(tempFile, candidateTarget)
+                targetCreated = true
+
+                StoredJournalPhoto(finalName, finalMime)
+            } catch (error: Throwable) {
+                tempFile.delete()
+                if (targetCreated && targetFile != null) {
+                    targetFile.delete()
+                }
+                throw error
+            }
+        }
+    }
+
+    internal fun finalizePhotoFile(tempFile: File, targetFile: File): File {
+        if (targetFile.exists()) {
+            throw IOException("Коллизия имени файла фотографии: целевой файл уже существует.")
+        }
+
+        if (tempFile.renameTo(targetFile)) {
+            return targetFile
+        }
+
+        val fileSize = tempFile.length()
+        if (directory.usableSpace > 0 && directory.usableSpace < MIN_FREE_SPACE_BYTES + fileSize) {
+            throw IOException("Недостаточно места на устройстве для безопасного перемещения фотографии.")
+        }
+
+        val stagingFile = File(directory, "${targetFile.name}.finalizing")
         try {
-            val input = resolver.openInputStream(uri) ?: throw IOException("Не удалось открыть выбранное изображение.")
-            input.use { source -> target.outputStream().use { output -> source.copyTo(output) } }
-            StoredJournalPhoto(name, mime)
-        } catch (error: Throwable) {
-            target.delete()
-            throw error
+            stagingFile.delete()
+            tempFile.inputStream().use { src ->
+                FileOutputStream(stagingFile).use { dst ->
+                    val buffer = ByteArray(COPY_BUFFER_SIZE)
+                    var copied = 0L
+                    while (true) {
+                        val count = src.read(buffer)
+                        if (count < 0) break
+                        copied += count
+                        if (directory.usableSpace > 0 && directory.usableSpace < MIN_FREE_SPACE_BYTES) {
+                            throw IOException("Память устройства почти заполнена во время финализации фотографии.")
+                        }
+                        dst.write(buffer, 0, count)
+                    }
+                    dst.flush()
+                    dst.fd.sync()
+                }
+            }
+            if (stagingFile.length() != fileSize) {
+                throw IOException("Размер файла при финализации не совпадает с исходным.")
+            }
+            if (!stagingFile.renameTo(targetFile)) {
+                throw IOException("Не удалось переименовать файл финализации в целевое имя фотографии.")
+            }
+            tempFile.delete()
+            return targetFile
+        } catch (fallbackError: Throwable) {
+            stagingFile.delete()
+            targetFile.delete()
+            throw IOException("Не удалось завершить сохранение файла фотографии: ${fallbackError.message}", fallbackError)
         }
     }
 
     override fun delete(localFileName: String) {
-        // Only accept a filename, never a path supplied by the database or picker.
-        if (File(localFileName).name == localFileName) File(directory, localFileName).delete()
+        if (isSafeFileName(localFileName)) {
+            File(directory, localFileName).delete()
+        }
     }
 
-    override fun file(localFileName: String): File = File(directory, File(localFileName).name)
+    override fun file(localFileName: String): File {
+        val safeName = File(localFileName).name
+        require(isSafeFileName(safeName)) { "Недопустимое имя файла фотографии." }
+        return File(directory, safeName)
+    }
+
+    private fun isSafeFileName(name: String): Boolean {
+        if (name.isBlank()) return false
+        if (File(name).name != name) return false
+        if (name.contains('/') || name.contains('\\') || name.contains("..")) return false
+        if (name.endsWith(".tmp", ignoreCase = true) || name.endsWith(".finalizing", ignoreCase = true)) return false
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension !in ALLOWED_EXTENSIONS) return false
+        return runCatching {
+            val target = File(directory, name).canonicalFile
+            target.parentFile?.canonicalFile == directory.canonicalFile
+        }.getOrDefault(false)
+    }
+
+    companion object {
+        const val MAX_PHOTO_BYTES = 20L * 1024L * 1024L // 20 MB
+        const val MIN_FREE_SPACE_BYTES = 50L * 1024L * 1024L // 50 MB safety margin
+        const val DEFAULT_MAX_TEMP_AGE_MS = 30 * 60 * 1000L // 30 minutes
+        private const val COPY_BUFFER_SIZE = 16 * 1024 // 16 KB
+        private val PHOTO_LOCK = Any()
+        private val TEMP_FILE_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.tmp$")
+        private val ALLOWED_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
+        private val SUPPORTED_MIME_TYPES = mapOf(
+            "image/jpeg" to "jpg",
+            "image/jpg" to "jpg",
+            "image/png" to "png",
+            "image/webp" to "webp",
+            "image/gif" to "gif",
+            "image/heic" to "heic",
+            "image/heif" to "heif"
+        )
+    }
 }

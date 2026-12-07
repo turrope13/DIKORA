@@ -7,7 +7,7 @@ class KnowledgeRepository(
     private val personalStorage: KnowledgePersonalStorage,
     private val catalogProvider: KnowledgeCatalogProvider
 ) {
-    fun load(): KnowledgeLoadResult {
+    fun load(): KnowledgeLoadResult = try {
         val storedCatalogState = catalogStorage.load()
         val catalog = when (val synced = syncBundledCatalog()) {
             is KnowledgeCatalogLoadResult.Success -> synced.catalog
@@ -18,12 +18,14 @@ class KnowledgeRepository(
         val entries = catalog.articles.map { article ->
             KnowledgeEntry(article, personal[article.id] ?: KnowledgePersonalRecord(articleId = article.id))
         }.sortedWith(compareBy<KnowledgeEntry> { it.article.category.ordinal }.thenBy { it.article.title.lowercase(Locale.ROOT) })
-        return KnowledgeLoadResult.Success(
+        KnowledgeLoadResult.Success(
             entries = entries,
             catalogRevision = catalog.revision,
             personalWarning = (personalResult as? KnowledgePersonalLoadResult.Failure)?.message,
             catalogWarning = (storedCatalogState as? KnowledgeCatalogLoadResult.Failure)?.message
         )
+    } catch (error: Exception) {
+        KnowledgeLoadResult.Failure("Не удалось загрузить библиотеку: ${error.message ?: "непредвиденная ошибка чтения каталога."}")
     }
 
     /** Reads raw personal rows independently of the catalogue, preserving retired article IDs. */

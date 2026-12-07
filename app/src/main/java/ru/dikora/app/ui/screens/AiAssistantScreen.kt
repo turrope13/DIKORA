@@ -204,7 +204,37 @@ fun AiAssistantScreen(
             if (current == null && error == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else {
-                AiNotice("Локальный помощник: правила и поиск по разрешённым данным устройства. Это не большая языковая модель; ответы ограничены сохранёнными записями. Ничего не отправляется в сеть.")
+                val pref = current?.preferences
+            val privacySummary = if (pref?.usePersonalData == true) {
+                val allowedNames = pref.enabledModules.joinToString { it.label }
+                "Личные данные включены: ${allowedNames.ifBlank { "модули не выбраны" }}"
+            } else {
+                "Личные данные выключены · доступен только справочник KNOWLEDGE"
+            }
+            Surface(
+                Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutterCompact, vertical = 2.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = DikoraTokens.cardRadius
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        privacySummary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    TextButton(onClick = { showPrivacy = true }) {
+                        Text("Настроить доступ", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            AiNotice("Локальный помощник: правила и поиск по разрешённым данным устройства. Это не большая языковая модель; ответы ограничены сохранёнными записями. Ничего не отправляется в сеть.")
                 if (launchContext.module != null) AiNotice("Точка входа: ${launchContext.module.label}${launchContext.title?.let { " · $it" }.orEmpty()}. Контекст читается только при включённом доступе к этому модулю.")
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AiMode.entries.forEach { mode -> FilterChip(selected = selectedMode == mode, onClick = { selectedMode = mode; scope.launch { withContext(Dispatchers.IO) { repository.updatePreferences { it.copy(mode = mode) } }.also { if (it is AiWriteResult.Saved) snapshot = it.snapshot } } }, label = { Text(mode.label) }) }
@@ -241,10 +271,16 @@ fun AiAssistantScreen(
                 } else {
                     LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = DikoraTokens.pageGutterCompact), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(conversation.messages, key = AiMessage::id) { message ->
-                            AiMessageCard(message, onCopy = { clipboard.setText(AnnotatedString(message.text)) }, onSource = onOpenSource,
-                                onRate = { rating -> runWrite({ repository.rateAnswer(conversation.id, message.id, rating) }) })
+                            AiMessageCard(
+                                message = message,
+                                onCopy = { clipboard.setText(AnnotatedString(message.text)) },
+                                onSource = onOpenSource,
+                                onRate = { rating -> runWrite({ repository.rateAnswer(conversation.id, message.id, rating) }) },
+                                onOpenPrivacy = { showPrivacy = true }
+                            )
                         }
                         if (processing) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp); Text("  Идёт реальный локальный поиск…", style = MaterialTheme.typography.bodySmall) } }
+                        item { Spacer(Modifier.height(16.dp)) }
                     }
                 }
                 if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -304,29 +340,94 @@ fun AiAssistantScreen(
 private fun AiPrivacyDialog(preferences: ru.dikora.app.data.ai.AiPreferences?, onDismiss: () -> Unit, onChange: (ru.dikora.app.data.ai.AiPreferences) -> Unit) {
     if (preferences == null) return
     var local by remember(preferences) { mutableStateOf(preferences) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("AI · приватность и доступ") },
-        text = { Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())) {
-            AiNotice("Обработка локальная. Никакие личные данные, координаты, фото или сообщения не отправляются во внешние сервисы. Выключение общего доступа запрещает чтение данных модулей.")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Switch(checked = local.usePersonalData, onCheckedChange = { local = local.copy(usePersonalData = it) })
-                Text("Разрешить анализ личных данных", Modifier.weight(1f))
+    fun moduleDescription(module: AiModule): String = when (module) {
+        AiModule.JOURNAL -> "История выездов, дневниковые записи, заметки и трофеи"
+        AiModule.MAP -> "Сохранённые точки, места стоянок, избранные локации"
+        AiModule.GEAR -> "Каталог снаряжения, спиннинги, приманки, комплекты и обслуживание"
+        AiModule.PLANNER -> "Планы поездок, сборы снаряжения и чек-листы подготовки"
+        AiModule.KNOWLEDGE -> "Встроенные статьи, определители рыбы и птиц, правила и безопасность"
+        AiModule.WEATHER -> "Сохранённые погодные наблюдения и прогнозы"
+        AiModule.SAFETY -> "Планы безопасности и контрольные чеклисты (без контактов доверия)"
+        AiModule.COMMUNITY -> "Локальные черновики публикаций и гостевой профиль"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("AI · приватность и доступ") },
+        text = {
+            Column(Modifier.heightIn(max = 600.dp).verticalScroll(rememberScrollState())) {
+                AiNotice("Обработка локальная. Никакие личные данные, координаты, фото или сообщения не отправляются во внешние сервисы. Выключение общего доступа запрещает чтение персональных данных модулей.")
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                    shape = DikoraTokens.cardRadius,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(10.dp)
+                    ) {
+                        androidx.compose.material3.Switch(
+                            checked = local.usePersonalData,
+                            onCheckedChange = { local = local.copy(usePersonalData = it) }
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Разрешить анализ личных данных", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Text("Главный переключатель доступа к локальным базам", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Text("Разрешённые разделы (только при включённом общем доступе):", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+                AiModule.entries.forEach { module ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    ) {
+                        androidx.compose.material3.Checkbox(
+                            checked = module in local.enabledModules,
+                            enabled = local.usePersonalData,
+                            onCheckedChange = { enabled ->
+                                local = local.copy(enabledModules = if (enabled) local.enabledModules + module else local.enabledModules - module)
+                            }
+                        )
+                        Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                            Text(module.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(moduleDescription(module), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("Режимы и быстрые действия не обходят эти разрешения. SAFETY-контакты и точные координаты не включаются в общие ответы; если контекст не разрешён, помощник сообщит об этом.", style = MaterialTheme.typography.bodySmall)
             }
-            AiModule.entries.forEach { module -> Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Checkbox(checked = module in local.enabledModules, enabled = local.usePersonalData, onCheckedChange = { enabled -> local = local.copy(enabledModules = if (enabled) local.enabledModules + module else local.enabledModules - module) })
-                Text(module.label, Modifier.weight(1f))
-            } }
-            Text("Режимы и быстрые действия не обходят эти разрешения. SAFETY-контакты и точные координаты не включаются в общие ответы; если контекст не разрешён, помощник сообщит об этом.", style = MaterialTheme.typography.bodySmall)
-        } }, confirmButton = { TextButton(onClick = { onChange(local); onDismiss() }) { Text("Сохранить локально") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+        },
+        confirmButton = { TextButton(onClick = { onChange(local); onDismiss() }) { Text("Сохранить локально") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
 }
 
 @Composable
-private fun AiMessageCard(message: AiMessage, onCopy: () -> Unit, onSource: (AiSource) -> Unit, onRate: (AiAnswerRating) -> Unit) {
+private fun AiMessageCard(
+    message: AiMessage,
+    onCopy: () -> Unit,
+    onSource: (AiSource) -> Unit,
+    onRate: (AiAnswerRating) -> Unit,
+    onOpenPrivacy: () -> Unit = {}
+) {
     val user = message.role == AiMessageRole.USER
+    val hasPrivacySuggestion = !user && (message.text.contains("настройк", ignoreCase = true) && message.text.contains("приватн", ignoreCase = true))
+
     Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
             Text(if (user) "Ты" else "DIKORA AI · локальные правила", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Text(message.text, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium)
             if (!user) {
+                if (hasPrivacySuggestion) {
+                    TextButton(onClick = onOpenPrivacy, modifier = Modifier.padding(top = 4.dp)) {
+                        Icon(Icons.Rounded.Tune, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Перейти к настройкам приватности")
+                    }
+                }
                 if (message.evidenceSummary.isNotBlank()) Text("Основание: ${message.evidenceSummary}", Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 message.sources.forEach { source -> TextButton(onClick = { onSource(source) }) { Text("${source.module.label}: ${source.title}${source.detail.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}", maxLines = 2, overflow = TextOverflow.Ellipsis) } }
                 Row(verticalAlignment = Alignment.CenterVertically) {

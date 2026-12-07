@@ -5,6 +5,7 @@ import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraInputField
 import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraErrorState
+import ru.dikora.app.ui.theme.DikoraAssetImage
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -206,22 +208,36 @@ fun KnowledgeScreen(
     }
 
     suspend fun refresh() {
-        when (val result = withContext(Dispatchers.IO) { repository.load() }) {
-            is KnowledgeLoadResult.Success -> {
-                entries = result.entries
-                catalogRevision = result.catalogRevision
-                personalWarning = result.personalWarning
-                val rawPersonal = withContext(Dispatchers.IO) { repository.loadPersonalRecords() }
-                rawPersonalRecords = rawPersonal.getOrElse { error ->
-                    personalWarning = error.message ?: "Не удалось прочитать личные записи."
-                    emptyList()
+        try {
+            when (val result = withContext(Dispatchers.IO) { repository.load() }) {
+                is KnowledgeLoadResult.Success -> {
+                    entries = result.entries
+                    catalogRevision = result.catalogRevision
+                    personalWarning = result.personalWarning
+                    val rawPersonal = withContext(Dispatchers.IO) { repository.loadPersonalRecords() }
+                    rawPersonalRecords = rawPersonal.getOrElse { error ->
+                        personalWarning = error.message ?: "Не удалось прочитать личные записи."
+                        emptyList()
+                    }
+                    catalogWarning = result.catalogWarning
+                    loadError = null
                 }
-                catalogWarning = result.catalogWarning
-                loadError = null
+                is KnowledgeLoadResult.Failure -> {
+                    loadError = result.message
+                }
             }
-            is KnowledgeLoadResult.Failure -> loadError = result.message
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            loadError = error.message ?: "Не удалось прочитать статьи каталога."
         }
-        refreshCollections()
+        try {
+            refreshCollections()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            collectionLoadError = error.message ?: "Не удалось прочитать личные подборки."
+        }
     }
     fun reload() { scope.launch { runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось обновить библиотеку." } } }
     fun mutate(action: () -> Unit, onSuccess: (() -> Unit)? = null) {
@@ -379,7 +395,7 @@ fun KnowledgeScreen(
         val target = initialArticleId ?: return@LaunchedEffect
         val loadedEntries = entries ?: return@LaunchedEffect
         if (loadError != null) return@LaunchedEffect
-        val entry = loadedEntries.singleOrNull { it.article.id == target }
+        val entry = loadedEntries.firstOrNull { it.article.id == target }
         if (entry == null) {
             initialArticleNotice = "Материал KNOWLEDGE больше недоступен. Сохранённый ID не изменён."
             onInitialArticleConsumed()
@@ -456,7 +472,7 @@ fun KnowledgeScreen(
                 else -> "Локальная библиотека природы"
             },
             icon = selectedEntry?.let { categoryIcon(it.article.category) }
-                ?: selectedSection?.let { categoryIcon(it.categories.first()) }
+                ?: selectedSection?.let { it.categories.firstOrNull()?.let(::categoryIcon) }
                 ?: categoryIcon(KnowledgeCategory.GUIDES),
             onBack = ::navigateBack
         )
@@ -756,7 +772,7 @@ fun KnowledgeScreen(
                         Spacer(Modifier.height(8.dp))
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(88.dp))
             }
         }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -1499,8 +1515,11 @@ private fun KnowledgeTextSizeControls(
 }
 
 private fun TextStyle.scaledKnowledgeText(percent: Int): TextStyle {
+    if (percent == 100) return this
     val scale = percent / 100f
-    return copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
+    val newFontSize = if (fontSize.isSpecified) fontSize * scale else fontSize
+    val newLineHeight = if (lineHeight.isSpecified) lineHeight * scale else lineHeight
+    return copy(fontSize = newFontSize, lineHeight = newLineHeight)
 }
 
 @Composable
@@ -1651,7 +1670,7 @@ private fun KnowledgeReader(
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(88.dp))
     }
 }
 
@@ -1757,9 +1776,16 @@ private fun KnowledgeInfoBlock(title: String, body: String, textScalePercent: In
 @Composable
 private fun KnowledgeEmptyState(title: String) {
     Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Rounded.MenuBook, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-            Text(title, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DikoraAssetImage(
+                assetPath = "images/knowledge_hero.jpg",
+                contentDescription = "База знаний",
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+                shape = DikoraTokens.subtleRadius,
+                fallbackIcon = Icons.Rounded.MenuBook
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(title, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1770,20 +1796,14 @@ private fun assignProducedBitmap(scope: MutableState<Bitmap?>, bitmap: Bitmap?) 
 
 @Composable
 private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(
-        initialValue = null,
-        key1 = path,
-        producer = {
-            value = null
-            val loadedBitmap = withContext(Dispatchers.IO) {
-                runCatching { context.assets.open(path).use { BitmapFactory.decodeStream(it) } }.getOrNull()
-            }
-            assignProducedBitmap(this, loadedBitmap)
-        }
+    DikoraAssetImage(
+        assetPath = path,
+        contentDescription = "Иллюстрация к материалу",
+        modifier = modifier,
+        contentScale = ContentScale.Crop,
+        shape = DikoraTokens.subtleRadius,
+        fallbackIcon = Icons.Rounded.MenuBook
     )
-    if (bitmap != null) Image(bitmap!!.asImageBitmap(), contentDescription = "Иллюстрация к материалу", modifier = modifier, contentScale = ContentScale.Crop)
-    else KnowledgeNoImage("Иллюстрация отсутствует или недоступна в локальном каталоге.", modifier = modifier)
 }
 
 private fun categoryIcon(category: KnowledgeCategory): ImageVector = when (category) {

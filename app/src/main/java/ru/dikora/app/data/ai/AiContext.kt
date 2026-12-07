@@ -50,7 +50,12 @@ data class AiLocalRecord(
     fun citation(): AiSource = AiSource(module, id, sanitizeAiText(title, 120), listOf(module.label, kind, fields["status"].orEmpty()).filter(String::isNotBlank).joinToString(" · "))
 }
 
-data class AiContextRead(val records: List<AiLocalRecord>, val warnings: List<String>, val usedModules: Set<AiModule>)
+data class AiContextRead(
+    val records: List<AiLocalRecord>,
+    val warnings: List<String>,
+    val usedModules: Set<AiModule>,
+    val isPersonalDataEnabled: Boolean = false
+)
 
 /** On-demand, permission-gated adapter over existing repositories; it never writes module data. */
 class AiContextGateway(
@@ -69,17 +74,47 @@ class AiContextGateway(
     private val community: CommunityRepository
 ) {
     suspend fun read(preferences: AiPreferences, launch: AiLaunchContext, requested: AiModule?, analyzeAll: Boolean = false, relatedModules: Set<AiModule> = emptySet()): AiContextRead {
-        if (!preferences.usePersonalData) return AiContextRead(emptyList(), emptyList(), emptySet())
-        val allowed = preferences.enabledModules
-        val target = requested ?: if (analyzeAll) null else launch.module
-        val modules = when {
-            analyzeAll -> setOf(AiModule.JOURNAL, AiModule.MAP, AiModule.GEAR, AiModule.PLANNER, AiModule.KNOWLEDGE, AiModule.WEATHER, AiModule.SAFETY, AiModule.COMMUNITY)
-            target != null -> setOf(target) + relatedModules
-            else -> setOf(AiModule.KNOWLEDGE)
-        }.intersect(allowed)
         val records = mutableListOf<AiLocalRecord>()
         val warnings = mutableListOf<String>()
         val successfullyRead = mutableSetOf<AiModule>()
+
+        suspend fun loadKnowledgeCatalog() {
+            try {
+                when (val result = knowledge.load()) {
+                    is KnowledgeLoadResult.Failure -> warnings += "${AiModule.KNOWLEDGE.label}: ${result.message}"
+                    is KnowledgeLoadResult.Success -> {
+                        result.entries.forEach { entry ->
+                            val article = entry.article
+                            records += AiLocalRecord(
+                                AiModule.KNOWLEDGE, article.id, article.title,
+                                listOf(article.category.label, article.summary, article.body.take(6_000), article.regionalNotes, article.seasonalNotes).filter(String::isNotBlank).joinToString(" · "),
+                                "article", article.verifiedAt,
+                                mapOf("status" to article.sourceStatus.label, "archived" to article.isArchived.toString(), "category" to article.category.label, "materialType" to article.category.materialType().label, "source" to article.sourceTitle, "sourceUrl" to article.sourceUrl.orEmpty(), "regional" to article.regionalNotes, "seasonal" to article.seasonalNotes),
+                                article.verifiedAt, article.sourceTitle, article.sourceUrl
+                            )
+                        }
+                        successfullyRead += AiModule.KNOWLEDGE
+                    }
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                warnings += "${AiModule.KNOWLEDGE.label}: ${error.message ?: "не удалось прочитать справочник"}"
+            }
+        }
+
+        if (!preferences.usePersonalData) {
+            loadKnowledgeCatalog()
+            return AiContextRead(records, warnings, successfullyRead, isPersonalDataEnabled = false)
+        }
+        val allowed = preferences.enabledModules
+        val target = requested ?: if (analyzeAll) null else launch.module
+        val candidateModules = when {
+            analyzeAll -> setOf(AiModule.JOURNAL, AiModule.MAP, AiModule.GEAR, AiModule.PLANNER, AiModule.KNOWLEDGE, AiModule.WEATHER, AiModule.SAFETY, AiModule.COMMUNITY)
+            target != null -> setOf(target) + relatedModules + setOf(AiModule.KNOWLEDGE)
+            else -> setOf(AiModule.KNOWLEDGE, AiModule.GEAR, AiModule.PLANNER)
+        }
+        val modules = candidateModules.intersect(allowed + setOf(AiModule.KNOWLEDGE))
         suspend fun guarded(module: AiModule, block: suspend () -> Unit) {
             if (module !in modules) return
             try { block(); successfullyRead += module } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
@@ -177,14 +212,7 @@ class AiContextGateway(
             }
         }
         guarded(AiModule.KNOWLEDGE) {
-            when (val result = knowledge.load()) {
-                is KnowledgeLoadResult.Failure -> error(result.message)
-                is KnowledgeLoadResult.Success -> result.entries.forEach { entry ->
-                    val article = entry.article
-                    records += AiLocalRecord(AiModule.KNOWLEDGE, article.id, article.title, listOf(article.category.label, article.summary, article.body.take(6_000), article.regionalNotes, article.seasonalNotes).filter(String::isNotBlank).joinToString(" · "), "article", article.verifiedAt,
-                        mapOf("status" to article.sourceStatus.label, "archived" to article.isArchived.toString(), "category" to article.category.label, "materialType" to article.category.materialType().label, "source" to article.sourceTitle, "sourceUrl" to article.sourceUrl.orEmpty(), "regional" to article.regionalNotes, "seasonal" to article.seasonalNotes), article.verifiedAt, article.sourceTitle, article.sourceUrl)
-                }
-            }
+            loadKnowledgeCatalog()
         }
         guarded(AiModule.WEATHER) {
             when (val result = weather.load()) {
@@ -235,7 +263,7 @@ class AiContextGateway(
             val match = if (module == launch.module && launch.recordId != null) rows.firstOrNull { it.id == launch.recordId } else null
             listOfNotNull(match) + rows.filterNot { it.id == match?.id }.take(MAX_CONTEXT_RECORDS_PER_MODULE - (if (match == null) 0 else 1))
         }
-        return AiContextRead(bounded, warnings, successfullyRead)
+        return AiContextRead(bounded, warnings, successfullyRead, isPersonalDataEnabled = true)
     }
 
     companion object { private const val MAX_CONTEXT_RECORDS_PER_MODULE = 600 }

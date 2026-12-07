@@ -100,6 +100,7 @@ import ru.dikora.app.data.weather.WeatherSnapshot
 import ru.dikora.app.data.weather.WeatherWriteResult
 import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraTokens
+import ru.dikora.app.ui.theme.DikoraAssetImage
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -601,9 +602,16 @@ private fun WeatherSectionHeading(title: String, subtitle: String) {
 @Composable
 private fun WeatherEmptyState(title: String, body: String) {
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))) {
-        Column(Modifier.padding(17.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Rounded.Cloud, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(28.dp))
-            Text(title, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DikoraAssetImage(
+                assetPath = "images/weather_hero.jpg",
+                contentDescription = "Погода",
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+                shape = DikoraTokens.subtleRadius,
+                fallbackIcon = Icons.Rounded.Cloud
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(title, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(body, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

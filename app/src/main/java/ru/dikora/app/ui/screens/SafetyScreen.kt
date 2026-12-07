@@ -6,6 +6,7 @@ import ru.dikora.app.ui.theme.DikoraConfirmationDialog
 import ru.dikora.app.ui.theme.DikoraInputField
 import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraErrorState
+import ru.dikora.app.ui.theme.DikoraAssetImage
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -508,9 +509,16 @@ private fun ColumnScope.SafetyGuidesSection() {
 @Composable
 private fun SafetyEmpty(title: String, body: String) {
     Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(DikoraTokens.pageGutter), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Rounded.Security, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-            Text(title, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DikoraAssetImage(
+                assetPath = "images/safety_hero.jpg",
+                contentDescription = "Безопасность",
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+                shape = DikoraTokens.subtleRadius,
+                fallbackIcon = Icons.Rounded.Security
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(title, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(body, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
