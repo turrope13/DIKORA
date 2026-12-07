@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -261,7 +262,7 @@ fun AiAssistantScreen(
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             Text("Не более ${current?.preferences?.maxConversations ?: 30} диалогов; удаление — только по твоему действию.", style = MaterialTheme.typography.bodySmall)
             current?.conversations.orEmpty().forEach { row -> Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { selectedConversationId = row.id; selectedMode = current.preferences.mode; showHistory = false }, modifier = Modifier.weight(1f)) { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                TextButton(onClick = { selectedConversationId = row.id; selectedMode = current?.preferences?.mode ?: selectedMode; showHistory = false }, modifier = Modifier.weight(1f)) { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 IconButton(onClick = { deleteTarget = row }) { Icon(Icons.Rounded.DeleteOutline, "Удалить диалог") }
             } }
             TextButton(onClick = { showClearHistory = true }, enabled = current?.conversations?.isNotEmpty() == true) { Text("Удалить всю историю") }

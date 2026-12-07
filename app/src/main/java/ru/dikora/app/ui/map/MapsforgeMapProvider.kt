@@ -111,7 +111,7 @@ private fun MapsforgeMapSurface(
     var mapView by remember(entry.id) { mutableStateOf<MapView?>(null) }
     var openedMap by remember(entry.id) { mutableStateOf<MapFile?>(null) }
     var coverage by remember(entry.id) { mutableStateOf<OfflineMapCoverage?>(entry.coverage) }
-    var renderMessage by remember(entry.id) { mutableStateOf("Открываем карту движком Mapsforge…") }
+    var renderMessage by remember(entry.id) { mutableStateOf<String?>("Открываем карту движком Mapsforge…") }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -239,13 +239,7 @@ private fun MapsforgeMapSurface(
         val view = mapView
         val position = view?.model?.mapViewPosition
         val lifecycle = lifecycleOwner?.lifecycle
-        val lifecycleObserver = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> view?.onResume()
-                Lifecycle.Event.ON_PAUSE -> view?.onPause()
-                else -> Unit
-            }
-        }
+        val lifecycleObserver = LifecycleEventObserver { _, _ -> }
         lifecycle?.addObserver(lifecycleObserver)
         val pendingUpdate = Runnable {
             val current = view ?: return@Runnable
@@ -272,7 +266,6 @@ private fun MapsforgeMapSurface(
         position?.addObserver(observer)
         onDispose {
             lifecycle?.removeObserver(lifecycleObserver)
-            if (lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) view?.onPause()
             mainHandler.removeCallbacks(pendingUpdate)
             position?.removeObserver(observer)
             view?.let { map ->

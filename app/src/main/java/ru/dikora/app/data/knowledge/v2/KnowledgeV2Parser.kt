@@ -1097,7 +1097,9 @@ private class ArticleOmittingReader(
             val nextStart = spans.getOrNull(spanIndex)?.start ?: text.length
             val count = minOf(length - written, nextStart - position, text.length - position)
             if (count <= 0) break
-            text.getChars(position, position + count, buffer, offset + written)
+            for (i in 0 until count) {
+                buffer[offset + written + i] = text[position + i]
+            }
             position += count
             written += count
         }

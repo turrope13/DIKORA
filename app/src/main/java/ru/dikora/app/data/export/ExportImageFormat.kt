@@ -154,7 +154,7 @@ object ExportImageVerifier {
                 }
                 val sampleX = (width + MAX_DECODED_EDGE - 1) / MAX_DECODED_EDGE
                 val sampleY = (height + MAX_DECODED_EDGE - 1) / MAX_DECODED_EDGE
-                decoder.setTargetSampleSize(maxOf(1, sampleX, sampleY))
+                decoder.setTargetSampleSize(maxOf(1, maxOf(sampleX, sampleY)))
                 decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
                 decoder.setOnPartialImageListener { false }
             }
