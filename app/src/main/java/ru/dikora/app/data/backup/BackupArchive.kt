@@ -1902,10 +1902,10 @@ internal object ZipSecurityAuditor {
                 val hostOs = versionMadeBy ushr 8
                 if (hostOs == 3) {
                     val unixMode = (extAttr ushr 16).toInt() and 0xFFFF
-                    val fileType = unixMode and 0170000
-                    if (fileType == 0120000) return auditError("Архив содержит символическую ссылку (symlink не поддерживается): $cdName", structureStatus = BackupVerificationStatus.INVALID)
-                    if (fileType == 0010000) return auditError("Архив содержит специальный файл FIFO: $cdName", structureStatus = BackupVerificationStatus.INVALID)
-                    if (fileType == 0020000 || fileType == 0060000) return auditError("Архив содержит специальный файл устройства: $cdName", structureStatus = BackupVerificationStatus.INVALID)
+                    val fileType = unixMode and 0xF000
+                    if (fileType == 0xA000) return auditError("Архив содержит символическую ссылку (symlink не поддерживается): $cdName", structureStatus = BackupVerificationStatus.INVALID)
+                    if (fileType == 0x1000) return auditError("Архив содержит специальный файл FIFO: $cdName", structureStatus = BackupVerificationStatus.INVALID)
+                    if (fileType == 0x2000 || fileType == 0x6000) return auditError("Архив содержит специальный файл устройства: $cdName", structureStatus = BackupVerificationStatus.INVALID)
                 }
 
                 if ((cdFlags and 0x0001) != 0 || (cdFlags and 0x0040) != 0 || cdMethod == 99) {

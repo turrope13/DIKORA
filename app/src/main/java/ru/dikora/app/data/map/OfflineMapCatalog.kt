@@ -218,7 +218,6 @@ class OfflineMapCatalog(context: Context) {
             }
         }
     }
-    }
 
     suspend fun deactivate(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
