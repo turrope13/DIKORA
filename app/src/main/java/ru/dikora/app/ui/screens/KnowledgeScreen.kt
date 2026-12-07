@@ -446,7 +446,7 @@ fun KnowledgeScreen(
             title = when {
                 selectedEntry != null -> selectedEntry.article.category.label
                 selectedCollection != null -> selectedCollection.name
-                selectedSection != null -> selectedSection.title
+                selectedSection != null -> selectedSection?.title ?: "DIKORA KNOWLEDGE"
                 else -> "DIKORA KNOWLEDGE"
             },
             subtitle = when {
@@ -644,7 +644,7 @@ fun KnowledgeScreen(
                     Text(
                         when {
                             query.isNotBlank() -> "Результаты поиска по всей энциклопедии"
-                            selectedSection != null -> selectedSection.title
+                            selectedSection != null -> selectedSection?.title.orEmpty()
                             favoritesOnly -> "Избранное"
                             offlineOnly -> "Сохранено офлайн"
                             recentOnly -> "Недавно просмотренные"

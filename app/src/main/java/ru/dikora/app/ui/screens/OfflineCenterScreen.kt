@@ -51,6 +51,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import ru.dikora.app.data.gear.GearItem
 import ru.dikora.app.data.PlaceEntry
 import ru.dikora.app.data.PlaceLoadResult
 import ru.dikora.app.data.PlaceRepository
@@ -684,7 +685,7 @@ private suspend fun loadOfflineCenterData(
     places.sortedWith(compareByDescending<PlaceEntry> { it.isFavorite }.thenByDescending(PlaceEntry::createdAt)).take(4).forEach { place ->
         place.photoFileNames.take(2).forEachIndexed { index, fileName -> addPhoto("${place.name} · фото ${index + 1}", ControlCenterModule.MAP, place.id, runCatching { placeRepository.photoFile(fileName) }.getOrNull()) }
     }
-    gearSnapshot?.items.orEmpty().sortedWith(compareByDescending { it.id in gearFavorites.getOrNull().orEmpty() }.thenByDescending { it.updatedAt }).take(4).forEach { item ->
+    gearSnapshot?.items.orEmpty().sortedWith(compareByDescending<GearItem> { it.id in gearFavorites.getOrNull().orEmpty() }.thenByDescending { it.updatedAt }).take(4).forEach { item ->
         item.photoFileName?.let { fileName -> addPhoto("${item.name} · фото", ControlCenterModule.GEAR, item.id, runCatching { gearRepository.photoFile(fileName) }.getOrNull()) }
     }
     weather?.observations.orEmpty().sortedByDescending { it.observedAt }.take(3).forEach { observation ->

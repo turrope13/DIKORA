@@ -234,13 +234,13 @@ fun JournalScreen(
     LaunchedEffect(placeVisitStore) {
         visitLinksResult = withContext(Dispatchers.IO) { placeVisitStore.load() }
     }
-    LaunchedEffect(showAnalytics, outings, journalRepository, analyticsReloadRequest) {
+    LaunchedEffect(showAnalytics, outings, repository, analyticsReloadRequest) {
         if (showAnalytics) {
             analyticsEvents = null
             analyticsLoadError = null
             try {
                 analyticsEvents = withContext(Dispatchers.IO) {
-                    journalRepository.loadAllEventsForAnalytics()
+                    repository.loadAllEventsForAnalytics()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

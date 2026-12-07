@@ -4,7 +4,7 @@ import ru.dikora.app.data.knowledge.CollectionOperationResult
 import ru.dikora.app.data.knowledge.KnowledgeCollection
 import ru.dikora.app.data.knowledge.KnowledgeEntry
 
-internal data class KnowledgeCollectionCreateRetry(
+data class KnowledgeCollectionCreateRetry(
     val collectionId: String,
     val name: String,
     val description: String?
