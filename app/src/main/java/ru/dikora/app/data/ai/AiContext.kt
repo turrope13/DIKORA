@@ -16,6 +16,7 @@ import ru.dikora.app.data.journal.OutingKind
 import ru.dikora.app.data.journal.OutingStatus
 import ru.dikora.app.data.knowledge.KnowledgeLoadResult
 import ru.dikora.app.data.knowledge.KnowledgeRepository
+import ru.dikora.app.data.knowledge.materialType
 import ru.dikora.app.data.planner.PlannerGearPreparationLoadResult
 import ru.dikora.app.data.planner.PlannerGearPreparationStore
 import ru.dikora.app.data.planner.PlannerLoadResult
@@ -90,7 +91,7 @@ class AiContextGateway(
             outingRows = journal.observeOutings().first()
             val events = journal.loadAllEventsForAnalytics()
             val eventRows = events.groupBy { it.outingId }
-            val gearHistory = when (val result = journalGear.load()) {
+            val gearHistory = when (val result = journalGear.loadAll()) {
                 is JournalGearListResult.Success -> result.records
                 is JournalGearListResult.Failure -> { warnings += "${AiModule.JOURNAL.label}: ${result.message}"; emptyMap() }
             }

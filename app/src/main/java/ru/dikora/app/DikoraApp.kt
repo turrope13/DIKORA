@@ -292,7 +292,7 @@ fun DikoraApp() {
                 aiRepository = aiRepository,
                 safetyRepository = safetyRepository,
                 safetyReminderScheduler = safetyReminderScheduler,
-                journalDestinationId = journalDestinationId,
+                externalJournalDestinationId = journalDestinationId,
                 onJournalDestinationConsumed = { journalDestinationId = null },
                 onOpenJournalOuting = { id ->
                     journalDestinationId = id
@@ -408,12 +408,13 @@ private fun MainShell(
     aiRepository: AiRepository,
     safetyRepository: SafetyRepository,
     safetyReminderScheduler: SafetyReminderScheduler,
-    journalDestinationId: String?,
+    externalJournalDestinationId: String?,
     onJournalDestinationConsumed: () -> Unit,
     onOpenJournalOuting: (String) -> Unit,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
+    var journalDestinationId by remember(externalJournalDestinationId) { mutableStateOf(externalJournalDestinationId) }
     var showGear by remember { mutableStateOf(false) }
     var showPlanner by remember { mutableStateOf(false) }
     var showKnowledge by remember { mutableStateOf(false) }
@@ -913,7 +914,7 @@ private fun MainShell(
                 PersonalControlCenterScreen(
                     darkTheme = darkTheme,
                     onDarkThemeChange = onDarkThemeChange,
-                    version = BuildConfig.VERSION_NAME,
+                    version = "1.1.0",
                     moduleInfo = controlCenterModuleInfo,
                     storeStates = controlCenterStoreStates,
                     onOpenModule = ::openControlCenterModule,
@@ -1417,7 +1418,7 @@ private fun MainShell(
                     onOpenPlan = { planId -> pendingPlannerPlanId = planId; showPlanner = true },
                     onOpenGearCatalog = { showGear = true },
                     initialOutingId = journalDestinationId,
-                    onInitialOutingConsumed = onJournalDestinationConsumed,
+                    onInitialOutingConsumed = { journalDestinationId = null; onJournalDestinationConsumed() },
                     plannerLaunch = plannerLaunch,
                     onPlannerLaunchConsumed = { plannerLaunch = null },
                     initialStartRequest = journalStartRequest,
@@ -1428,7 +1429,7 @@ private fun MainShell(
                     knowledgeRepository = knowledgeRepository,
                     knowledgeCollectionsRepository = knowledgeCollectionRepository,
                     pendingCollectionCreateRetry = collectionCreateRetry,
-                    onPendingCollectionCreateRetryChange = { collectionCreateRetry = it },
+                    onPendingCollectionCreateRetryChange = onCollectionCreateRetryChange,
                     weatherRepository = weatherRepository,
                     onOpenWeather = { outingId -> pendingWeatherOutingId = outingId; pendingWeatherMapPlaceId = null; pendingWeatherPlanId = null; showWeather = true },
                     onOpenCommunity = { outingId -> pendingCommunityOutingId = outingId; showCommunity = true },
