@@ -419,19 +419,33 @@ class AiLocalEngine {
             AiModule.SAFETY to listOf("безопас", "возвращ", "контрольное время", "чеклист safety", "контакт довер"),
             AiModule.COMMUNITY to listOf("community", "публикац", "черновик сообщ")
         )
-        return scores.mapValues { (_, terms) -> terms.sumOf { term -> if (query.contains(term, true)) 1 else 0 } }
-            .filterValues { it > 0 }.maxByOrNull { it.value }?.key
+        val moduleCounts = scores.mapValues { (_, terms) ->
+            terms.count { term -> query.contains(term, true) }
+        }
+        return moduleCounts.filterValues { it > 0 }.maxByOrNull { it.value }?.key
     }
 
     private fun rank(query: String, records: List<AiLocalRecord>): List<AiLocalRecord> {
         val tokens = normalize(query).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.distinct()
         if (tokens.isEmpty()) return emptyList()
-        return records.mapNotNull { row ->
+        val scored = mutableListOf<Pair<Int, AiLocalRecord>>()
+        for (row in records) {
             val title = normalize(row.title)
             val text = normalize("${row.title} ${row.body} ${row.fields.values.joinToString(" ")}")
-            val score = tokens.sumOf { token -> when { title.contains(token) -> 4; text.contains(token) -> 1; else -> 0 } }
-            if (score > 0) Pair(score, row) else null
-        }.sortedWith(compareByDescending<Pair<Int, AiLocalRecord>> { it.first }.thenByDescending { it.second.date ?: 0L }).map { it.second }
+            var score = 0
+            for (token in tokens) {
+                if (title.contains(token)) {
+                    score += 4
+                } else if (text.contains(token)) {
+                    score += 1
+                }
+            }
+            if (score > 0) {
+                scored.add(Pair(score, row))
+            }
+        }
+        scored.sortWith(compareByDescending<Pair<Int, AiLocalRecord>> { it.first }.thenByDescending { it.second.date ?: 0L })
+        return scored.map { it.second }
     }
 
     private fun withinRequestedPeriod(date: Long?, query: String): Boolean {
