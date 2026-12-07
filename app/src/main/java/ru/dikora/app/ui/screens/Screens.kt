@@ -762,16 +762,6 @@ private fun HomeSavedForecastCard(forecast: WeatherForecast, locationName: Strin
         }
     }
 }
-            Icon(Icons.Rounded.Cloud, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("Сохранённый прогноз · ${forecast.status().label}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("${locationName ?: "Место не указано"} · получен ${formatHomeDate(forecast.fetchedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(measurements, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-                Text("Источник: ${forecast.sourceName} · ${forecast.attribution}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
 
 @Composable
 private fun HomeForecastUnavailableCard(onClick: () -> Unit) {
