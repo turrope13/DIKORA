@@ -430,7 +430,7 @@ class AiLocalEngine {
             val title = normalize(row.title)
             val text = normalize("${row.title} ${row.body} ${row.fields.values.joinToString(" ")}")
             val score = tokens.sumOf { token -> when { title.contains(token) -> 4; text.contains(token) -> 1; else -> 0 } }
-            if (score > 0) score to row else null
+            if (score > 0) Pair(score, row) else null
         }.sortedWith(compareByDescending<Pair<Int, AiLocalRecord>> { it.first }.thenByDescending { it.second.date ?: 0L }).map { it.second }
     }
 

@@ -130,7 +130,7 @@ data class BackupValidationReport(
     val sha256Integrity: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
     val mediaValidation: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
     val dataContract: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
-    val relationshipValidation: BackupVerificationStatus = if (status == BackupVerificationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
+    val relationshipValidation: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
     val resourceLimits: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
     val overallVerification: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else if (status == BackupValidationStatus.VALID) BackupVerificationStatus.VALID else BackupVerificationStatus.PARTIAL
 )
@@ -686,7 +686,7 @@ class BackupArchiveManager(private val context: Context) {
             dataPaths.forEach { path ->
                 val bytes = actual[path]?.jsonBytes ?: throw JSONException("Missing JSON payload $path")
                 require(bytes.size <= MAX_JSON_BYTES)
-                val payload = JSONObject(bytes.toString(Charsets.UTF_8.name()))
+                val payload = JSONObject(bytes.toString(Charsets.UTF_8))
                 validateJsonNesting(payload)
                 val schemaVersion = payload.optInt("schemaVersion", -1)
                 if (schemaVersion > 1) unsupportedPayloadSchema = "$path:$schemaVersion"

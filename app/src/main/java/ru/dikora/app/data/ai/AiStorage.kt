@@ -9,6 +9,14 @@ interface AiStorage {
     fun load(): AiLoadResult
     fun update(transform: (AiSnapshot) -> AiSnapshot): AiWriteResult
     fun clearHistory(): AiWriteResult
+
+    companion object {
+        const val MAX_CONVERSATIONS = 30
+        const val MAX_MESSAGES_PER_CONVERSATION = 60
+        const val MAX_MESSAGE_LENGTH = 1_500
+        const val MAX_SOURCES = 20
+        const val MAX_TOTAL_HISTORY_CHARS = 450_000
+    }
 }
 
 /** Dedicated AI namespace. Invalid JSON is reported and never replaced by defaults. */
