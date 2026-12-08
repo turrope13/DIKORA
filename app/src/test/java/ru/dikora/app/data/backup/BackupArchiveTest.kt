@@ -488,11 +488,16 @@ class BackupArchiveTest {
         val manager = BackupArchiveManager(context)
         val valid = write(manager, validPlan())
         val overflowBytes = valid.copyOf()
-        if (overflowBytes.size > 22) {
+        if (overflowBytes.size > 26) {
+            overflowBytes[6] = 0
             overflowBytes[18] = 0xFF.toByte()
             overflowBytes[19] = 0xFF.toByte()
             overflowBytes[20] = 0xFF.toByte()
             overflowBytes[21] = 0x7F.toByte()
+            overflowBytes[22] = 0xFF.toByte()
+            overflowBytes[23] = 0xFF.toByte()
+            overflowBytes[24] = 0xFF.toByte()
+            overflowBytes[25] = 0x7F.toByte()
         }
         val report = manager.validate(ByteArrayInputStream(overflowBytes))
         assertEquals(BackupValidationStatus.INVALID, report.status)
