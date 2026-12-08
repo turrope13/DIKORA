@@ -182,11 +182,13 @@ jobs:
 
           if [ "$BUILD_EXIT" -ne 0 ]; then
             echo "::error title=Gradle Build Failed::Gradle returned exit code $BUILD_EXIT"
-            grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/gradle-build.log" | tail -n 40 | while IFS= read -r line; do
+            echo "=== Gradle Build Log Tail ==="
+            tail -n 80 "$RUNNER_TEMP/gradle-build.log" | while IFS= read -r line; do
+              [ -z "$line" ] && continue
               line=${line//'%'/'%25'}
               line=${line//$'\r'/}
               line=${line//$'\n'/'%0A'}
-              echo "::error title=Gradle Diagnostics::$line"
+              echo "::error title=Log::$line"
             done
             echo "### Gradle Build Log Tail" >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
