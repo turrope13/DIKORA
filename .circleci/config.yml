@@ -4,20 +4,23 @@ jobs:
   build-android-debug:
     docker:
       - image: cimg/android:2024.12
-    resource_class: large
+    resource_class: medium
     working_directory: ~/repo
     environment:
       JVM_OPTS: -Xmx2048m
-      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.jvmargs="-Xmx2048m -XX:+HeapDumpOnOutOfMemoryError"
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs="-Xmx2048m -XX:+HeapDumpOnOutOfMemoryError"
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
       PACKAGE_NAME: ru.dikora.app
     steps:
       - checkout
 
       - run:
-          name: Verify System Environment and Toolchains
+          name: Verify System Environment and Host Specifications
           command: |
-            echo "=== Checking OS and Host Architecture ==="
+            echo "=== Host Specifications & Kernel ==="
             uname -a
+            nproc
+            free -m || true
             java -version
             cmake --version || true
 
@@ -27,10 +30,10 @@ jobs:
             set -e
             echo "=== Setting up Android SDK Environment ==="
             if [ -z "$ANDROID_SDK_ROOT" ]; then
-              if [ -d "$HOME/android-sdk" ]; then
-                export ANDROID_SDK_ROOT="$HOME/android-sdk"
-              elif [ -d "/home/circleci/android-sdk" ]; then
+              if [ -d "/home/circleci/android-sdk" ]; then
                 export ANDROID_SDK_ROOT="/home/circleci/android-sdk"
+              elif [ -d "$HOME/android-sdk" ]; then
+                export ANDROID_SDK_ROOT="$HOME/android-sdk"
               elif [ -d "/opt/android-sdk" ]; then
                 export ANDROID_SDK_ROOT="/opt/android-sdk"
               fi
@@ -45,17 +48,29 @@ jobs:
             if [ ! -d "$ANDROID_SDK_ROOT/platforms/android-35" ]; then
               sdkmanager "platforms;android-35"
             fi
+            if [ ! -d "$ANDROID_SDK_ROOT/platforms/android-35" ]; then
+              echo "ERROR: Failed to verify platforms;android-35!"
+              exit 1
+            fi
             echo "VERIFIED: Android Platform 35 is present."
 
             echo "=== Verifying / Installing Build Tools 35.0.0 ==="
             if [ ! -d "$ANDROID_SDK_ROOT/build-tools/35.0.0" ]; then
               sdkmanager "build-tools;35.0.0"
             fi
+            if [ ! -d "$ANDROID_SDK_ROOT/build-tools/35.0.0" ]; then
+              echo "ERROR: Failed to verify build-tools;35.0.0!"
+              exit 1
+            fi
             echo "VERIFIED: Build Tools 35.0.0 is present."
 
             echo "=== Verifying / Installing CMake 3.22.1 ==="
             if [ ! -d "$ANDROID_SDK_ROOT/cmake/3.22.1" ]; then
               sdkmanager "cmake;3.22.1"
+            fi
+            if [ ! -d "$ANDROID_SDK_ROOT/cmake/3.22.1" ]; then
+              echo "ERROR: Failed to verify cmake;3.22.1!"
+              exit 1
             fi
             echo "VERIFIED: CMake 3.22.1 is present."
 
@@ -99,8 +114,8 @@ jobs:
           name: Run Unit Tests, Android Lint and Assemble Debug APK
           command: |
             set -e
-            echo "=== Running Full Build Pipeline (:app:testDebugUnitTest :app:lintDebug :app:assembleDebug) ==="
-            ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace --console=plain
+            echo "=== Running Optimized Build Pipeline (:app:testDebugUnitTest :app:lintDebug :app:assembleDebug) ==="
+            ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace --console=plain
 
       - save_cache:
           name: Save Gradle Cache
