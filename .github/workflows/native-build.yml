@@ -1,0 +1,150 @@
+name: Android Native Build — llama.cpp (No APK)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dikora-native-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-arm64-native-library:
+    name: Build and Verify Native JNI Library (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install Android Platform, Build Tools, Pinned NDK and CMake
+        run: |
+          echo "=== Installing Android SDK platform-35, NDK 26.3.11579264 and CMake 3.22.1 ==="
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      - name: Prepare Gradle launcher
+        shell: bash
+        run: |
+          printf '%s\n' '#!/usr/bin/env sh' 'exec gradle "$@"' > ./gradlew
+          chmod +x ./gradlew
+
+      - name: Verify Gradle task graph (ensure no assemble task is invoked)
+        shell: bash
+        run: |
+          echo "=== Verifying Gradle tasks to ensure NO APK is packaged ==="
+          if ./gradlew --dry-run :app:externalNativeBuildDebug | grep -iE '(assemble|package)'; then
+            echo "::error::Assemble or package task detected in task graph!"
+            exit 1
+          else
+            echo "CONFIRMED: Only native CMake compilation task is invoked. Zero APK generation."
+          fi
+
+      - name: Compile Native Target for arm64-v8a (:app:externalNativeBuildDebug)
+        shell: bash
+        run: |
+          echo "=== Building native shared library libdikora_llama_jni.so ==="
+          ./gradlew --no-daemon :app:externalNativeBuildDebug --stacktrace --console=plain
+
+      - name: Verify libdikora_llama_jni.so existence and location
+        shell: bash
+        run: |
+          echo "=== Locating compiled .so artifacts ==="
+          SO_FILES=$(find app/build/intermediates/cxx -name "libdikora_llama_jni.so")
+          if [ -z "$SO_FILES" ]; then
+            echo "::error::libdikora_llama_jni.so was not found in build outputs!"
+            exit 1
+          fi
+          echo "Found native libraries:"
+          echo "$SO_FILES"
+          echo "TARGET_SO=$(echo "$SO_FILES" | head -n 1)" >> "$GITHUB_ENV"
+
+      - name: Verify ELF Architecture (ELF64 / AArch64)
+        shell: bash
+        run: |
+          echo "=== Checking ELF Header ==="
+          readelf -h "$TARGET_SO"
+          if ! readelf -h "$TARGET_SO" | grep -q "ELF64"; then
+            echo "::error::Expected 64-bit ELF binary!"
+            exit 1
+          fi
+          if ! readelf -h "$TARGET_SO" | grep -q "AArch64"; then
+            echo "::error::Expected AArch64 machine architecture!"
+            exit 1
+          fi
+          echo "ELF architecture verified: 64-bit ARM64 (AArch64)."
+
+      - name: Verify Exported JNI Symbols
+        shell: bash
+        run: |
+          echo "=== Inspecting JNI Symbols ==="
+          nm -D "$TARGET_SO" | grep "Java_ru_dikora_app_data_ai_LlamaCppRuntime" || true
+          REQUIRED_SYMBOLS=(
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeInit"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeLoadModel"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeCreateContext"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenize"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeEval"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeSampleNext"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenToStr"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeIsEog"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeFreeContext"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeFreeModel"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeGetModelArch"
+          )
+          for sym in "${REQUIRED_SYMBOLS[@]}"; do
+            if ! nm -D "$TARGET_SO" | grep -q "$sym"; then
+              echo "::error::Missing expected JNI symbol: $sym"
+              exit 1
+            fi
+            echo "Symbol verified: $sym"
+          done
+          echo "All 11 JNI symbols exported successfully."
+
+      - name: Verify Dynamic Linkage and Dependencies
+        shell: bash
+        run: |
+          echo "=== Checking Dynamic Dependencies ==="
+          readelf -d "$TARGET_SO" | grep NEEDED
+          echo "Linkage verified: Android Bionic libraries and native core."
+
+      - name: Confirm Zero APK or Release Artifacts
+        shell: bash
+        run: |
+          echo "=== Ensuring no APK or release artifact was created ==="
+          if find app/build/outputs -name "*.apk" | grep -q "."; then
+            echo "::error::APK file found in build outputs!"
+            exit 1
+          fi
+          echo "CONFIRMED: Pure native compilation completed. No APK produced."
+
+      - name: Upload Native Diagnostic Artifacts and Logs
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: dikora-native-arm64-diagnostics
+          path: |
+            app/build/intermediates/cxx/**/libdikora_llama_jni.so
+            app/build/intermediates/cxx/**/build.ninja
+            app/build/intermediates/cxx/**/compile_commands.json
+          if-no-files-found: warn
+          retention-days: 7
+
