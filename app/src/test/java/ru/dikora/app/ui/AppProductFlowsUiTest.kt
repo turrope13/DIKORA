@@ -42,6 +42,7 @@ import ru.dikora.app.data.gear.GearDirection
 import ru.dikora.app.data.gear.GearDraft
 import ru.dikora.app.data.gear.GearItem
 import ru.dikora.app.data.gear.GearKit
+import ru.dikora.app.data.gear.GearKitDraft
 import ru.dikora.app.data.gear.GearLoadResult
 import ru.dikora.app.data.gear.GearRepository
 import ru.dikora.app.data.gear.InternalGearPhotoStorage
@@ -290,7 +291,7 @@ class AppProductFlowsUiTest {
     @Test
     fun gearInventoryFullUserFlow() = runBlocking {
         // 1. Create gear items
-        val rod = gearRepo.createItem(
+        val rod = gearRepo.saveItem(
             GearDraft(
                 name = "Favorite Blue Bird",
                 category = GearCategory.FISHING_ROD,
@@ -303,7 +304,7 @@ class AppProductFlowsUiTest {
             )
         ).getOrThrow()
 
-        val reel = gearRepo.createItem(
+        val reel = gearRepo.saveItem(
             GearDraft(
                 name = "Shimano Sahara 1000",
                 category = GearCategory.FISHING_REEL,
@@ -316,12 +317,16 @@ class AppProductFlowsUiTest {
         ).getOrThrow()
 
         // 2. Create Kit and add items
-        val kit = gearRepo.createKit("Окунёвый комплект", listOf(rod.id, reel.id)).getOrThrow()
+        val kit = gearRepo.saveKit(
+            GearKitDraft(id = null, name = "Окунёвый комплект", itemIds = setOf(rod.id, reel.id))
+        ).getOrThrow()
         assertEquals("Окунёвый комплект", kit.name)
         assertEquals(2, kit.itemIds.size)
 
         // 3. Item can belong to multiple kits
-        val multiKit = gearRepo.createKit("Универсальный ультралайт", listOf(rod.id)).getOrThrow()
+        val multiKit = gearRepo.saveKit(
+            GearKitDraft(id = null, name = "Универсальный ультралайт", itemIds = setOf(rod.id))
+        ).getOrThrow()
         assertTrue(multiKit.itemIds.contains(rod.id))
 
         // 4. Safe delete: deleting kit does not delete items
@@ -334,13 +339,18 @@ class AppProductFlowsUiTest {
     @Test
     fun plannerTripPlanningFullUserFlow() = runBlocking {
         // 1. Create Plan
-        val plan = plannerRepo.create(
+        val plan = plannerRepo.save(
             PlannerPlanDraft(
+                id = null,
                 title = "Выезд на глухариный ток",
                 type = PlannerTripType.HUNTING,
                 startsAt = System.currentTimeMillis() + 86_400_000L,
                 durationMinutes = 240,
+                placeId = null,
                 notes = "Сбор в 04:00 утра",
+                goals = "Разведка токовища",
+                status = PlannerStatus.PLANNED,
+                gearKitIds = emptySet(),
                 checklist = listOf(
                     PlannerChecklistEntry(id = "task-1", title = "Проверить фонари", kind = PlannerChecklistKind.TASK),
                     PlannerChecklistEntry(id = "task-2", title = "Взять патронташ", kind = PlannerChecklistKind.TASK)
@@ -352,7 +362,7 @@ class AppProductFlowsUiTest {
         assertEquals(2, plan.checklist.size)
 
         // 2. Complete a checklist task
-        val toggled = plannerRepo.toggleChecklistItem(plan.id, "task-1").getOrThrow()
+        val toggled = plannerRepo.setChecklistCompleted(plan.id, "task-1", true).getOrThrow()
         assertTrue(toggled.checklist.first { it.id == "task-1" }.isCompleted)
 
         // 3. Status transition: IN_PROGRESS -> COMPLETED
