@@ -60,7 +60,9 @@ data class OfflineMapCatalogSnapshot(
     val activeMapId: String?,
     val totalBytes: Long
 ) {
-    val activeMap: OfflineMapCatalogEntry? get() = entries.firstOrNull { it.id == activeMapId }
+    val activeMap: OfflineMapCatalogEntry? get() = entries.firstOrNull {
+        it.id == activeMapId && (it.state == OfflineMapState.RENDERER_OPENED || it.state == OfflineMapState.RENDER_VERIFIED)
+    }
 }
 
 sealed interface OfflineMapImportResult {

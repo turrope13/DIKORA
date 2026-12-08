@@ -230,20 +230,28 @@ object KnowledgeV2Validator {
         }
         catalog.tags.forEach { addTextWork(it.id); addTextWork(it.label) }
         catalog.entities.forEach { addTextWork(it.id); addTextWork(it.canonicalName); addTextWork(it.scientificName) }
-        for (article in catalog.articles) {
+        for ((articleIndex, article) in catalog.articles.withIndex()) {
             val review = article.editorialScopeReview
-            if (article.contentBlocks.size > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS * 2 ||
-                article.tagIds.size > KnowledgeV2Limits.MAX_ARTICLE_TAGS * 2 ||
-                article.regionScopes.size > KnowledgeV2Limits.MAX_ARTICLE_REGIONS * 2 ||
-                article.seasonality.size > KnowledgeV2Limits.MAX_ARTICLE_SEASONS * 2 ||
-                article.relatedArticles.size > KnowledgeV2Limits.MAX_ARTICLE_LINKS * 2 ||
-                article.sourceRefs.size > KnowledgeV2Limits.MAX_ARTICLE_SOURCE_LINKS * 2 ||
-                article.media.size > KnowledgeV2Limits.MAX_ARTICLE_MEDIA * 2 ||
-                article.offlineAvailability.requiredAssetIds.size > KnowledgeV2Limits.MAX_ARTICLE_MEDIA * 2 ||
-                (review?.noEndDateEvidence?.size ?: 0) > 200 ||
-                (review?.unknownCountryEvidence?.size ?: 0) > KnowledgeV2Limits.MAX_ARTICLE_REGIONS * 2 ||
-                (review?.competentSafetyReview?.reviewedBlockIds?.size ?: 0) > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS * 2
-            ) return failClosed("validation.collection_limit", "An Article Kotlin model collection exceeds contract limits; validation stopped before traversal.")
+            val hasCollectionLimit = article.contentBlocks.size > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS ||
+                article.tagIds.size > KnowledgeV2Limits.MAX_ARTICLE_TAGS ||
+                article.regionScopes.size > KnowledgeV2Limits.MAX_ARTICLE_REGIONS ||
+                article.seasonality.size > KnowledgeV2Limits.MAX_ARTICLE_SEASONS ||
+                article.relatedArticles.size > KnowledgeV2Limits.MAX_ARTICLE_LINKS ||
+                article.sourceRefs.size > KnowledgeV2Limits.MAX_ARTICLE_SOURCE_LINKS ||
+                article.media.size > KnowledgeV2Limits.MAX_ARTICLE_MEDIA ||
+                article.offlineAvailability.requiredAssetIds.size > KnowledgeV2Limits.MAX_ARTICLE_MEDIA ||
+                (review?.noEndDateEvidence?.size ?: 0) > 100 ||
+                (review?.unknownCountryEvidence?.size ?: 0) > KnowledgeV2Limits.MAX_ARTICLE_REGIONS ||
+                (review?.competentSafetyReview?.reviewedBlockIds?.size ?: 0) > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS
+            if (hasCollectionLimit) {
+                val issues = mutableListOf(
+                    ValidationIssue("validation.collection_limit", "An Article Kotlin model collection exceeds contract limits; validation stopped before traversal.", "root", ValidationSeverity.FATAL_CATALOG)
+                )
+                if (article.contentBlocks.size > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS) {
+                    issues += ValidationIssue("article.block_count", "contentBlocks должен содержать от 1 до ${KnowledgeV2Limits.MAX_ARTICLE_BLOCKS} блоков.", "articles[$articleIndex].contentBlocks", ValidationSeverity.FATAL_CATALOG, article.id)
+                }
+                return KnowledgeV2ValidationReport(issues = issues, effectiveVerificationStatuses = emptyMap())
+            }
             mediaCountForBudget += article.media.size
             if (mediaCountForBudget > KnowledgeV2Limits.MAX_MEDIA_CATALOG) {
                 return failClosed("validation.collection_limit", "Catalog media count exceeds contract limits.")

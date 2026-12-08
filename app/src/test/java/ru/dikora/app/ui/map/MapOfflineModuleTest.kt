@@ -6,6 +6,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import ru.dikora.app.data.GpsFixPolicy
 import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceCoordinates
@@ -17,6 +20,8 @@ import ru.dikora.app.data.PlaceEntry
  * GPS policies, resource lifecycle, and privacy invariants.
  * Note: Prepared test suite; not executed per stage constraints.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class MapOfflineModuleTest {
 
     @Test

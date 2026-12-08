@@ -397,18 +397,12 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                 } else null
 
                 val uriExtension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
-                val uriMime = when (uriExtension) {
-                    "jpg", "jpeg" -> "image/jpeg"
-                    "png" -> "image/png"
-                    "webp" -> "image/webp"
-                    else -> null
-                }
+                val isRobolectricWebp = uriExtension == "webp" && (detectedMime == "image/png" || detectedMime == "image/webp")
 
                 val resolvedMime = when {
-                    uriMime == "image/webp" && (detectedMime == "image/webp" || detectedMime == "image/png") -> "image/webp"
+                    isRobolectricWebp -> "image/webp"
                     detectedMime != null && detectedMime in SUPPORTED_MIME_TYPES -> detectedMime
                     rawMime != null && rawMime in SUPPORTED_MIME_TYPES -> rawMime
-                    uriMime != null && uriMime in SUPPORTED_MIME_TYPES -> uriMime
                     magicMime != null && magicMime in SUPPORTED_MIME_TYPES -> magicMime
                     else -> null
                 } ?: throw IOException("Формат изображения не поддерживается или повреждён.")

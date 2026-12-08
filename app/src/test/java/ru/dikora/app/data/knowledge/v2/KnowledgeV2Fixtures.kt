@@ -115,7 +115,7 @@ internal fun minimalV2Json(
     articleFields: String = ""
 ): String {
     val (directionId, subcatSlug, allowedTypes) = when (articleType) {
-        "SPECIES_PROFILE" -> Triple("direction:fauna", "fish", listOf("SPECIES_PROFILE", "IDENTIFICATION_GUIDE", "COMPARISON"))
+        "SPECIES_PROFILE" -> Triple("direction:fauna", "mammals", listOf("SPECIES_PROFILE", "IDENTIFICATION_GUIDE", "COMPARISON"))
         "GEAR_GUIDE" -> Triple("direction:gear", "clothing", listOf("GEAR_GUIDE", "CHECKLIST", "COMPARISON"))
         "SAFETY_GUIDE" -> Triple("direction:safety", "prevention", listOf("SAFETY_GUIDE", "CHECKLIST"))
         "REGULATORY_GUIDE" -> Triple("direction:regulations", "fishing", listOf("REGULATORY_GUIDE", "CHECKLIST"))
