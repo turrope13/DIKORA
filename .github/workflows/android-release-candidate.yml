@@ -76,38 +76,34 @@ jobs:
       - name: Pre-cache Robolectric Android-All JARs
         run: |
           set -e
-          echo "=== Pre-caching Robolectric JARs into local Maven repository ==="
+          echo "=== Pre-caching Robolectric JARs for hermetic offline test runs ==="
+          OFFLINE_DIR="$HOME/robolectric-jars"
           BASE_M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+          mkdir -p "$OFFLINE_DIR"
 
           download_artifact() {
             local version="$1"
             local target_dir="$BASE_M2/$version"
+            mkdir -p "$target_dir"
             local jar_file="$target_dir/android-all-instrumented-$version.jar"
             local pom_file="$target_dir/android-all-instrumented-$version.pom"
             local base_url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$version"
 
-            local code=$(curl -s -o /dev/null -w "%{http_code}" "$base_url/android-all-instrumented-$version.jar")
-            echo "Checking $version: HTTP $code"
-            if [ "$code" = "200" ]; then
-              mkdir -p "$target_dir"
-              if [ ! -s "$jar_file" ]; then
-                echo "Downloading $version jar..."
-                curl -fSL --retry 3 --connect-timeout 30 --max-time 300 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar"
-              fi
-              if [ ! -s "$pom_file" ]; then
-                echo "Downloading $version pom..."
-                curl -fSL --retry 3 --connect-timeout 30 --max-time 60 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || true
-              fi
-              ls -lh "$target_dir"
+            echo "Pre-fetching $version..."
+            curl -fSL --retry 5 --connect-timeout 30 --max-time 300 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar" || echo "Warning: jar download skipped for $version"
+            curl -fSL --retry 3 --connect-timeout 20 --max-time 60 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || true
+
+            if [ -s "$jar_file" ]; then
+              cp "$jar_file" "$OFFLINE_DIR/android-all-instrumented-$version.jar"
             fi
           }
 
           download_artifact "14-robolectric-10818077-i7"
-          download_artifact "15-robolectric-12650502-i7"
           download_artifact "8.1.0_r4405157-robolectric-r1-i7"
           download_artifact "8.0.0_r4-robolectric-r1-i7"
 
-          echo "=== Cached Robolectric artifacts in ~/.m2 ==="
+          echo "=== Cached Robolectric artifacts in offline dir and ~/.m2 ==="
+          find "$OFFLINE_DIR" -type f -exec ls -lh {} +
           find "$BASE_M2" -name "*.jar" -exec ls -lh {} +
 
       - name: Execute Build Pipeline (Unit Tests -> Lint -> Assemble Debug APK)

@@ -64,6 +64,10 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
+            val roboDir = java.io.File(System.getProperty("user.home"), "robolectric-jars")
+            if (roboDir.exists()) {
+                it.systemProperty("robolectric.dependency.dir", roboDir.absolutePath)
+            }
             it.systemProperty("robolectric.dependency.repo.url", "https://repo1.maven.org/maven2")
             it.systemProperty("robolectric.dependency.repo.id", "central")
             it.systemProperty("robolectric.default.sdk", "34")
