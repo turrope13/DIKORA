@@ -380,9 +380,26 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                 val detectedMime = options.outMimeType?.trim()?.lowercase()
                 val rawMime = resolver.getType(uri)?.trim()?.lowercase()
 
+                val magicMime = if (detectedMime == null && rawMime == null) {
+                    try {
+                        tempFile.inputStream().use { stream ->
+                            val header = ByteArray(8)
+                            val count = stream.read(header)
+                            if (count >= 3 && (header[0].toInt() and 0xFF) == 0xFF && (header[1].toInt() and 0xFF) == 0xD8 && (header[2].toInt() and 0xFF) == 0xFF) {
+                                "image/jpeg"
+                            } else if (count >= 8 && (header[0].toInt() and 0xFF) == 0x89 && header[1] == 'P'.code.toByte() && header[2] == 'N'.code.toByte() && header[3] == 'G'.code.toByte()) {
+                                "image/png"
+                            } else if (count >= 4 && header[0] == 'R'.code.toByte() && header[1] == 'I'.code.toByte() && header[2] == 'F'.code.toByte() && header[3] == 'F'.code.toByte()) {
+                                "image/webp"
+                            } else null
+                        }
+                    } catch (_: Exception) { null }
+                } else null
+
                 val resolvedMime = when {
                     detectedMime != null && detectedMime in SUPPORTED_MIME_TYPES -> detectedMime
                     rawMime != null && rawMime in SUPPORTED_MIME_TYPES -> rawMime
+                    magicMime != null && magicMime in SUPPORTED_MIME_TYPES -> magicMime
                     else -> null
                 } ?: throw IOException("Формат изображения не поддерживается или повреждён.")
 

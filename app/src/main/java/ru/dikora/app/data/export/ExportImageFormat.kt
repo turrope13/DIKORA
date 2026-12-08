@@ -1,6 +1,7 @@
 package ru.dikora.app.data.export
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.os.Build
 import java.io.BufferedInputStream
@@ -147,18 +148,30 @@ object ExportImageVerifier {
         try {
             val bytes = input.readBytes()
             val buffer = java.nio.ByteBuffer.wrap(bytes)
-            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(buffer)) { decoder, info, _ ->
-                val width = info.size.width
-                val height = info.size.height
-                if (width <= 0 || height <= 0 || width > MAX_SOURCE_EDGE || height > MAX_SOURCE_EDGE ||
-                    width.toLong() * height.toLong() > MAX_SOURCE_PIXELS) {
+            val bitmap = try {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(buffer)) { decoder, info, _ ->
+                    val width = info.size.width
+                    val height = info.size.height
+                    if (width <= 0 || height <= 0 || width > MAX_SOURCE_EDGE || height > MAX_SOURCE_EDGE ||
+                        width.toLong() * height.toLong() > MAX_SOURCE_PIXELS) {
+                        throw UnsupportedExportImageException("Размер или геометрия фотографии превышают лимит проверки.")
+                    }
+                    val sampleX = (width + MAX_DECODED_EDGE - 1) / MAX_DECODED_EDGE
+                    val sampleY = (height + MAX_DECODED_EDGE - 1) / MAX_DECODED_EDGE
+                    decoder.setTargetSampleSize(maxOf(1, maxOf(sampleX, sampleY)))
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+                    decoder.setOnPartialImageListener { false }
+                }
+            } catch (decoderError: Throwable) {
+                if (decoderError is UnsupportedExportImageException) throw decoderError
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: throw UnsupportedExportImageException("Системный декодер отклонил повреждённое или неподдерживаемое изображение.", decoderError)
+                if (bmp.width <= 0 || bmp.height <= 0 || bmp.width > MAX_SOURCE_EDGE || bmp.height > MAX_SOURCE_EDGE ||
+                    bmp.width.toLong() * bmp.height.toLong() > MAX_SOURCE_PIXELS) {
+                    bmp.recycle()
                     throw UnsupportedExportImageException("Размер или геометрия фотографии превышают лимит проверки.")
                 }
-                val sampleX = (width + MAX_DECODED_EDGE - 1) / MAX_DECODED_EDGE
-                val sampleY = (height + MAX_DECODED_EDGE - 1) / MAX_DECODED_EDGE
-                decoder.setTargetSampleSize(maxOf(1, maxOf(sampleX, sampleY)))
-                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
-                decoder.setOnPartialImageListener { false }
+                bmp
             }
             if (bitmap.width <= 0 || bitmap.height <= 0 || bitmap.width > MAX_DECODED_EDGE || bitmap.height > MAX_DECODED_EDGE) {
                 bitmap.recycle()

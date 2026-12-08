@@ -100,32 +100,36 @@ object DikoraExportFormat {
         exportedAt: Instant = Instant.now(),
         checkCancellation: () -> Unit = {}
     ) {
-        ZipOutputStream(output, StandardCharsets.UTF_8).use { zip ->
-            val imageValidations = prepared.imageValidations
-            val verified = prepared.record
-            val manifest = buildManifest(verified, exportedAt)
-            val writtenEntries = mutableListOf<String>()
-            checkCancellation()
-            zip.putNextEntry(ZipEntry("manifest.json"))
-            writtenEntries += "manifest.json"
-            zip.write(manifest.toByteArray(StandardCharsets.UTF_8))
-            zip.closeEntry()
-            checkCancellation()
-            zip.putNextEntry(ZipEntry("record.json"))
-            writtenEntries += "record.json"
-            zip.write(verified.json.toByteArray(StandardCharsets.UTF_8))
-            zip.closeEntry()
-            verified.attachments.forEach { attachment ->
+        try {
+            ZipOutputStream(output, StandardCharsets.UTF_8).use { zip ->
+                val imageValidations = prepared.imageValidations
+                val verified = prepared.record
+                val manifest = buildManifest(verified, exportedAt)
+                val writtenEntries = mutableListOf<String>()
                 checkCancellation()
-                val validation = imageValidations[attachment.archivePath]
-                    ?: error("Для вложения не получен результат проверки.")
-                zip.putNextEntry(ZipEntry(attachment.archivePath))
-                writtenEntries += attachment.archivePath
-                ExportImageVerifier.copyIfUnchanged(attachment.source, validation, zip)
+                zip.putNextEntry(ZipEntry("manifest.json"))
+                writtenEntries += "manifest.json"
+                zip.write(manifest.toByteArray(StandardCharsets.UTF_8))
                 zip.closeEntry()
+                checkCancellation()
+                zip.putNextEntry(ZipEntry("record.json"))
+                writtenEntries += "record.json"
+                zip.write(verified.json.toByteArray(StandardCharsets.UTF_8))
+                zip.closeEntry()
+                verified.attachments.forEach { attachment ->
+                    checkCancellation()
+                    val validation = imageValidations[attachment.archivePath]
+                        ?: error("Для вложения не получен результат проверки.")
+                    zip.putNextEntry(ZipEntry(attachment.archivePath))
+                    writtenEntries += attachment.archivePath
+                    ExportImageVerifier.copyIfUnchanged(attachment.source, validation, zip)
+                    zip.closeEntry()
+                }
+                val expectedEntries = listOf("manifest.json", "record.json") + verified.attachments.map { it.archivePath }
+                require(writtenEntries == expectedEntries) { "Набор фактически записанных ZIP entries не совпал с manifest." }
             }
-            val expectedEntries = listOf("manifest.json", "record.json") + verified.attachments.map { it.archivePath }
-            require(writtenEntries == expectedEntries) { "Набор фактически записанных ZIP entries не совпал с manifest." }
+        } finally {
+            try { output.close() } catch (_: Exception) {}
         }
     }
 

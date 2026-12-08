@@ -630,7 +630,7 @@ object PortableDataContractBuilder {
                 val pending = !row.isNull("pendingUpdatedAt") && row.has("pendingUpdatedAt")
                 add(PortableEntityKey("JOURNAL", "JOURNAL_OUTING", outingId) to PortableReference(
                     if (pending || placeId == null) "OUTING_VISITED_PLACE_PENDING" else "OUTING_VISITED_PLACE",
-                    "MAP", "MAP_PLACE", placeId.orEmpty(), required = pending
+                    "MAP", "MAP_PLACE", placeId.orEmpty(), required = !pending && placeId != null
                 ))
             }
         }
