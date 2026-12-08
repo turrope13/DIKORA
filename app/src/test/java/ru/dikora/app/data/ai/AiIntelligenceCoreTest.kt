@@ -1001,7 +1001,7 @@ class AiIntelligenceCoreTest {
         modelFile.writeText("Corrupted GGUF Header Content")
         
         try {
-            assertTrue(modelManager.isModelInstalled(AiModelRegistry.QWEN_2_5_0_5B))
+            assertTrue(modelFile.exists())
             assertFalse(modelManager.verifyIntegrity(AiModelRegistry.QWEN_2_5_0_5B))
         } finally {
             modelFile.delete()

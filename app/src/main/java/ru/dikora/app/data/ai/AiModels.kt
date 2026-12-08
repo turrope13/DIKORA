@@ -197,7 +197,7 @@ internal fun sanitizeAiText(value: String, limit: Int = 1_500): String {
     val hemisphericCoordinates = Regex("(?i)(?:\\d{1,3}[.,]\\d{2,}\\s*°?\\s*[NS]\\s*[,;/]\\s*\\d{1,3}[.,]\\d{2,}\\s*°?\\s*[EW]|\\d{1,3}°\\s*\\d{1,2}[′']\\s*\\d{1,2}(?:[.,]\\d+)?[″\\\"]?\\s*[NS]\\s*[,;/]\\s*\\d{1,3}°\\s*\\d{1,2}[′']\\s*\\d{1,2}(?:[.,]\\d+)?[″\\\"]?\\s*[EW])")
     val phones = Regex("(?<!\\w)(?:\\+?\\d[\\d ()-]{7,}\\d)(?!\\w)")
     val emails = Regex("(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b")
-    val labelledSecrets = Regex("(?i)(пароль|password|токен|token|api[ _-]?key|ключ(?:\\s+доступа)?)\\s*[:=]\\s*[^\\s,;]+")
+    val labelledSecrets = Regex("(?i)(пароль|password|токен|token|api[ _-]?key|ключ(?:\\s+доступа)?)\\s*[:=]?\\s*[^\\s,;]+")
     return value.replace(labelledSecrets) { "${it.groupValues[1]}: [скрыто]" }
         .replace(hemisphericCoordinates, "[координаты скрыты]")
         .replace(decimalCoordinatePair, "[координаты скрыты]")

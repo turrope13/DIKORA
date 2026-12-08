@@ -320,12 +320,14 @@ class AiModelManager(private val context: Context) {
         val memInfo = ActivityManager.MemoryInfo()
         if (am != null) {
             am.getMemoryInfo(memInfo)
-            return DeviceMemoryStatus(
-                totalBytes = memInfo.totalMem,
-                availableBytes = memInfo.availMem,
-                isLowMemory = memInfo.lowMemory,
-                thresholdBytes = memInfo.threshold
-            )
+            if (memInfo.totalMem > 0L) {
+                return DeviceMemoryStatus(
+                    totalBytes = memInfo.totalMem,
+                    availableBytes = memInfo.availMem,
+                    isLowMemory = memInfo.lowMemory,
+                    thresholdBytes = memInfo.threshold
+                )
+            }
         }
         val runtime = Runtime.getRuntime()
         return DeviceMemoryStatus(
@@ -338,7 +340,11 @@ class AiModelManager(private val context: Context) {
 
     fun isAbiSupported(): Boolean {
         val abis = Build.SUPPORTED_ABIS ?: emptyArray()
-        return abis.any { it.equals("arm64-v8a", ignoreCase = true) || it.equals("x86_64", ignoreCase = true) }
+        if (abis.any { it.equals("arm64-v8a", ignoreCase = true) || it.equals("x86_64", ignoreCase = true) }) {
+            return true
+        }
+        val arch = System.getProperty("os.arch")?.lowercase() ?: ""
+        return arch.contains("aarch64") || arch.contains("arm64") || arch.contains("x86_64") || arch.contains("amd64")
     }
 
     fun checkDeviceRamSufficient(metadata: AiModelMetadata): Boolean {
@@ -685,17 +691,17 @@ class LocalLlmProvider(
 
     fun checkReadiness(): Result<Unit> {
         if (!modelManager.isAbiSupported()) {
-            return Result.failure(UnsupportedAbiException("Устройство с ABI ${Build.SUPPORTED_ABIS.firstOrNull()} не поддерживается. Требуется arm64-v8a."))
-        }
-        if (!modelManager.checkDeviceRamSufficient(activeModel)) {
-            val mem = modelManager.getDeviceMemoryInfo()
-            return Result.failure(InsufficientMemoryException("Недостаточно свободной оперативной памяти (${mem.availableBytes / (1024 * 1024)} МБ доступно, требуется от 500 МБ)."))
+            return Result.failure(UnsupportedAbiException("Устройство с ABI ${Build.SUPPORTED_ABIS?.firstOrNull()} не поддерживается. Требуется arm64-v8a."))
         }
         if (!modelManager.isModelInstalled(activeModel)) {
             return Result.failure(ModelNotInstalledException("Локальная нейросеть ${activeModel.name} не установлена на устройстве. Загрузите модель в настройках AI или используйте встроенное экспертное ядро Core 3.0."))
         }
         if (!modelManager.verifyIntegrity(activeModel)) {
             return Result.failure(ModelCorruptedException("Файл модели ${activeModel.name} повреждён: контрольная сумма SHA-256 не совпадает."))
+        }
+        if (!modelManager.checkDeviceRamSufficient(activeModel)) {
+            val mem = modelManager.getDeviceMemoryInfo()
+            return Result.failure(InsufficientMemoryException("Недостаточно свободной оперативной памяти (${mem.availableBytes / (1024 * 1024)} МБ доступно, требуется от 500 МБ)."))
         }
         if (!LlamaCppRuntime.isRuntimeAvailable()) {
             return Result.failure(NativeRuntimeMissingException("Библиотека нативного инференса llama.cpp JNI (.so) не найдена на текущем устройстве/эмуляторе."))
