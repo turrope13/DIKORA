@@ -415,11 +415,6 @@ class AiModelManager(private val context: Context) {
             }
         }
     }
-        } catch (e: Exception) {
-            tempFile.delete()
-            Result.failure(e)
-        }
-    }
 }
 
 /**
