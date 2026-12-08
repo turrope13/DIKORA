@@ -70,10 +70,18 @@ jobs:
           echo "=== Executing :app:testDebugUnitTest ==="
           mkdir -p "$RUNNER_TEMP/logs"
           set +e
-          ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/testDebugUnitTest.log"
+          ./gradlew --no-daemon :app:testDebugUnitTest --continue --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/testDebugUnitTest.log"
           test_exit=${PIPESTATUS[0]}
           set -e
           echo "TEST_EXIT_CODE=$test_exit" >> "$GITHUB_ENV"
+          if [ "$test_exit" != "0" ]; then
+            grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/logs/testDebugUnitTest.log" | tail -n 30 | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/}
+              line=${line//$'\n'/'%0A'}
+              echo "::error title=Gradle Test Failure::$line"
+            done
+          fi
 
       - name: Parse and Report Unit Test Results
         shell: bash
@@ -83,7 +91,7 @@ jobs:
           import glob
           import xml.etree.ElementTree as ET
 
-          xml_files = glob.glob("app/build/test-results/testDebugUnitTest/*.xml")
+          xml_files = glob.glob("app/build/test-results/**/*.xml", recursive=True)
           total_tests = 0
           total_failures = 0
           total_errors = 0
@@ -110,18 +118,27 @@ jobs:
                   print(f"Error parsing {f}: {e}")
 
           passed = total_tests - (total_failures + total_errors + total_skipped)
+          summary_msg = f"Unit Tests: {total_tests} total, {passed} passed, {total_failures + total_errors} failed, {total_skipped} skipped."
+          print(f"::notice title=Unit Test Summary::{summary_msg}")
           print("==================================================")
-          print("UNIT TEST SUMMARY:")
-          print(f"Total tests:   {total_tests}")
-          print(f"Passed tests:  {passed}")
-          print(f"Failed tests:  {total_failures + total_errors}")
-          print(f"Skipped tests: {total_skipped}")
+          print(summary_msg)
           print("==================================================")
+
+          summary_file = os.environ.get('GITHUB_STEP_SUMMARY')
+          if summary_file:
+              with open(summary_file, 'a') as sf:
+                  sf.write(f"### Unit Tests Summary\n- **Total**: {total_tests}\n- **Passed**: {passed}\n- **Failed**: {total_failures + total_errors}\n- **Skipped**: {total_skipped}\n\n")
+
           if failed_cases:
               print("FAILED TEST CASES:")
               for fc in failed_cases:
+                  print(f"::error title=Test Failed::{fc}")
                   print(f"  - {fc}")
-              print("==================================================")
+              if summary_file:
+                  with open(summary_file, 'a') as sf:
+                      sf.write("#### Failed Tests:\n")
+                      for fc in failed_cases:
+                          sf.write(f"- `{fc}`\n")
           PY
 
       - name: Run Android Lint (:app:lintDebug)
@@ -135,6 +152,14 @@ jobs:
           lint_exit=${PIPESTATUS[0]}
           set -e
           echo "LINT_EXIT_CODE=$lint_exit" >> "$GITHUB_ENV"
+          if [ "$lint_exit" != "0" ]; then
+            grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/logs/lintDebug.log" | tail -n 25 | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/}
+              line=${line//$'\n'/'%0A'}
+              echo "::error title=Gradle Lint Failure::$line"
+            done
+          fi
 
       - name: Parse and Report Android Lint Results
         shell: bash
@@ -151,23 +176,28 @@ jobs:
                   issues = root.findall('issue')
                   errors = [i for i in issues if i.attrib.get('severity') in ('Error', 'Fatal')]
                   warnings = [i for i in issues if i.attrib.get('severity') == 'Warning']
+                  summary_msg = f"Android Lint: {len(issues)} issues ({len(errors)} errors/fatal, {len(warnings)} warnings)."
+                  print(f"::notice title=Lint Summary::{summary_msg}")
                   print("==================================================")
-                  print("LINT SUMMARY:")
-                  print(f"Total issues:   {len(issues)}")
-                  print(f"Errors/Fatal:   {len(errors)}")
-                  print(f"Warnings:       {len(warnings)}")
+                  print(summary_msg)
                   print("==================================================")
+
+                  summary_file = os.environ.get('GITHUB_STEP_SUMMARY')
+                  if summary_file:
+                      with open(summary_file, 'a') as sf:
+                          sf.write(f"### Android Lint Summary\n- **Total Issues**: {len(issues)}\n- **Errors/Fatal**: {len(errors)}\n- **Warnings**: {len(warnings)}\n\n")
+
                   if errors:
                       print("LINT ERRORS:")
                       for err in errors[:25]:
                           loc = err.find('location')
                           loc_str = f"{loc.attrib.get('file', '')}:{loc.attrib.get('line', '')}" if loc is not None else ""
-                          print(f"  [{err.attrib.get('id')}] {err.attrib.get('message')} ({loc_str})")
+                          msg = f"[{err.attrib.get('id')}] {err.attrib.get('message')} ({loc_str})"
+                          print(f"::error title=Lint Error::{msg}")
                   if warnings:
                       print("LINT TOP WARNINGS:")
                       for w in warnings[:15]:
-                          print(f"  [{w.attrib.get('id')}] {w.attrib.get('message')}")
-                  print("==================================================")
+                          print(f"::warning title=Lint Warning::[{w.attrib.get('id')}] {w.attrib.get('message')}")
               except Exception as e:
                   print(f"Error parsing lint XML: {e}")
           else:
