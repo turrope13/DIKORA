@@ -74,7 +74,6 @@ android {
 val robolectricSdk: Configuration by configurations.creating
 
 dependencies {
-    "robolectricSdk"("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     "robolectricSdk"("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
     "robolectricSdk"("org.robolectric:android-all-instrumented:8.1.0-robolectric-4611349-i7")
     "robolectricSdk"("org.robolectric:android-all-instrumented:8.0.0_r4-robolectric-r1-i7")
