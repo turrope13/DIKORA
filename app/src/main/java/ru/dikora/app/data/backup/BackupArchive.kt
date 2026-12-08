@@ -755,7 +755,7 @@ class BackupArchiveManager(private val context: Context) {
                     val newPlaces = incomingPlaces.filter { it.id !in existingIds }
                     existing + newPlaces
                 }
-                store.savePlaces(finalPlaces)
+                store.updatePlaces { finalPlaces }
                 placesCount = incomingPlaces.size
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления мест: ${e.message}")
@@ -820,7 +820,7 @@ class BackupArchiveManager(private val context: Context) {
                         val mergedKits = existing.kits + incomingKits.filter { it.id !in existingKitIds }
                         GearSnapshot(mergedItems, mergedKits)
                     }
-                    gearStorage.write(finalSnapshot)
+                    gearStorage.update { finalSnapshot }
                     gearItemsCount = incomingItems.size
                     gearKitsCount = incomingKits.size
                 }
@@ -881,7 +881,7 @@ class BackupArchiveManager(private val context: Context) {
                         val existingIds = existing.map { it.id }.toSet()
                         existing + incomingPlans.filter { it.id !in existingIds }
                     }
-                    plannerStorage.write(finalPlans)
+                    plannerStorage.update { finalPlans }
                     plansCount = incomingPlans.size
                 }
             } catch (e: Exception) {
