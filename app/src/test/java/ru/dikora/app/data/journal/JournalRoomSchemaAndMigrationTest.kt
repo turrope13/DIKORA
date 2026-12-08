@@ -171,13 +171,13 @@ class JournalRoomSchemaAndMigrationTest {
         dao.insertPhoto(photo)
 
         assertEquals(1, dao.getEvents(outing.id).size)
-        assertEquals(1, dao.getPhotos(outing.id).size)
+        assertEquals(1, dao.getOutingPhotos(outing.id).size)
 
         // Deleting the outing removes event and photo rows via CASCADE
         dao.deleteOuting(outing.id)
         assertNull(dao.getOuting(outing.id))
         assertEquals(0, dao.getEvents(outing.id).size)
-        assertEquals(0, dao.getPhotos(outing.id).size)
+        assertEquals(0, dao.getOutingPhotos(outing.id).size)
     }
 
     @Test

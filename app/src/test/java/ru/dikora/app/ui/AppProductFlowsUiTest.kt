@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 import ru.dikora.app.AppTab
 import ru.dikora.app.MainActivity
 import ru.dikora.app.data.CoordinateDisplayFormat
-import ru.dikora.app.data.HuntOutcome
+import ru.dikora.app.data.journal.HuntOutcome
 import ru.dikora.app.data.InternalPlacePhotoStorage
 import ru.dikora.app.data.JournalPlaceVisitHistorySource
 import ru.dikora.app.data.LocalPlaceRepository
@@ -52,7 +52,6 @@ import ru.dikora.app.data.journal.JournalDatabase
 import ru.dikora.app.data.journal.JournalEventDraft
 import ru.dikora.app.data.journal.JournalEventType
 import ru.dikora.app.data.journal.JournalRepository
-import ru.dikora.app.data.journal.OutingDraft
 import ru.dikora.app.data.journal.OutingKind
 import ru.dikora.app.data.journal.OutingStatus
 import ru.dikora.app.data.planner.PlannerChecklistEntry
@@ -145,7 +144,7 @@ class AppProductFlowsUiTest {
             startedAt = 1_700_000_000_000L,
             place = place.name,
             note = "Ветер 3 м/с",
-            placeId = place.id
+            savedPlaceId = place.id
         )
         assertEquals(OutingStatus.ACTIVE, started.status)
         assertEquals(started.id, journalRepo.observeOpenOuting().first()?.id)
@@ -293,27 +292,40 @@ class AppProductFlowsUiTest {
         // 1. Create gear items
         val rod = gearRepo.saveItem(
             GearDraft(
+                id = null,
                 name = "Favorite Blue Bird",
-                category = GearCategory.FISHING_ROD,
+                category = GearCategory.RODS,
                 direction = GearDirection.FISHING,
+                photoFileName = null,
                 brand = "Favorite",
                 model = "BB-682SUL",
+                purchasedAt = null,
                 condition = GearCondition.EXCELLENT,
+                cost = 4500.0,
                 quantity = 1,
-                notes = "Ультралайт 0.5-5г"
-            )
+                description = "Ультралайт 0.5-5г",
+                notes = ""
+            ),
+            emptySet()
         ).getOrThrow()
 
         val reel = gearRepo.saveItem(
             GearDraft(
+                id = null,
                 name = "Shimano Sahara 1000",
-                category = GearCategory.FISHING_REEL,
+                category = GearCategory.REELS,
                 direction = GearDirection.FISHING,
+                photoFileName = null,
                 brand = "Shimano",
                 model = "Sahara C2000S",
+                purchasedAt = null,
                 condition = GearCondition.GOOD,
-                quantity = 1
-            )
+                cost = 6000.0,
+                quantity = 1,
+                description = "Катушка 1000",
+                notes = ""
+            ),
+            emptySet()
         ).getOrThrow()
 
         // 2. Create Kit and add items
