@@ -56,13 +56,10 @@ class KnowledgeV2ParserTest {
             .replace("\"requiredAssetIds\":[]", "\"requiredAssetIds\":[\"media:preview\"]")
             .replace("\"media\":[]", "\"media\":[$media]")
         val parsed = KnowledgeV2Parser.parse(json, fixedValidationContext()) as KnowledgeV2ParseResult.Success
-        if (parsed.catalog.articles.isEmpty()) {
-            throw AssertionError("articles is empty! Issues: " + parsed.report.issues.map { "${it.code} (${it.severity}) at ${it.path}: ${it.message}" })
-        }
-        val article = parsed.catalog.articles.single()
+        val article = parsed.decodedCatalog.articles.single()
 
-        assertEquals("en-US", parsed.catalog.synonyms.single().language)
-        assertEquals(1, parsed.catalog.sources.single().regionScopes.size)
+        assertEquals("en-US", parsed.decodedCatalog.synonyms.single().language)
+        assertEquals(1, parsed.decodedCatalog.sources.single().regionScopes.size)
         assertEquals("region:fi", article.regionScopes.single().id)
         assertEquals(SeasonId.WINTER, article.seasonality.single().seasonId)
         assertEquals(12, article.seasonality.single().startMonth ?: 0)
