@@ -18,13 +18,12 @@ import org.robolectric.annotation.Config
 import ru.dikora.app.data.gear.GearCategory
 import ru.dikora.app.data.gear.GearCondition
 import ru.dikora.app.data.gear.GearDirection
-import ru.dikora.app.data.gear.GearItemDraft
+import ru.dikora.app.data.gear.GearDraft
 import ru.dikora.app.data.gear.GearKitDraft
 import ru.dikora.app.data.gear.GearLoadResult
 import ru.dikora.app.data.gear.GearPhotoStorage
 import ru.dikora.app.data.gear.GearRepository
 import ru.dikora.app.data.gear.SharedPreferencesGearStorage
-import ru.dikora.app.data.journal.InternalJournalPhotoStore
 import ru.dikora.app.data.journal.JournalDatabase
 import ru.dikora.app.data.journal.JournalEventDraft
 import ru.dikora.app.data.journal.JournalEventType
@@ -34,8 +33,8 @@ import ru.dikora.app.data.journal.OutingKind
 import ru.dikora.app.data.journal.OutingStatus
 import ru.dikora.app.data.journal.StoredJournalPhoto
 import ru.dikora.app.data.planner.PlannerChecklistKind
-import ru.dikora.app.data.planner.PlannerDraft
 import ru.dikora.app.data.planner.PlannerLoadResult
+import ru.dikora.app.data.planner.PlannerPlanDraft
 import ru.dikora.app.data.planner.PlannerRepository
 import ru.dikora.app.data.planner.PlannerStatus
 import ru.dikora.app.data.planner.PlannerTripType
@@ -103,22 +102,39 @@ class CrossModuleScenariosTest {
 
         // 2. Create Gear Items and Kit
         val rod = gearRepo.saveItem(
-            GearItemDraft(
+            GearDraft(
+                id = null,
                 name = "Спиннинг 2.4м",
                 category = GearCategory.RODS,
                 direction = GearDirection.FISHING,
+                photoFileName = null,
                 brand = "Daiwa",
-                condition = GearCondition.EXCELLENT
+                model = "Ninja",
+                purchasedAt = null,
+                condition = GearCondition.EXCELLENT,
+                cost = 4500.0,
+                quantity = 1,
+                description = "Тест 5-20г",
+                notes = ""
             ),
             emptySet()
         ).getOrThrow().item
 
         val lure = gearRepo.saveItem(
-            GearItemDraft(
+            GearDraft(
+                id = null,
                 name = "Воблер Минноу 110",
                 category = GearCategory.LURES,
                 direction = GearDirection.FISHING,
-                condition = GearCondition.GOOD
+                photoFileName = null,
+                brand = "ZipBaits",
+                model = "Orbit",
+                purchasedAt = null,
+                condition = GearCondition.GOOD,
+                cost = 1200.0,
+                quantity = 1,
+                description = "Суспендер",
+                notes = ""
             ),
             emptySet()
         ).getOrThrow().item
@@ -133,14 +149,17 @@ class CrossModuleScenariosTest {
 
         // 3. Create Planner Plan linking the Place and the Gear Kit
         val plan = plannerRepo.save(
-            PlannerDraft(
+            PlannerPlanDraft(
+                id = null,
                 title = "Выезд на щуку",
                 type = PlannerTripType.FISHING,
-                start = System.currentTimeMillis() + 86_400_000L,
-                duration = 360,
+                startsAt = System.currentTimeMillis() + 86_400_000L,
+                durationMinutes = 360,
                 placeId = place.id,
                 notes = "Утренний клёв с рассвета",
-                goals = "Проверить глубокую бровку"
+                goals = "Проверить глубокую бровку",
+                status = PlannerStatus.DRAFT,
+                gearKitIds = emptySet()
             )
         ).getOrThrow()
         assertEquals(place.id, plan.placeId)
@@ -159,10 +178,10 @@ class CrossModuleScenariosTest {
 
         // 5. Mark items as completed and advance plan status
         plannerRepo.setChecklistCompleted(plan.id, task.id, true).getOrThrow()
-        val readyPlan = plannerRepo.setStatus(plan.id, PlannerStatus.READY_TO_GO).getOrThrow()
+        val preparingPlan = plannerRepo.setStatus(plan.id, PlannerStatus.PREPARING).getOrThrow()
 
-        assertEquals(PlannerStatus.READY_TO_GO, readyPlan.status)
-        assertTrue(readyPlan.checklist.single().isCompleted)
+        assertEquals(PlannerStatus.PREPARING, preparingPlan.status)
+        assertTrue(preparingPlan.checklist.single().isCompleted)
     }
 
     @Test
@@ -196,7 +215,7 @@ class CrossModuleScenariosTest {
         val catchEvent = journalRepo.addEvent(
             outing.id,
             JournalEventDraft(
-                type = JournalEventType.CATCH,
+                type = JournalEventType.FISHING_RESULT,
                 title = "Поимка голавля",
                 occurredAt = System.currentTimeMillis(),
                 fishSpecies = "Голавль",
@@ -224,7 +243,7 @@ class CrossModuleScenariosTest {
 
         // 5. Complete Outing
         journalRepo.completeOuting(outing.id, "Отличный выезд, протестировал новые микроколебалки")
-        val completed = journalRepo.getOutingDetails(outing.id)
+        val completed = journalRepo.loadOutingWithEventsForExport(outing.id)
         assertNotNull(completed)
         assertEquals(OutingStatus.COMPLETED, completed!!.outing.status)
         assertEquals(2, completed.events.size)
@@ -238,11 +257,20 @@ class CrossModuleScenariosTest {
     fun scenarioC_gearKitMultiMembershipAndIndependentDeletion() = runBlocking {
         // 1. Create a versatile gear item
         val knife = gearRepo.saveItem(
-            GearItemDraft(
+            GearDraft(
+                id = null,
                 name = "Нож универсальный",
                 category = GearCategory.TOOLS,
                 direction = GearDirection.UNIVERSAL,
-                condition = GearCondition.EXCELLENT
+                photoFileName = null,
+                brand = "Mora",
+                model = "Companion",
+                purchasedAt = null,
+                condition = GearCondition.EXCELLENT,
+                cost = 1800.0,
+                quantity = 1,
+                description = "Нержавеющая сталь",
+                notes = ""
             ),
             emptySet()
         ).getOrThrow().item
@@ -279,10 +307,17 @@ class CrossModuleScenariosTest {
     fun scenarioD_plannerToJournalLinkingAndSafeCancellation() = runBlocking {
         // 1. Create a Plan
         val plan = plannerRepo.save(
-            PlannerDraft(
+            PlannerPlanDraft(
+                id = null,
                 title = "Осенняя охота",
                 type = PlannerTripType.HUNTING,
-                start = System.currentTimeMillis() + 100_000L
+                startsAt = System.currentTimeMillis() + 100_000L,
+                durationMinutes = 240,
+                placeId = null,
+                notes = "",
+                goals = "",
+                status = PlannerStatus.PLANNED,
+                gearKitIds = emptySet()
             )
         ).getOrThrow()
 
@@ -296,16 +331,8 @@ class CrossModuleScenariosTest {
         )
 
         // 3. Link Outing to Plan
-        val linkedPlan = plannerRepo.save(
-            PlannerDraft(
-                id = plan.id,
-                title = plan.title,
-                type = plan.type,
-                start = plan.startsAt,
-                duration = plan.durationMinutes,
-                linkedOutingIds = listOf(outing.id)
-            )
-        ).getOrThrow()
+        plannerRepo.linkOutingToPlan(plan.id, outing.id).getOrThrow()
+        val linkedPlan = (plannerRepo.load() as PlannerLoadResult.Success).plans.single { it.id == plan.id }
         assertTrue(linkedPlan.linkedOutingIds.contains(outing.id))
 
         // 4. Cancel the Plan
@@ -313,7 +340,7 @@ class CrossModuleScenariosTest {
         assertEquals(PlannerStatus.CANCELLED, cancelledPlan.status)
 
         // 5. Verify the Outing in JOURNAL is completely untouched
-        val outingDetails = journalRepo.getOutingDetails(outing.id)
+        val outingDetails = journalRepo.loadOutingWithEventsForExport(outing.id)
         assertNotNull(outingDetails)
         assertEquals(outing.id, outingDetails!!.outing.id)
         assertEquals(OutingStatus.ACTIVE, outingDetails.outing.status)
@@ -336,21 +363,36 @@ class CrossModuleScenariosTest {
         localStore.updatePlaces { listOf(place) }
 
         val gear = gearRepo.saveItem(
-            GearItemDraft(
+            GearDraft(
+                id = null,
                 name = "Катушка 3000",
                 category = GearCategory.REELS,
                 direction = GearDirection.FISHING,
-                brand = "Shimano"
+                photoFileName = null,
+                brand = "Shimano",
+                model = "Catana",
+                purchasedAt = null,
+                condition = GearCondition.GOOD,
+                cost = 3200.0,
+                quantity = 1,
+                description = "",
+                notes = ""
             ),
             emptySet()
         ).getOrThrow().item
 
         val plan = plannerRepo.save(
-            PlannerDraft(
+            PlannerPlanDraft(
+                id = null,
                 title = "План до перезапуска",
                 type = PlannerTripType.FISHING,
-                start = 2_000_000L,
-                placeId = place.id
+                startsAt = 2_000_000L,
+                durationMinutes = 180,
+                placeId = place.id,
+                notes = "",
+                goals = "",
+                status = PlannerStatus.PLANNED,
+                gearKitIds = emptySet()
             )
         ).getOrThrow()
 
@@ -392,7 +434,7 @@ class CrossModuleScenariosTest {
             assertEquals(place.id, reloadedPlan.placeId)
 
             // 6. Verify JOURNAL outing persisted and remains open/active
-            val reloadedOuting = newJournalRepo.activeOuting().first()
+            val reloadedOuting = newJournalRepo.observeOpenOuting().first()
             assertNotNull(reloadedOuting)
             assertEquals(outing.id, reloadedOuting!!.id)
             assertEquals(OutingStatus.ACTIVE, reloadedOuting.status)
