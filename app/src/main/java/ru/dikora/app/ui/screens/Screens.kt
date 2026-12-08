@@ -482,7 +482,7 @@ fun HomeScreen(
             SectionHeader(
                 title = "Мои планы",
                 actionText = "Все планы →",
-                onActionClick = { onNavigate(AppTab.PLANNER) }
+                onActionClick = { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }
             )
             Spacer(Modifier.height(8.dp))
 
@@ -635,7 +635,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ActionCard(
-                    icon = Icons.Rounded.PhotoCamera,
+                    icon = Icons.Rounded.Add,
                     title = "Добавить\nнаблюдение",
                     onClick = onOpenWeather,
                     modifier = Modifier.weight(1f)
