@@ -77,36 +77,70 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP"
           set +e
-          ./gradlew --no-daemon --stacktrace --console=plain \
+          ./gradlew --no-daemon --stacktrace --continue --console=plain \
             :app:testDebugUnitTest \
             :app:lintDebug \
             :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
           BUILD_EXIT=${PIPESTATUS[0]}
           set -e
+          echo "BUILD_EXIT_CODE=$BUILD_EXIT" >> $GITHUB_ENV
+
+          echo "=== Inspecting Unit Test XML Results ==="
+          python3 - <<'PY'
+          import glob, os
+          import xml.etree.ElementTree as ET
+
+          xml_files = glob.glob("app/build/test-results/**/*.xml", recursive=True)
+          total_tests = 0
+          total_failures = 0
+          total_errors = 0
+          total_skipped = 0
+          failed_cases = []
+
+          for f in sorted(xml_files):
+              try:
+                  tree = ET.parse(f)
+                  root = tree.getroot()
+                  total_tests += int(root.attrib.get('tests', 0))
+                  total_failures += int(root.attrib.get('failures', 0))
+                  total_errors += int(root.attrib.get('errors', 0))
+                  total_skipped += int(root.attrib.get('skipped', 0))
+                  for testcase in root.findall('testcase'):
+                      failure = testcase.find('failure')
+                      error = testcase.find('error')
+                      if failure is not None or error is not None:
+                          classname = testcase.attrib.get('classname', 'unknown')
+                          name = testcase.attrib.get('name', 'unknown')
+                          msg = (failure.attrib.get('message') if failure is not None else error.attrib.get('message', ''))
+                          text = (failure.text if failure is not None and failure.text else (error.text if error is not None else ''))
+                          first_stack = text.strip().split('\n')[0] if text else ''
+                          failed_cases.append(f"{classname}#{name}: {msg} -> {first_stack}")
+              except Exception as e:
+                  print(f"Error parsing {f}: {e}")
+
+          passed = total_tests - (total_failures + total_errors + total_skipped)
+          print(f"::notice title=Unit Test Count::Total: {total_tests}, Passed: {passed}, Failed: {total_failures + total_errors}, Skipped: {total_skipped}")
+
+          if failed_cases:
+              print(f"::error title=Unit Tests Failed::{len(failed_cases)} test(s) failed!")
+              for fc in failed_cases:
+                  fc_clean = fc.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                  print(f"::error title=Test Failure::{fc_clean}")
+          PY
 
           if [ "$BUILD_EXIT" -ne 0 ]; then
-            echo "::error title=Gradle Build Failed::Gradle returned exit code $BUILD_EXIT"
-            grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/gradle-build.log" | tail -n 35 | while IFS= read -r line; do
-              line=${line//'%'/'%25'}
-              line=${line//$'\r'/}
-              line=${line//$'\n'/'%0A'}
-              echo "::error title=Gradle Diagnostics::$line"
-            done
-            echo "### Gradle Build Log Tail" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-            tail -n 80 "$RUNNER_TEMP/gradle-build.log" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-            exit "$BUILD_EXIT"
+            echo "::warning title=Gradle Build Status::Gradle finished with non-zero exit code $BUILD_EXIT"
           fi
 
       - name: Verify APK Integrity, JNI, Signature and Metadata
+        if: always()
         run: |
           set -e
           echo "=== Locating built APK ==="
           APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
           if [ ! -f "$APK_FILE" ]; then
-            echo "ERROR: APK not found at $APK_FILE!"
-            exit 1
+            echo "WARNING: APK not found at $APK_FILE!"
+            exit 0
           fi
 
           FILE_SIZE=$(wc -c < "$APK_FILE" | tr -d ' ')
@@ -156,6 +190,7 @@ jobs:
           cp "$APK_FILE" "app/build/outputs/apk/debug/DIKORA-1.1.0-debug.apk"
 
       - name: Upload APK Artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dikora-debug-apk
@@ -174,3 +209,11 @@ jobs:
             app/build/reports/
             app/build/test-results/
           retention-days: 14
+
+      - name: Validate Final Pipeline Exit Code
+        run: |
+          if [ "$BUILD_EXIT_CODE" -ne 0 ]; then
+            echo "::error title=Pipeline Failure::Build or tests completed with exit code $BUILD_EXIT_CODE"
+            exit "$BUILD_EXIT_CODE"
+          fi
+          echo "Pipeline finished successfully!"
