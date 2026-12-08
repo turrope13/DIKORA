@@ -6,7 +6,8 @@ import java.util.UUID
 class AiRepository(
     private val storage: AiStorage,
     private val gateway: AiContextGateway,
-    private val engine: AiLocalEngine = AiLocalEngine()
+    private val engine: AiLocalEngine = AiLocalEngine(),
+    private val actionEngine: AiActionEngine = gateway.createActionEngine()
 ) {
     fun load(): AiLoadResult = storage.load()
 
@@ -52,6 +53,78 @@ class AiRepository(
         snapshot.copy(conversations = snapshot.conversations.map { if (it.id == conversationId) changed else it })
     }
 
+    suspend fun applyActionDraft(conversationId: String, messageId: String): Result<String> {
+        val before = (storage.load() as? AiLoadResult.Success)?.snapshot
+            ?: return Result.failure(IllegalStateException("Не удалось прочитать историю AI."))
+        val conversation = before.conversations.singleOrNull { it.id == conversationId }
+            ?: return Result.failure(IllegalStateException("Диалог не найден."))
+        val message = conversation.messages.singleOrNull { it.id == messageId }
+            ?: return Result.failure(IllegalStateException("Сообщение не найдено."))
+        val draft = message.actionDraft
+            ?: return Result.failure(IllegalStateException("В сообщении нет черновика действия."))
+
+        if (draft.status == ActionDraftStatus.APPLIED) {
+            return Result.failure(IllegalStateException("Это действие уже было применено."))
+        }
+        if (draft.status == ActionDraftStatus.DISMISSED) {
+            return Result.failure(IllegalStateException("Отклонённое действие нельзя применить."))
+        }
+
+        val result = actionEngine.applyDraft(draft)
+        if (result.isSuccess) {
+            val updatedDraft = when (draft) {
+                is AiActionDraft.GearKit -> draft.copy(status = ActionDraftStatus.APPLIED)
+                is AiActionDraft.Checklist -> draft.copy(status = ActionDraftStatus.APPLIED)
+                is AiActionDraft.MapPlaceDraft -> draft.copy(status = ActionDraftStatus.APPLIED)
+                is AiActionDraft.JournalDraft -> draft.copy(status = ActionDraftStatus.APPLIED)
+            }
+            storage.update { latest ->
+                val current = latest.conversations.singleOrNull { it.id == conversationId } ?: return@update latest
+                val updatedMessages = current.messages.map {
+                    if (it.id == messageId) it.copy(actionDraft = updatedDraft) else it
+                }
+                latest.copy(conversations = latest.conversations.map {
+                    if (it.id == conversationId) current.copy(messages = updatedMessages) else it
+                })
+            }
+        }
+        return result
+    }
+
+    suspend fun dismissActionDraft(conversationId: String, messageId: String): Result<Unit> {
+        val before = (storage.load() as? AiLoadResult.Success)?.snapshot
+            ?: return Result.failure(IllegalStateException("Не удалось прочитать историю AI."))
+        val conversation = before.conversations.singleOrNull { it.id == conversationId }
+            ?: return Result.failure(IllegalStateException("Диалог не найден."))
+        val message = conversation.messages.singleOrNull { it.id == messageId }
+            ?: return Result.failure(IllegalStateException("Сообщение не найдено."))
+        val draft = message.actionDraft
+            ?: return Result.failure(IllegalStateException("В сообщении нет черновика действия."))
+
+        if (draft.status == ActionDraftStatus.APPLIED) {
+            return Result.failure(IllegalStateException("Уже применённое действие нельзя отклонить."))
+        }
+
+        storage.update { latest ->
+            val current = latest.conversations.singleOrNull { it.id == conversationId } ?: return@update latest
+            val updatedMessages = current.messages.map { msg ->
+                if (msg.id == messageId && msg.actionDraft != null) {
+                    val dismissedDraft = when (val d = msg.actionDraft) {
+                        is AiActionDraft.GearKit -> d.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.Checklist -> d.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.MapPlaceDraft -> d.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.JournalDraft -> d.copy(status = ActionDraftStatus.DISMISSED)
+                    }
+                    msg.copy(actionDraft = dismissedDraft)
+                } else msg
+            }
+            latest.copy(conversations = latest.conversations.map {
+                if (it.id == conversationId) current.copy(messages = updatedMessages) else it
+            })
+        }
+        return Result.success(Unit)
+    }
+
     suspend fun ask(conversationId: String, prompt: String, mode: AiMode): AiWriteResult {
         val question = sanitizeAiText(prompt).trim()
         require(question.isNotBlank()) { "Напиши вопрос." }
@@ -69,7 +142,7 @@ class AiRepository(
         val user = AiMessage(role = AiMessageRole.USER, text = question, createdAt = now)
         val answerText = answer.text + if (answer.insufficientData) "\n\nОграничение: данных мало или результат неполный; не делай уверенный вывод." else ""
         val response = AiMessage(role = AiMessageRole.ASSISTANT, text = sanitizeAiText(answerText, AiStorage.MAX_MESSAGE_LENGTH), createdAt = now + 1,
-            sources = answer.sources.take(AiStorage.MAX_SOURCES), evidenceSummary = sanitizeAiText(answer.evidenceSummary, 500))
+            sources = answer.sources.take(AiStorage.MAX_SOURCES), evidenceSummary = sanitizeAiText(answer.evidenceSummary, 500), actionDraft = answer.actionDraft)
         return storage.update { latest ->
             val current = latest.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог удалён до сохранения ответа.")
             require(current.messages == conversation.messages) { "Диалог изменился во время поиска. Перечитай его перед следующим запросом." }

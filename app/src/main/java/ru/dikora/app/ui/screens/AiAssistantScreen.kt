@@ -62,6 +62,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
+import ru.dikora.app.data.ai.ActionDraftStatus
+import ru.dikora.app.data.ai.AiActionDraft
 import ru.dikora.app.data.ai.AiAnswerRating
 import ru.dikora.app.data.ai.AiConversation
 import ru.dikora.app.data.ai.AiLaunchContext
@@ -104,6 +106,16 @@ fun AiAssistantScreen(
     var insightLoading by remember { mutableStateOf(false) }
     var insightUpdatedAt by remember { mutableStateOf<Long?>(null) }
     var mutationLoading by remember { mutableStateOf(false) }
+    var actionNotice by remember { mutableStateOf<String?>(null) }
+
+    fun reloadSnapshot() {
+        scope.launch {
+            when (val res = withContext(Dispatchers.IO) { repository.load() }) {
+                is AiLoadResult.Success -> snapshot = res.snapshot
+                is AiLoadResult.Failure -> error = res.message
+            }
+        }
+    }
 
     LaunchedEffect(launchContext) {
         if (launchContext.module != null || launchContext.recordId != null) {
@@ -241,12 +253,24 @@ fun AiAssistantScreen(
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
-                        "Найди статьи о следах животных" to AiMode.KNOWLEDGE,
+                        "Как ловить щуку на спиннинг?" to AiMode.LOCAL,
+                        "Собрать чеклист снаряжения" to AiMode.TRIP,
                         "Покажи мои последние выезды" to AiMode.DATA,
-                        "Что осталось подготовить к поездке?" to AiMode.TRIP,
-                        "Что есть для рыбалки?" to AiMode.GEAR,
-                        "Проверь заполненность плана безопасности" to AiMode.SAFETY
+                        "Что делать при встрече с медведем?" to AiMode.SAFETY,
+                        "Проверь снаряжение к рыбалке" to AiMode.GEAR
                     ).forEach { (prompt, mode) -> TextButton(onClick = { selectedMode = mode; send(prompt) }, enabled = !processing) { Text(prompt, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+                }
+                actionNotice?.let { notice ->
+                    Surface(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        shape = DikoraTokens.cardRadius,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(notice, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { actionNotice = null }) { Text("✕") }
+                        }
+                    }
                 }
                 if (conversation == null || conversation.messages.isEmpty()) {
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(DikoraTokens.pageGutter)) {
@@ -276,7 +300,26 @@ fun AiAssistantScreen(
                                 onCopy = { clipboard.setText(AnnotatedString(message.text)) },
                                 onSource = onOpenSource,
                                 onRate = { rating -> runWrite({ repository.rateAnswer(conversation.id, message.id, rating) }) },
-                                onOpenPrivacy = { showPrivacy = true }
+                                onOpenPrivacy = { showPrivacy = true },
+                                onApplyAction = { draft ->
+                                    scope.launch {
+                                        mutationLoading = true
+                                        val res = withContext(Dispatchers.IO) { repository.applyActionDraft(conversation.id, message.id) }
+                                        mutationLoading = false
+                                        if (res.isSuccess) {
+                                            actionNotice = res.getOrNull()
+                                            reloadSnapshot()
+                                        } else {
+                                            error = res.exceptionOrNull()?.message ?: "Не удалось применить действие"
+                                        }
+                                    }
+                                },
+                                onDismissAction = { draft ->
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { repository.dismissActionDraft(conversation.id, message.id) }
+                                        reloadSnapshot()
+                                    }
+                                }
                             )
                         }
                         if (processing) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp); Text("  Идёт реальный локальный поиск…", style = MaterialTheme.typography.bodySmall) } }
@@ -411,15 +454,26 @@ private fun AiMessageCard(
     onCopy: () -> Unit,
     onSource: (AiSource) -> Unit,
     onRate: (AiAnswerRating) -> Unit,
-    onOpenPrivacy: () -> Unit = {}
+    onOpenPrivacy: () -> Unit = {},
+    onApplyAction: (AiActionDraft) -> Unit = {},
+    onDismissAction: (AiActionDraft) -> Unit = {}
 ) {
     val user = message.role == AiMessageRole.USER
     val hasPrivacySuggestion = !user && (message.text.contains("настройк", ignoreCase = true) && message.text.contains("приватн", ignoreCase = true))
 
     Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
-            Text(if (user) "Ты" else "DIKORA AI · локальные правила", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Text(if (user) "Ты" else "DIKORA AI 2.0 · Экспертная система", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Text(message.text, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium)
+
+            message.actionDraft?.let { draft ->
+                ActionDraftCard(
+                    draft = draft,
+                    onApply = { onApplyAction(draft) },
+                    onDismiss = { onDismissAction(draft) }
+                )
+            }
+
             if (!user) {
                 if (hasPrivacySuggestion) {
                     TextButton(onClick = onOpenPrivacy, modifier = Modifier.padding(top = 4.dp)) {
@@ -434,6 +488,118 @@ private fun AiMessageCard(
                     TextButton(onClick = onCopy) { Icon(Icons.Rounded.ContentCopy, null); Text("Копировать") }
                     TextButton(onClick = { onRate(AiAnswerRating.USEFUL) }) { Text(if (message.rating == AiAnswerRating.USEFUL) "✓ Полезно" else "Полезно") }
                     TextButton(onClick = { onRate(AiAnswerRating.NOT_USEFUL) }) { Text(if (message.rating == AiAnswerRating.NOT_USEFUL) "✓ Не помогло" else "Не помогло") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionDraftCard(
+    draft: AiActionDraft,
+    onApply: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        shape = DikoraTokens.cardRadius,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+        tonalElevation = 2.dp
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Действие: ${draft.title}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                when (draft.status) {
+                    ActionDraftStatus.PENDING -> {
+                        Surface(
+                            shape = DikoraTokens.cardRadius,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                "Черновик",
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    ActionDraftStatus.APPLIED -> {
+                        Surface(
+                            shape = DikoraTokens.cardRadius,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                "✓ Применено",
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    ActionDraftStatus.DISMISSED -> {
+                        Text(
+                            "Отклонено",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
+
+            when (draft) {
+                is AiActionDraft.GearKit -> {
+                    Text("Категория: ${draft.category}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    draft.items.take(6).forEach { item ->
+                        Text("• $item", style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (draft.items.size > 6) {
+                        Text("… и ещё ${draft.items.size - 6} элементов", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                is AiActionDraft.Checklist -> {
+                    Text("Чеклист для: ${draft.category}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    draft.items.take(6).forEach { item ->
+                        Text("☐ $item", style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (draft.items.size > 6) {
+                        Text("… и ещё ${draft.items.size - 6} пунктов", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                is AiActionDraft.MapPlaceDraft -> {
+                    Text("Категория места: ${draft.category}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    Text(draft.description, style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                is AiActionDraft.JournalDraft -> {
+                    Text(draft.notes, style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            if (draft.status == ActionDraftStatus.PENDING) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Отклонить", style = MaterialTheme.typography.labelMedium)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = onApply) {
+                        Text("Применить в приложение", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }

@@ -23,7 +23,8 @@ data class AiMessage(
     val createdAt: Long = System.currentTimeMillis(),
     val sources: List<AiSource> = emptyList(),
     val evidenceSummary: String = "",
-    val rating: AiAnswerRating? = null
+    val rating: AiAnswerRating? = null,
+    val actionDraft: AiActionDraft? = null
 )
 
 enum class AiMessageRole { USER, ASSISTANT }
@@ -66,7 +67,8 @@ data class AiAnswer(
     val nextActions: List<String> = emptyList(),
     val mode: AiMode,
     val insufficientData: Boolean = false,
-    val insightKey: String? = null
+    val insightKey: String? = null,
+    val actionDraft: AiActionDraft? = null
 )
 
 /** No cloud implementation exists. Implementations must require a separate, explicit consent path. */

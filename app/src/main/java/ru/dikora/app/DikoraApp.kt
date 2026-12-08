@@ -1492,51 +1492,9 @@ private fun MainShell(
 }
 
 @Composable
-private fun DikoraBottomNavigation(selectedTab: AppTab, onSelectTab: (AppTab) -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
-        shadowElevation = 4.dp
-    ) {
-        NavigationBar(
-            containerColor = Color.Transparent,
-            tonalElevation = 0.dp
-        ) {
-            AppTab.entries.forEach { tab ->
-                val selected = selectedTab == tab
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { onSelectTab(tab) },
-                    icon = { Icon(tab.icon, contentDescription = tab.title) },
-                    label = {
-                        Text(
-                            tab.title,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                )
-            }
-        }
-    }
-}
+private fun DikoraBottomNavigation(selectedTab: AppTab, onSelectTab: (AppTab) -> Unit) =
+    ru.dikora.app.ui.theme.DikoraBottomNavigation(selectedTab = selectedTab, onSelectTab = onSelectTab)
 
 @Composable
-fun LogoMark(size: androidx.compose.ui.unit.Dp, inverse: Boolean = false) {
-    val background = if (inverse) DikoraPalette.WarmIvory else DikoraPalette.ForestGreen
-    val foreground = if (inverse) DikoraPalette.ForestGreen else DikoraPalette.WarmIvory
-    Box(
-        modifier = Modifier.size(size).background(background, RoundedCornerShape(size * 0.29f)),
-        contentAlignment = Alignment.Center
-    ) {
-        Text("D", color = foreground, fontSize = (size.value * 0.62f).sp, fontWeight = FontWeight.Black, lineHeight = (size.value * 0.72f).sp)
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = size * 0.16f, bottom = size * 0.14f).size(size * 0.12f).background(DikoraPalette.LimeAccent, CircleShape))
-    }
-}
+fun LogoMark(size: androidx.compose.ui.unit.Dp, inverse: Boolean = false) =
+    ru.dikora.app.ui.theme.LogoMark(size = size, inverse = inverse)

@@ -8,7 +8,9 @@ import java.time.ZoneId
 import java.util.Locale
 
 /** Deterministic local rules/search. It is deliberately not presented as a generative language model. */
-class AiLocalEngine {
+class AiLocalEngine(
+    private val dialogueEngine: AiDialogueEngine = AiDialogueEngine()
+) {
     fun answer(question: String, selectedMode: AiMode, launch: AiLaunchContext, context: AiContextRead, previousUserTurns: List<String> = emptyList()): AiAnswer {
         val clean = sanitizeAiText(question, 1_500).trim()
         if (clean.isBlank()) return unsupported(selectedMode, "Напиши вопрос, чтобы я мог выполнить локальный поиск.")
@@ -44,11 +46,30 @@ class AiLocalEngine {
                 insufficientData = true
             )
         }
-        if (chosen == null) return unsupported(selectedMode, "Не получилось надёжно определить тему. Я отвечаю только поиском и правилами по локальным данным и энциклопедии. Уточни модуль или тип записи.", context)
+        if (chosen == null) {
+            return dialogueEngine.processQuery(
+                rawQuery = expanded,
+                recentMessages = previousUserTurns.map { AiMessage(role = AiMessageRole.USER, text = it) },
+                contextRecords = context.records,
+                isPersonalDataEnabled = context.isPersonalDataEnabled,
+                activeMode = selectedMode
+            )
+        }
         val rows = context.records.filter { it.module == chosen }
         if (rows.isEmpty()) {
             val suffix = context.warnings.firstOrNull { it.startsWith(chosen.label) }?.let { "\nИсточник недоступен: $it" }.orEmpty()
-            return unsupported(selectedMode, "В разрешённых локальных данных ${chosen.label} подходящих записей нет. Я не могу придумать ответ.$suffix", context)
+            return dialogueEngine.processQuery(
+                rawQuery = expanded,
+                recentMessages = previousUserTurns.map { AiMessage(role = AiMessageRole.USER, text = it) },
+                contextRecords = context.records,
+                isPersonalDataEnabled = context.isPersonalDataEnabled,
+                activeMode = selectedMode
+            ).let { res ->
+                res.copy(
+                    text = "${res.text}\n\n(В модуле ${chosen.label} локальных записей нет.$suffix)",
+                    insufficientData = true
+                )
+            }
         }
         if (chosen == AiModule.WEATHER && listOf("прогноз", "сейчас", "сегодня", "завтра", "текущая погода").any { expanded.contains(it, true) }) {
             val savedForecasts = rows.filter { it.kind == "forecast" }.sortedByDescending { it.date }.take(3)
@@ -493,6 +514,21 @@ class AiLocalEngine {
             else add("Открыть настройки приватности")
         }
 
+        val actionDraft = if (clean.contains("собери") || clean.contains("комплект") || clean.contains("чеклист") || clean.contains("список")) {
+            AiActionDraft.Checklist(
+                title = "Чеклист сборов на рыбалку",
+                category = "Рыбалка",
+                items = listOf(
+                    "Удилище и катушка со свежим шнуром",
+                    "Коробка с приманками (воблеры, блесны, джиг)",
+                    "Поводки металлические и флюорокарбон",
+                    "Аптечка, нож, мультитул, налобный фонарь",
+                    "Непродуваемая мембранная куртка",
+                    "Питьевая вода и термос"
+                )
+            )
+        } else null
+
         val text = personalGearSection + knowledgeSection +
             "\n\nОтвет сформирован детерминированным локальным движком по локальным записям и справочнику. Это не генеративная нейросеть; данные не передаются в сеть."
 
@@ -502,7 +538,8 @@ class AiLocalEngine {
             evidenceSummary = "Локальные правила DIKORA. Использованы ${if (gearAllowed) "данные GEAR и " else ""}проверенные карточки справочника KNOWLEDGE.",
             nextActions = actions,
             mode = mode,
-            insufficientData = !gearAllowed
+            insufficientData = !gearAllowed,
+            actionDraft = actionDraft
         )
     }
 

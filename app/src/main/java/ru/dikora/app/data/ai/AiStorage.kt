@@ -76,6 +76,7 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
         .put("id", id).put("role", role.name).put("text", sanitizeAiText(text, MAX_MESSAGE_LENGTH))
         .put("createdAt", createdAt).put("evidenceSummary", sanitizeAiText(evidenceSummary, 500))
         .put("rating", rating?.name ?: JSONObject.NULL)
+        .put("actionDraft", actionDraft?.toJson() ?: JSONObject.NULL)
         .put("sources", JSONArray().apply { sources.forEach { source ->
             put(JSONObject().put("module", source.module.name).put("id", source.id).put("title", sanitizeAiText(source.title, 120)).put("detail", sanitizeAiText(source.detail, 240)))
         } })
@@ -107,6 +108,8 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
 
     private fun JSONObject.toMessage(): AiMessage {
         val sourceRows = optJSONArray("sources") ?: throw JSONException("Источники сообщения повреждены.")
+        val draftJson = optJSONObject("actionDraft")
+        val draft = draftJson?.let { AiActionDraft.fromJson(it) }
         return AiMessage(
             id = requiredString("id"), role = enumValue(requiredString("role")), text = requiredString("text", allowBlank = true),
             createdAt = requiredLong("createdAt"), evidenceSummary = requiredString("evidenceSummary", allowBlank = true),
@@ -114,7 +117,8 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
             sources = buildList { for (i in 0 until sourceRows.length()) {
                 val s = sourceRows.optJSONObject(i) ?: throw JSONException("Источник №${i + 1} повреждён.")
                 add(AiSource(enumValue(s.requiredString("module")), s.requiredString("id"), s.requiredString("title"), s.requiredString("detail", allowBlank = true)))
-            } }
+            } },
+            actionDraft = draft
         )
     }
 

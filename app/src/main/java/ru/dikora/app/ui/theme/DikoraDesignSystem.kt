@@ -3,14 +3,20 @@ package ru.dikora.app.ui.theme
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,8 +28,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
@@ -36,6 +54,9 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -48,14 +69,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -63,19 +90,22 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 object DikoraPalette {
-    val ForestGreen = Color(0xFF123D2B)
+    val ForestGreen = Color(0xFF1E3A2B) // Reference primary deep pine green (#1E3A2B / #243927)
     val NatureGreen = Color(0xFF367B35)
     val LimeAccent = Color(0xFFA3CC35)
-    val WarmIvory = Color(0xFFF1EEDD)
-    val DeepInk = Color(0xFF141F18)
+    val WarmIvory = Color(0xFFF4F0E8) // Reference screen background (#F4F0E8)
+    val PaleSage = Color(0xFFE2ECE0) // Reference module quick access background (#E2ECE0)
+    val SageBadge = Color(0xFFCFDFBD) // Reference days status badge (#CFDFBD)
+    val DarkQuickAction = Color(0xFF28462D) // Reference quick action tile (#28462D)
+    val DeepInk = Color(0xFF1E201F) // Reference headline text (#1E201F)
     val DarkBackground = Color(0xFF0E1712)
     val DarkSurface = Color(0xFF16231B)
     val DarkElevatedSurface = Color(0xFF1E2F25)
     val DarkSurfaceVariant = Color(0xFF273C30)
-    val LightSurface = Color(0xFFFAF9F4)
+    val LightSurface = Color(0xFFFFFFFF)
     val LightElevatedSurface = Color(0xFFFFFFFF)
-    val LightBorder = Color(0xFFC4CDC0)
-    val MutedGreen = Color(0xFF4A5A4D)
+    val LightBorder = Color(0xFFE2E9DE)
+    val MutedGreen = Color(0xFF5A6E5F)
     val LandscapeSky = Color(0xFF567B76)
     val LandscapeHorizon = Color(0xFFB5B998)
     val LandscapeSun = Color(0xFFE6D49A)
@@ -87,24 +117,26 @@ object DikoraPalette {
 }
 
 object DikoraTokens {
-    val pageGutter = 20.dp
+    val pageGutter = 16.dp
     val pageGutterCompact = 16.dp
-    val headerGutter = 12.dp
+    val headerGutter = 16.dp
     val spaceTight = 4.dp
     val spaceSmall = 8.dp
     val spaceMedium = 16.dp
-    val spaceLarge = 24.dp
-    val spaceXLarge = 32.dp
+    val spaceLarge = 20.dp
+    val spaceXLarge = 28.dp
     val controlHeight = 52.dp
-    val heroMinimumHeight = 250.dp
+    val heroMinimumHeight = 236.dp
     val touchTarget = 48.dp
     val iconSmall = 18.dp
     val iconMedium = 24.dp
+    val iconLarge = 28.dp
     val cardRadius = RoundedCornerShape(20.dp)
-    val cardRadiusLarge = RoundedCornerShape(26.dp)
+    val cardRadiusLarge = RoundedCornerShape(24.dp)
+    val tileRadius = RoundedCornerShape(18.dp)
     val controlRadius = RoundedCornerShape(14.dp)
     val subtleRadius = RoundedCornerShape(12.dp)
-    val heroRadius = RoundedCornerShape(30.dp)
+    val heroRadius = RoundedCornerShape(24.dp)
     val pillRadius = CircleShape
 }
 
@@ -270,20 +302,176 @@ fun DikoraClickableCard(onClick: () -> Unit, modifier: Modifier = Modifier, cont
 }
 
 // ==========================================
-// UNIFIED DESIGN SYSTEM (STAGE 38)
+// UNIFIED DESIGN SYSTEM (STAGE 38 / 45)
 // ==========================================
+
+@Composable
+fun LogoMark(size: Dp, inverse: Boolean = false, modifier: Modifier = Modifier) {
+    val background = if (inverse) DikoraPalette.WarmIvory else DikoraPalette.ForestGreen
+    val foreground = if (inverse) DikoraPalette.ForestGreen else DikoraPalette.WarmIvory
+    Box(
+        modifier = modifier
+            .size(size)
+            .background(background, RoundedCornerShape(size * 0.29f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "D",
+            color = foreground,
+            fontSize = (size.value * 0.62f).sp,
+            fontWeight = FontWeight.Black,
+            lineHeight = (size.value * 0.72f).sp
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = size * 0.16f, bottom = size * 0.14f)
+                .size(size * 0.12f)
+                .background(DikoraPalette.LimeAccent, CircleShape)
+        )
+    }
+}
+
+@Composable
+fun PineTreeIcon(modifier: Modifier = Modifier, tint: Color = Color.White) {
+    Canvas(modifier = modifier.size(24.dp)) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.5f, h * 0.08f)
+            lineTo(w * 0.76f, h * 0.36f)
+            lineTo(w * 0.65f, h * 0.36f)
+            lineTo(w * 0.86f, h * 0.62f)
+            lineTo(w * 0.73f, h * 0.62f)
+            lineTo(w * 0.94f, h * 0.86f)
+            lineTo(w * 0.56f, h * 0.86f)
+            lineTo(w * 0.56f, h * 0.98f)
+            lineTo(w * 0.44f, h * 0.98f)
+            lineTo(w * 0.44f, h * 0.86f)
+            lineTo(w * 0.06f, h * 0.86f)
+            lineTo(w * 0.27f, h * 0.62f)
+            lineTo(w * 0.14f, h * 0.62f)
+            lineTo(w * 0.35f, h * 0.36f)
+            lineTo(w * 0.24f, h * 0.36f)
+            close()
+        }
+        drawPath(path, color = tint)
+    }
+}
+
+@Composable
+fun LeafIcon(modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.primary) {
+    Canvas(modifier = modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.8f, h * 0.12f)
+            cubicTo(w * 0.7f, h * 0.12f, w * 0.32f, h * 0.22f, w * 0.18f, h * 0.5f)
+            cubicTo(w * 0.08f, h * 0.7f, w * 0.14f, h * 0.86f, w * 0.32f, h * 0.94f)
+            cubicTo(w * 0.52f, h * 1.0f, w * 0.78f, h * 0.92f, w * 0.9f, h * 0.7f)
+            cubicTo(w * 1.02f, h * 0.48f, w * 0.96f, h * 0.22f, w * 0.8f, h * 0.12f)
+            close()
+        }
+        drawPath(path, color = tint, style = Stroke(width = 2.dp.toPx()))
+        val vein = Path().apply {
+            moveTo(w * 0.22f, h * 0.88f)
+            quadraticBezierTo(w * 0.48f, h * 0.58f, w * 0.78f, h * 0.22f)
+        }
+        drawPath(vein, color = tint, style = Stroke(width = 1.8.dp.toPx()))
+    }
+}
 
 @Composable
 fun AppHeader(title: String, subtitle: String, icon: ImageVector, onBack: () -> Unit, modifier: Modifier = Modifier) =
     DikoraModuleHeader(title, subtitle, icon, onBack, modifier)
 
 @Composable
+fun AppHeader(
+    modifier: Modifier = Modifier,
+    onNotificationClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = DikoraTokens.pageGutter, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LogoMark(size = 36.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "DIKORA",
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, letterSpacing = 1.2.sp),
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.weight(1f))
+        Box {
+            IconButton(
+                onClick = { onNotificationClick?.invoke() },
+                modifier = Modifier.size(44.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Notifications,
+                    contentDescription = "Уведомления",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp)
+                    .size(8.dp)
+                    .background(DikoraPalette.NatureGreen, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
 fun PageHeader(title: String, subtitle: String, modifier: Modifier = Modifier) =
     DikoraPageHeading(title, subtitle, modifier)
 
 @Composable
-fun SectionHeader(title: String, caption: String = "", modifier: Modifier = Modifier) =
-    DikoraSectionHeading(title, caption, modifier)
+fun SectionHeader(
+    title: String,
+    caption: String = "",
+    actionText: String = "",
+    onActionClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        if (actionText.isNotBlank()) {
+            Text(
+                actionText,
+                modifier = Modifier
+                    .clickable(enabled = onActionClick != null) { onActionClick?.invoke() }
+                    .padding(vertical = 4.dp),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        } else if (caption.isNotBlank()) {
+            Text(
+                caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 @Composable
 fun PrimaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
@@ -312,6 +500,47 @@ fun ErrorState(message: String, retryLabel: String = "Повторить", onRet
 @Composable
 fun ConfirmationDialog(title: String, message: String, confirmLabel: String, destructive: Boolean = false, onConfirm: () -> Unit, onDismiss: () -> Unit) =
     DikoraConfirmationDialog(title, message, confirmLabel, destructive, onConfirm, onDismiss)
+
+@Composable
+fun ModuleCard(
+    title: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = onClick,
+        shape = DikoraTokens.cardRadius,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                icon,
+                contentDescription = title,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(DikoraTokens.iconLarge)
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                title,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 @Composable
 fun ModuleCard(
@@ -437,14 +666,16 @@ enum class StatusBadgeTone {
     PAUSED,
     COMPLETED,
     WARNING,
-    ERROR
+    ERROR,
+    SAGE
 }
 
 @Composable
 fun StatusBadge(
     text: String,
     tone: StatusBadgeTone,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape
 ) {
     val (containerColor, contentColor) = when (tone) {
         StatusBadgeTone.ACTIVE -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
@@ -452,8 +683,9 @@ fun StatusBadge(
         StatusBadgeTone.COMPLETED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
         StatusBadgeTone.WARNING -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f) to MaterialTheme.colorScheme.onBackground
         StatusBadgeTone.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        StatusBadgeTone.SAGE -> DikoraPalette.SageBadge to DikoraPalette.ForestGreen
     }
-    StatusBadge(text = text, modifier = modifier, containerColor = containerColor, contentColor = contentColor)
+    StatusBadge(text = text, modifier = modifier, containerColor = containerColor, contentColor = contentColor, shape = shape)
 }
 
 @Composable
@@ -461,11 +693,12 @@ fun StatusBadge(
     text: String,
     modifier: Modifier = Modifier,
     containerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-    contentColor: Color = MaterialTheme.colorScheme.primary
+    contentColor: Color = MaterialTheme.colorScheme.primary,
+    shape: Shape = CircleShape
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(6.dp),
+        shape = shape,
         color = containerColor
     ) {
         Text(
@@ -513,6 +746,152 @@ fun FormField(
     keyboardOptions = keyboardOptions,
     leadingIcon = leadingIcon
 )
+
+@Composable
+fun ActionCard(
+    title: String,
+    icon: ImageVector? = null,
+    iconContent: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = onClick,
+        shape = DikoraTokens.tileRadius,
+        colors = CardDefaults.cardColors(
+            containerColor = DikoraPalette.DarkQuickAction
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 14.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            if (iconContent != null) {
+                iconContent()
+            } else if (icon != null) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(DikoraTokens.iconMedium)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                title,
+                color = Color.White,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                lineHeight = 14.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun InformationBanner(
+    title: String = "ЛИЧНАЯ ЭКОСИСТЕМА",
+    subtitle: String = "ДИКОЙ ПРИРОДЫ",
+    assetPath: String = "images/knowledge_hero.jpg",
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        shape = DikoraTokens.cardRadius,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(68.dp)
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.55f)
+                    .align(Alignment.CenterEnd)
+                    .clip(RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp))
+            ) {
+                DikoraAssetImage(
+                    assetPath = assetPath,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(0.dp)
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.surfaceVariant,
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .background(
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    LeafIcon(tint = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun ActionCard(
@@ -678,6 +1057,55 @@ fun PhotoCard(
         }
     }
 }
+
+@Composable
+fun DikoraBottomNavigation(
+    selectedTab: ru.dikora.app.AppTab,
+    onSelectTab: (ru.dikora.app.AppTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        shadowElevation = 2.dp,
+        modifier = modifier
+    ) {
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp
+        ) {
+            ru.dikora.app.AppTab.entries.forEach { tab ->
+                val selected = selectedTab == tab
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelectTab(tab) },
+                    icon = { Icon(tab.icon, contentDescription = tab.title) },
+                    label = {
+                        Text(
+                            tab.title,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BottomNavigation(
+    selectedTab: ru.dikora.app.AppTab,
+    onSelectTab: (ru.dikora.app.AppTab) -> Unit,
+    modifier: Modifier = Modifier
+) = DikoraBottomNavigation(selectedTab = selectedTab, onSelectTab = onSelectTab, modifier = modifier)
 
 @Composable
 fun DikoraFilterChip(

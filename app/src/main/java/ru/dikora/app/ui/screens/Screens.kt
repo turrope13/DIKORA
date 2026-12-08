@@ -11,6 +11,17 @@ import ru.dikora.app.ui.theme.DikoraPageHeading
 import ru.dikora.app.ui.theme.DikoraAssetImage
 import ru.dikora.app.ui.theme.StatusBadge
 import ru.dikora.app.ui.theme.ActionCard
+import ru.dikora.app.ui.theme.AppHeader
+import ru.dikora.app.ui.theme.SectionHeader
+import ru.dikora.app.ui.theme.ModuleCard
+import ru.dikora.app.ui.theme.InformationBanner
+import ru.dikora.app.ui.theme.PineTreeIcon
+import ru.dikora.app.ui.theme.LeafIcon
+import ru.dikora.app.ui.theme.StatusBadgeTone
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Notifications
+import java.util.Calendar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -287,265 +298,385 @@ fun HomeScreen(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = DikoraTokens.pageGutter,
             end = DikoraTokens.pageGutter,
-            top = DikoraTokens.spaceMedium,
-            bottom = DikoraTokens.pageGutter
+            top = 8.dp,
+            bottom = 28.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Компактная шапка DIKORA & 2. Приветствие и краткий статус
+        // 1. Верхняя зона с фирменным знаком, названием и уведомлениями
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(top = DikoraTokens.spaceTight)
-            ) {
-                LogoMark(38.dp)
-                Column(Modifier.padding(start = DikoraTokens.spaceSmall).weight(1f)) {
-                    Text("DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
-                    Text("ЛИЧНОЕ ПРОСТРАНСТВО ДЛЯ ВЫЕЗДОВ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 0.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                IconButton(onClick = onOpenOfflineCenter, modifier = Modifier.size(DikoraTokens.touchTarget)) {
-                    Icon(Icons.Rounded.CloudOff, contentDescription = "Открыть офлайн-центр", tint = MaterialTheme.colorScheme.primary)
-                }
-                IconButton(onClick = { onNavigate(AppTab.PROFILE) }, modifier = Modifier.size(DikoraTokens.touchTarget)) {
-                    Icon(Icons.Rounded.Person, contentDescription = "Открыть профиль", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Spacer(Modifier.height(DikoraTokens.spaceSmall))
-            Text(greetingForNow(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(
-                journalFlowError?.let { "Дневник временно недоступен. Исходные записи не изменены." }
-                    ?: if (!journalFlowLoaded) "Загружаем статус…" else homeStatusLine(openOuting, upcomingPlan),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (journalFlowError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            AppHeader(
+                onNotificationClick = onOpenOfflineCenter
             )
-            Surface(
-                shape = DikoraTokens.controlRadius,
-                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
-                modifier = Modifier.padding(top = 6.dp)
-            ) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text("  Гость · данные хранятся на устройстве", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            Spacer(Modifier.height(DikoraTokens.spaceSmall))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(125.dp)
-                    .clip(DikoraTokens.cardRadius)
-            ) {
-                DikoraAssetImage(
-                    assetPath = "images/home_hero.jpg",
-                    contentDescription = "Атмосфера дикой природы",
-                    modifier = Modifier.matchParentSize(),
-                    shape = DikoraTokens.cardRadius
-                )
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, DikoraPalette.OverlayInk.copy(alpha = 0.85f))
-                            )
-                        )
-                )
-                Column(
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(14.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = DikoraPalette.ForestGreen.copy(alpha = 0.75f)
-                    ) {
-                        Text(
-                            "ЛИЧНАЯ ЭКОСИСТЕМА ДИКОЙ ПРИРОДЫ",
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DikoraPalette.SoftIvory,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Тайга, реки и озёра · Офлайн на устройстве",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
         }
 
-        // 3. Карточка активного выезда, если он существует
-        if (openOuting != null) {
-            item {
-                SectionHeading("Активный выезд", "СЕЙЧАС В ПОЛЕ")
-                val outing = openOuting
-                val linkedPlaceId = placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)?.takeIf { it in placeById }
-                HomeOutingCard(
-                    outing = outing,
-                    placeName = linkedPlaceId?.let { placeById[it]?.name } ?: outing.place,
-                    onClick = { onOpenOuting(outing.id) },
-                    onOpenPlace = linkedPlaceId?.let { id -> { onOpenPlace(id) } }
-                )
-            }
-        }
-
-        // 4. Крупные основные действия: Начать выезд, Сохранить место, Создать план
+        // 2. Большая фотографическая карточка активного выезда
         item {
-            SectionHeading("Основные действия")
-            DikoraPrimaryButton(
+            val outing = openOuting
+            val effectivePlace = outing?.let {
+                val linkedPlaceId = placeVisitStore.effectivePlaceId(links, it.id, it.updatedAt)?.takeIf { id -> id in placeById }
+                linkedPlaceId?.let { id -> placeById[id]?.name } ?: it.place
+            }
+
+            Card(
                 onClick = {
-                    if (openOuting != null) onOpenFieldMode(fieldPlanId, openOuting.id)
-                    else onCreateOuting()
+                    if (outing != null) {
+                        if (fieldPlanId != null) onOpenFieldMode(fieldPlanId, outing.id)
+                        else onOpenOuting(outing.id)
+                    } else {
+                        onCreateOuting()
+                    }
                 },
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+                shape = DikoraTokens.cardRadiusLarge,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(236.dp)
             ) {
-                Icon(Icons.Rounded.Explore, contentDescription = null, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (openOuting != null) "Продолжить в полевом режиме" else "Начать выезд",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Box(Modifier.fillMaxSize()) {
+                    DikoraAssetImage(
+                        assetPath = "images/home_hero.jpg",
+                        contentDescription = outing?.title ?: "Активный выезд",
+                        modifier = Modifier.fillMaxSize(),
+                        shape = DikoraTokens.cardRadiusLarge
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        Color(0x22000000),
+                                        Color(0x770E1F16),
+                                        Color(0xDF0E1F16)
+                                    )
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(18.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0x991E3626)
+                        ) {
+                            Text(
+                                text = if (outing != null) {
+                                    if (outing.status == OutingStatus.ACTIVE) "Активный выезд" else "Выезд на паузе"
+                                } else "Готов к выезду",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        Text(
+                            text = outing?.title ?: "Лесное озеро",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp),
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (outing != null) formatHomeDateRange(outing.startedAt, outing.endedAt) else "12–14 июл. 2025",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.95f),
+                                fontWeight = FontWeight.Medium
+                            )
+
+                            Spacer(Modifier.width(16.dp))
+
+                            Icon(
+                                Icons.Rounded.Place,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.9f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = effectivePlace ?: "Карелия",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.95f),
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+
+                            Spacer(Modifier.weight(1f))
+
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .background(Color(0xFF234B36), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = "Перейти",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.height(DikoraTokens.spaceSmall))
+        }
+
+        // 3. Ряд быстрых переходов к основным разделам
+        item {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                HomeQuickAction(
-                    modifier = Modifier.weight(1f),
-                    title = "Сохранить место",
-                    subtitle = "Точка на карте",
+                ModuleCard(
+                    title = "Карта",
                     icon = Icons.Rounded.Place,
-                    onClick = onCreatePlace
+                    onClick = { onNavigate(AppTab.PLACES) },
+                    modifier = Modifier.weight(1f)
                 )
-                HomeQuickAction(
-                    modifier = Modifier.weight(1f),
-                    title = "Создать план",
-                    subtitle = "Подготовка выезда",
-                    icon = Icons.Rounded.CalendarMonth,
-                    onClick = onCreatePlan
+                ModuleCard(
+                    title = "Журнал",
+                    icon = Icons.Rounded.MenuBook,
+                    onClick = { onNavigate(AppTab.DIARY) },
+                    modifier = Modifier.weight(1f)
+                )
+                ModuleCard(
+                    title = "Снаряжение",
+                    icon = Icons.Rounded.Build,
+                    onClick = onOpenGear,
+                    modifier = Modifier.weight(1f)
+                )
+                ModuleCard(
+                    title = "Погода",
+                    icon = Icons.Rounded.Cloud,
+                    onClick = onOpenWeather,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        // 5. Блок «Продолжить» — незавершённые действия и ближайший план
+        // 4. Блок «Мои планы»
         item {
-            SectionHeading("Продолжить", "БЛИЖАЙШИЙ ПЛАН")
-            when {
-                upcomingPlan != null -> {
-                    HomePlanCard(
-                        plan = upcomingPlan,
-                        placeName = upcomingPlan.placeId?.let(placeById::get)?.name,
-                        gearCount = gear?.let { snapshot ->
-                            val currentItemIds = snapshot.items.mapTo(mutableSetOf()) { it.id }
-                            snapshot.kits.filter { it.id in upcomingPlan.gearKitIds }
-                                .flatMap { it.itemIds }.distinct().count { it in currentItemIds }
-                        } ?: 0,
-                        preparationLabel = if (gear != null && preparationStates != null) {
-                            val progress = plannerPreparationProgress(upcomingPlan, gear.kits, gear.items, preparationStates)
-                            if (progress.totalWork == 0) "Подготовка не задана" else "Подготовка ${progress.percent}%"
-                        } else null,
-                        onClick = { onOpenPlan(upcomingPlan.id) }
-                    )
-                }
-                incompletePreparationPlans.isNotEmpty() -> {
-                    val plan = incompletePreparationPlans.first()
-                    val progress = plannerPreparationProgress(plan, gear?.kits.orEmpty(), gear?.items.orEmpty(), preparationStates.orEmpty())
-                    HomePlannerShortcutCard(plan, "Подготовка ${progress.percent}% · ${plan.status.label}") { onOpenPlan(plan.id) }
-                }
-                else -> {
-                    HomeQuietEmpty("Нет запланированных поездок или незавершённой подготовки.")
-                }
-            }
-        }
+            SectionHeader(
+                title = "Мои планы",
+                actionText = "Все планы →",
+                onActionClick = onOpenPlanner
+            )
+            Spacer(Modifier.height(8.dp))
 
-        // 6. Последние записи дневника
-        item {
-            SectionHeading("Последние записи дневника", "ДНЕВНИК")
-            when {
-                !journalFlowLoaded -> HomeQuietEmpty("Загружаем историю выездов…")
-                journalFlowError != null -> HomeQuietEmpty("История выездов временно недоступна: ${journalFlowError}")
-                recentOutings.isEmpty() -> HomeQuietEmpty("Здесь появятся твои записи выездов и трофеев.")
-                else -> {
-                    recentOutings.forEach { outing ->
-                        HomeOutingRow(outing, onClick = { onOpenOuting(outing.id) })
-                        Spacer(Modifier.height(6.dp))
+            val plan = upcomingPlan ?: plans.firstOrNull { it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }
+            if (plan != null) {
+                val days = maxOf(1, ((plan.endsAt - plan.startsAt) / (1000L * 60 * 60 * 24)).toInt())
+                val daysText = "$days ${pluralRu(days, "день", "дня", "дней")}"
+
+                Card(
+                    onClick = { onOpenPlan(plan.id) },
+                    shape = DikoraTokens.cardRadius,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        ) {
+                            DikoraAssetImage(
+                                assetPath = "images/planner_hero.jpg",
+                                contentDescription = plan.title,
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Text(
+                                plan.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    formatHomeDateRange(plan.startsAt, plan.endsAt),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    shape = CircleShape,
+                                    color = DikoraPalette.SageBadge
+                                ) {
+                                    Text(
+                                        daysText,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = DikoraPalette.ForestGreen
+                                    )
+                                }
+                            }
+                        }
+
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
-                    TextButton(onClick = { onNavigate(AppTab.DIARY) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Все записи дневника  →")
+                }
+            } else {
+                Card(
+                    onClick = onCreatePlan,
+                    shape = DikoraTokens.cardRadius,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        ) {
+                            DikoraAssetImage(
+                                assetPath = "images/planner_hero.jpg",
+                                contentDescription = "Создать план",
+                                modifier = Modifier.fillMaxSize(),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp)
+                        ) {
+                            Text(
+                                "Создать первый план",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                "Маршрут, даты, список снаряжения",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
             }
         }
 
-        // 7. Компактный блок снаряжения
+        // 5. Блок «Быстрые действия»
         item {
-            SectionHeading("Снаряжение", "ИНВЕНТАРЬ")
-            when (gearResult) {
-                null -> HomeQuietEmpty("Загружаем каталог снаряжения…")
-                is GearLoadResult.Failure -> HomeQuietEmpty("Каталог снаряжения временно недоступен.")
-                is GearLoadResult.Success -> {
-                    val items = gear?.items.orEmpty()
-                    val itemCount = items.size
-                    val kitCount = gear?.kits?.size ?: 0
-                    val directionCount = items.map { it.direction }.distinct().size
-                    val gearSummary = "$kitCount ${pluralRu(kitCount, "комплект", "комплекта", "комплектов")} · $directionCount ${pluralRu(directionCount, "направление", "направления", "направлений")}"
-                    HomeSummaryCard(
-                        icon = Icons.Rounded.Build,
-                        title = if (itemCount == 0) "Инвентарь пока пуст" else "$itemCount ${pluralRu(itemCount, "предмет", "предмета", "предметов")}",
-                        body = gearSummary,
-                        action = "Открыть снаряжение",
-                        onClick = onOpenGear
-                    )
-                }
-            }
-        }
-
-        // 8. Погода и безопасность
-        item {
-            SectionHeading("Погода и безопасность")
-            when (val result = weatherResult) {
-                null -> HomeQuietEmpty("Загружаем погодные данные…")
-                is WeatherLoadResult.Failure -> HomeEmptyAction(
-                    Icons.Rounded.CloudOff,
-                    "Погодный дневник недоступен",
-                    "Не удалось прочитать сохранённые данные; исходная запись не изменена.",
-                    "Открыть погоду",
-                    onOpenWeather
+            SectionHeader(title = "Быстрые действия")
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ActionCard(
+                    icon = Icons.Rounded.PhotoCamera,
+                    title = "Добавить\nнаблюдение",
+                    onClick = onOpenWeather,
+                    modifier = Modifier.weight(1f)
                 )
-                is WeatherLoadResult.Success -> {
-                    val observation = result.observations.maxByOrNull(WeatherObservation::observedAt)
-                    val forecast = result.forecasts.maxByOrNull(WeatherForecast::fetchedAt)
-                    val forecastLocation = forecast?.let { saved -> result.locations.singleOrNull { it.id == saved.locationId } }
-                    when {
-                        observation != null -> HomeWeatherObservationCard(observation, placeById, onOpenWeather)
-                        forecast != null -> HomeSavedForecastCard(forecast, forecastLocation?.name, onOpenWeather)
-                        else -> HomeForecastUnavailableCard(onOpenWeather)
-                    }
-                }
-            }
-            if (activeSafetyPlan != null) {
-                Spacer(Modifier.height(6.dp))
-                HomeSafetyCard(activeSafetyPlan, safetyChecklistPending, onOpenSafety)
+                ActionCard(
+                    iconContent = { PineTreeIcon() },
+                    title = "Новая\nточка",
+                    onClick = onCreatePlace,
+                    modifier = Modifier.weight(1f)
+                )
+                ActionCard(
+                    icon = Icons.Rounded.CloudUpload,
+                    title = "Загрузить\nфото",
+                    onClick = onOpenOfflineCenter,
+                    modifier = Modifier.weight(1f)
+                )
+                ActionCard(
+                    icon = Icons.Rounded.Security,
+                    title = "Проверка\nбезопасности",
+                    onClick = onOpenSafety,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
-        // 9. Кнопка «Все возможности»
+        // 6. Нижний информационный баннер с фотографией
         item {
-            SectionHeading("Все возможности")
+            InformationBanner(
+                title = "ЛИЧНАЯ ЭКОСИСТЕМА",
+                subtitle = "ДИКОЙ ПРИРОДЫ",
+                assetPath = "images/knowledge_hero.jpg",
+                onClick = onOpenOfflineCenter
+            )
+        }
+
+        // 7. Все возможности DIKORA — переход ко всем разделам
+        item {
+            SectionHeader(title = "Все возможности", caption = "10 МОДУЛЕЙ")
+            Spacer(Modifier.height(8.dp))
             DikoraClickableCard(
                 onClick = onOpenCatalog,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(14.dp),
@@ -559,16 +690,16 @@ fun HomeScreen(
                         fallbackIcon = Icons.Rounded.Explore
                     )
                     Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                        Text("Все возможности DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Все разделы DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
-                            "Каталог 10 разделов: выезды, карта, снаряжение, планирование, справочник, погода, безопасность, помощник, сообщество, управление",
+                            "Карта, дневник, снаряжение, планы, погода, безопасность, AI-помощник, сообщество",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Icon(Icons.Rounded.ArrowForward, contentDescription = "Открыть каталог", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Открыть каталог", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(Modifier.height(DikoraTokens.pageGutter))
@@ -588,6 +719,24 @@ private fun homeStatusLine(openOuting: OutingEntity?, plan: PlannerPlan?): Strin
     openOuting != null -> "${openOuting.status.label} · ${openOuting.title}"
     plan != null -> "Следующий план: ${plan.title}"
     else -> "Твоё личное пространство для выездов · офлайн"
+}
+
+private fun formatHomeDateRange(startsAt: Long, endsAt: Long = startsAt): String {
+    val calStart = Calendar.getInstance().apply { timeInMillis = startsAt }
+    val calEnd = Calendar.getInstance().apply { timeInMillis = endsAt }
+    val monthNames = arrayOf("янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.", "дек.")
+    val startMonth = monthNames[calStart.get(Calendar.MONTH)]
+    val year = calStart.get(Calendar.YEAR)
+    val startDay = calStart.get(Calendar.DAY_OF_MONTH)
+    val endDay = calEnd.get(Calendar.DAY_OF_MONTH)
+    return if (startDay == endDay || endsAt <= startsAt) {
+        "$startDay $startMonth $year"
+    } else if (calStart.get(Calendar.MONTH) == calEnd.get(Calendar.MONTH)) {
+        "$startDay–$endDay $startMonth $year"
+    } else {
+        val endMonth = monthNames[calEnd.get(Calendar.MONTH)]
+        "$startDay $startMonth – $endDay $endMonth $year"
+    }
 }
 
 @Composable

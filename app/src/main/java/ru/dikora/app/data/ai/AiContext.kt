@@ -73,6 +73,13 @@ class AiContextGateway(
     private val safety: SafetyRepository,
     private val community: CommunityRepository
 ) {
+    fun createActionEngine(): AiActionEngine = AiActionEngine(
+        gearRepository = gear,
+        plannerRepository = planner,
+        placeRepository = placeRepository,
+        journalRepository = journal
+    )
+
     suspend fun read(preferences: AiPreferences, launch: AiLaunchContext, requested: AiModule?, analyzeAll: Boolean = false, relatedModules: Set<AiModule> = emptySet()): AiContextRead {
         val records = mutableListOf<AiLocalRecord>()
         val warnings = mutableListOf<String>()

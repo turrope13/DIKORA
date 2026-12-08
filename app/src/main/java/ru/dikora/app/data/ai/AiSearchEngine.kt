@@ -1,0 +1,225 @@
+package ru.dikora.app.data.ai
+
+import ru.dikora.app.data.knowledge.KnowledgeSourceStatus
+import java.util.Locale
+
+/**
+ * Domain-specific synonym dictionary for outdoor, fishing, hunting, and expedition concepts.
+ */
+object AiSynonymDict {
+    private val CLUSTERS: List<Set<String>> = listOf(
+        setOf("рыбалка", "рыбачить", "ужение", "рыбная ловля", "рыба", "рыбка", "клев"),
+        setOf("спиннинг", "удилище", "удочка", "фидер", "снасть", "палка", "бланк", "нахлыст"),
+        setOf("катушка", "мясорубка", "мультипликатор", "инерционка", "безынерционка"),
+        setOf("приманка", "блесна", "воблер", "резина", "джиг", "вертушка", "колебалка", "виброхвост", "силикон", "твистер"),
+        setOf("леска", "шнур", "плетенка", "флюорокарбон", "мононить", "поводок"),
+        setOf("крючок", "офсетник", "тройник", "двойник", "джигголовка"),
+        setOf("лодка", "моторка", "пвх", "байдарка", "катер", "ялик", "весла"),
+        setOf("эхолот", "картплоттер", "навигатор", "gps", "сонар", "глубиномер"),
+        setOf("охота", "охотиться", "добыча", "промысел", "дичь", "зверь"),
+        setOf("ружье", "оружие", "карабин", "патроны", "дробь", "картечь", "пуля", "калибр"),
+        setOf("палатка", "тент", "шатер", "бивуак", "лагерь", "стоянка", "костер"),
+        setOf("спальник", "спальный мешок", "коврик", "пенка", "каремат", "самонадувайка"),
+        setOf("снаряжение", "экипировка", "инвентарь", "вещи", "комплект", "багаж", "шмот"),
+        setOf("рюкзак", "ранец", "сидор", "гермомешок", "баул"),
+        setOf("горелка", "примус", "котелок", "посуда", "газ", "термос", "костровая посуда"),
+        setOf("одежда", "термобелье", "слои", "куртка", "штормовка", "мембрана", "флис", "вейдерсы", "забродники", "сапоги"),
+        setOf("место", "точка", "локация", "водоем", "озеро", "река", "залив", "пруд", "губа", "протока", "урочище"),
+        setOf("погода", "метео", "прогноз", "ветер", "осадки", "дождь", "давление", "температура", "мороз", "жара", "туман"),
+        setOf("безопасность", "аптечка", "помощь", "спасение", "чс", "сигнал", "спасательный жилет", "компас")
+    )
+
+    private val SYNONYM_MAP: Map<String, Set<String>> by lazy {
+        val map = mutableMapOf<String, MutableSet<String>>()
+        for (cluster in CLUSTERS) {
+            val stemmedCluster = cluster.map { AiRussianStemmer.stem(it) }.toSet()
+            for (term in cluster) {
+                val stem = AiRussianStemmer.stem(term)
+                val set = map.getOrPut(stem) { mutableSetOf() }
+                set.addAll(stemmedCluster)
+                set.addAll(cluster)
+            }
+        }
+        map
+    }
+
+    /** Returns all related synonym stems and words for a given raw or stemmed token. */
+    fun expand(token: String): Set<String> {
+        val stem = AiRussianStemmer.stem(token)
+        val expanded = SYNONYM_MAP[stem] ?: emptySet()
+        return (expanded + stem + token).filter { it.isNotBlank() }.toSet()
+    }
+}
+
+/**
+ * Typo tolerance utility using Levenshtein distance.
+ */
+object AiFuzzyMatcher {
+    fun distance(s1: String, s2: String): Int {
+        val dp = Array(s1.length + 1) { IntArray(s2.length + 1) }
+        for (i in 0..s1.length) dp[i][0] = i
+        for (j in 0..s2.length) dp[0][j] = j
+
+        for (i in 1..s1.length) {
+            for (j in 1..s2.length) {
+                val cost = if (s1[i - 1] == s2[j - 1]) 0 else 1
+                dp[i][j] = minOf(
+                    dp[i - 1][j] + 1,        // deletion
+                    dp[i][j - 1] + 1,        // insertion
+                    dp[i - 1][j - 1] + cost  // substitution
+                )
+            }
+        }
+        return dp[s1.length][s2.length]
+    }
+
+    /**
+     * Checks if target is close enough to query token (tolerance: 1 for length 4..6, 2 for length >= 7).
+     */
+    fun matchesFuzzy(queryToken: String, targetToken: String): Boolean {
+        if (queryToken == targetToken) return true
+        val maxDist = when {
+            queryToken.length < 4 -> 0
+            queryToken.length in 4..6 -> 1
+            else -> 2
+        }
+        if (Math.abs(queryToken.length - targetToken.length) > maxDist) return false
+        return distance(queryToken, targetToken) <= maxDist
+    }
+}
+
+data class ScoredRecord(
+    val record: AiLocalRecord,
+    val score: Float,
+    val matchReasons: List<String>
+)
+
+/**
+ * Multi-Domain Unified Search Engine with Porter Stemming, Synonym Expansion, and Fuzzy Matching.
+ */
+class MultiDomainSearchEngine {
+
+    fun search(
+        query: String,
+        records: List<AiLocalRecord>,
+        seasonConstraint: String? = null,
+        regionConstraint: String? = null,
+        minScoreThreshold: Float = 1.0f
+    ): List<ScoredRecord> {
+        val cleanQuery = query.lowercase(Locale.ROOT).replace('ё', 'е').trim()
+        val tokens = cleanQuery.split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length >= 2 }
+            .distinct()
+
+        if (tokens.isEmpty()) return emptyList()
+
+        // Stem tokens & expand with domain synonyms
+        val tokenStems = tokens.map { AiRussianStemmer.stem(it) }
+        val expandedStems = tokens.flatMap { AiSynonymDict.expand(it) }.map { AiRussianStemmer.stem(it) }.distinct()
+
+        val results = mutableListOf<ScoredRecord>()
+
+        for (record in records) {
+            var score = 0.0f
+            val reasons = mutableListOf<String>()
+
+            val normTitle = record.title.lowercase(Locale.ROOT).replace('ё', 'е')
+            val normBody = record.body.lowercase(Locale.ROOT).replace('ё', 'е')
+            val titleTokens = normTitle.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
+            val titleStems = titleTokens.map { AiRussianStemmer.stem(it) }
+            val bodyTokens = normBody.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
+            val bodyStems = bodyTokens.map { AiRussianStemmer.stem(it) }
+
+            // 1. Direct and Stemmed Title Match
+            for (token in tokens) {
+                if (normTitle.contains(token)) {
+                    score += 8.0f
+                    reasons += "Заголовок содержит '$token'"
+                }
+            }
+            for (stem in tokenStems) {
+                if (titleStems.contains(stem)) {
+                    score += 5.0f
+                    reasons += "Корень в заголовке '$stem'"
+                }
+            }
+
+            // 2. Direct and Stemmed Body Match
+            for (token in tokens) {
+                if (normBody.contains(token)) {
+                    score += 3.0f
+                }
+            }
+            for (stem in tokenStems) {
+                if (bodyStems.contains(stem)) {
+                    score += 2.0f
+                }
+            }
+
+            // 3. Synonym & Fuzzy Match
+            for (synStem in expandedStems) {
+                if (titleStems.contains(synStem)) {
+                    score += 3.0f
+                    reasons += "Синоним в заголовке '$synStem'"
+                } else if (bodyStems.contains(synStem)) {
+                    score += 1.5f
+                }
+            }
+
+            // 4. Fuzzy typo match in title
+            for (token in tokens) {
+                for (targetToken in titleTokens) {
+                    if (AiFuzzyMatcher.matchesFuzzy(token, targetToken)) {
+                        score += 3.0f
+                        reasons += "Близкое совпадение: '$token' ~ '$targetToken'"
+                        break
+                    }
+                }
+            }
+
+            // 5. Category and Meta Fields Match
+            record.fields.forEach { (key, value) ->
+                val normVal = value.lowercase(Locale.ROOT).replace('ё', 'е')
+                for (stem in tokenStems) {
+                    if (normVal.contains(stem)) {
+                        score += 2.0f
+                        reasons += "$key: совпадение '$stem'"
+                    }
+                }
+            }
+
+            // 6. Seasonality Boost
+            if (seasonConstraint != null) {
+                val seasonalText = (record.fields["seasonal"] ?: "") + " " + record.body
+                if (seasonalText.contains(seasonConstraint, ignoreCase = true)) {
+                    score += 4.0f
+                    reasons += "Сезонное совпадение ($seasonConstraint)"
+                }
+            }
+
+            // 7. Verified Knowledge Boost
+            if (record.module == AiModule.KNOWLEDGE) {
+                if (record.fields["status"] == KnowledgeSourceStatus.VERIFIED.label) {
+                    score += 1.5f
+                } else if (record.fields["status"] in setOf(KnowledgeSourceStatus.NEEDS_VERIFICATION.label, KnowledgeSourceStatus.OUTDATED.label)) {
+                    score -= 0.5f // Slight penalty for unverified
+                }
+            }
+
+            // 8. User favorite boost for MAP and GEAR
+            if (record.fields["favorite"] == "true") {
+                score += 2.0f
+                reasons += "В избранном"
+            }
+
+            if (score >= minScoreThreshold) {
+                results.add(ScoredRecord(record, score, reasons.distinct()))
+            }
+        }
+
+        return results.sortedWith(
+            compareByDescending<ScoredRecord> { it.score }
+                .thenByDescending { it.record.date ?: 0L }
+        )
+    }
+}
