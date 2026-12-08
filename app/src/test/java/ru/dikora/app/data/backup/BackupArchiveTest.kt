@@ -319,10 +319,11 @@ class BackupArchiveTest {
         val bytes = ByteArrayOutputStream().also { output ->
             ZipOutputStream(output).use { zip ->
                 zip.putNextEntry(ZipEntry("data/journal.json")); zip.write("{}".toByteArray()); zip.closeEntry()
-                zip.putNextEntry(ZipEntry("data/journal.json")); zip.write("{}".toByteArray()); zip.closeEntry()
+                zip.putNextEntry(ZipEntry("data/xournal.json")); zip.write("{}".toByteArray()); zip.closeEntry()
             }
         }.toByteArray()
-        val report = BackupArchiveManager(context).validate(ByteArrayInputStream(bytes))
+        val duplicateBytes = bytes.map { if (it == 'x'.code.toByte()) 'j'.code.toByte() else it }.toByteArray()
+        val report = BackupArchiveManager(context).validate(ByteArrayInputStream(duplicateBytes))
         assertEquals(BackupValidationStatus.INVALID, report.status)
         assertTrue(report.errors.any { it.contains("дублирующийся путь") })
     }
@@ -450,10 +451,11 @@ class BackupArchiveTest {
         val bytes = ByteArrayOutputStream().also { output ->
             ZipOutputStream(output).use { zip ->
                 zip.putNextEntry(ZipEntry("data/map.json")); zip.write("{}".toByteArray()); zip.closeEntry()
-                zip.putNextEntry(ZipEntry("data/map.json")); zip.write("{}".toByteArray()); zip.closeEntry()
+                zip.putNextEntry(ZipEntry("data/xap.json")); zip.write("{}".toByteArray()); zip.closeEntry()
             }
         }.toByteArray()
-        val report = BackupArchiveManager(context).validate(ByteArrayInputStream(bytes))
+        val duplicateBytes = bytes.map { if (it == 'x'.code.toByte()) 'm'.code.toByte() else it }.toByteArray()
+        val report = BackupArchiveManager(context).validate(ByteArrayInputStream(duplicateBytes))
         assertEquals(BackupValidationStatus.INVALID, report.status)
         assertEquals(BackupVerificationStatus.INVALID, report.archiveStructure)
     }
@@ -470,7 +472,7 @@ class BackupArchiveTest {
     }
 
     @Test fun rejectsZipBombCompressionRatio() {
-        val zeros = ByteArray(12 * 1024 * 1024)
+        val zeros = ("{\"schemaVersion\":1,\"spaces\":\"" + " ".repeat(12 * 1024 * 1024) + "\"}").toByteArray()
         val manager = BackupArchiveManager(context)
         val plan = validPlan()
         val sources = plan.sources.map {

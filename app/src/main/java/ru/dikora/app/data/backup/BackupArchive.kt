@@ -662,8 +662,9 @@ class BackupArchiveManager(private val context: Context) {
             }
         }
 
-        if (listed.size != actual.size || listed.any { declared ->
-                val seen = actual[declared.path]
+        val actualFiles = actual.filterKeys { it != "manifest.json" }
+        if (listed.size != actualFiles.size || listed.any { declared ->
+                val seen = actualFiles[declared.path]
                 seen == null || seen.uncompressedSize != declared.size || !seen.sha256.equals(declared.sha256, ignoreCase = true) ||
                     !SHA256_REGEX.matches(declared.sha256) || (declared.mimeType != null && seen.mimeType != null && declared.mimeType != seen.mimeType)
             }) return invalid("Набор файлов, размеры или SHA-256 не совпадают с manifest.", sha256Integrity = BackupVerificationStatus.INVALID)
