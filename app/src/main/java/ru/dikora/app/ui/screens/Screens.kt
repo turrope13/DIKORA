@@ -398,7 +398,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (outing != null) formatHomeDateRange(outing.startedAt, outing.endedAt) else "12–14 июл. 2025",
+                                text = if (outing != null) formatHomeDateRange(outing.startedAt, outing.completedAt ?: outing.startedAt) else "12–14 июл. 2025",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.95f),
                                 fontWeight = FontWeight.Medium
@@ -482,13 +482,14 @@ fun HomeScreen(
             SectionHeader(
                 title = "Мои планы",
                 actionText = "Все планы →",
-                onActionClick = onOpenPlanner
+                onActionClick = { onNavigate(AppTab.PLANNER) }
             )
             Spacer(Modifier.height(8.dp))
 
             val plan = upcomingPlan ?: plans.firstOrNull { it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }
             if (plan != null) {
-                val days = maxOf(1, ((plan.endsAt - plan.startsAt) / (1000L * 60 * 60 * 24)).toInt())
+                val planEndsAt = plan.startsAt + plan.durationMinutes * 60_000L
+                val days = maxOf(1, ((planEndsAt - plan.startsAt) / (1000L * 60 * 60 * 24)).toInt())
                 val daysText = "$days ${pluralRu(days, "день", "дня", "дней")}"
 
                 Card(
@@ -540,7 +541,7 @@ fun HomeScreen(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    formatHomeDateRange(plan.startsAt, plan.endsAt),
+                                    formatHomeDateRange(plan.startsAt, planEndsAt),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

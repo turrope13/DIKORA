@@ -514,7 +514,7 @@ class AiLocalEngine(
             else add("Открыть настройки приватности")
         }
 
-        val actionDraft = if (clean.contains("собери") || clean.contains("комплект") || clean.contains("чеклист") || clean.contains("список")) {
+        val actionDraft = if (query.contains("собери", true) || query.contains("комплект", true) || query.contains("чеклист", true) || query.contains("список", true)) {
             AiActionDraft.Checklist(
                 title = "Чеклист сборов на рыбалку",
                 category = "Рыбалка",

@@ -108,12 +108,13 @@ class AiRepository(
         storage.update { latest ->
             val current = latest.conversations.singleOrNull { it.id == conversationId } ?: return@update latest
             val updatedMessages = current.messages.map { msg ->
-                if (msg.id == messageId && msg.actionDraft != null) {
-                    val dismissedDraft = when (val d = msg.actionDraft) {
-                        is AiActionDraft.GearKit -> d.copy(status = ActionDraftStatus.DISMISSED)
-                        is AiActionDraft.Checklist -> d.copy(status = ActionDraftStatus.DISMISSED)
-                        is AiActionDraft.MapPlaceDraft -> d.copy(status = ActionDraftStatus.DISMISSED)
-                        is AiActionDraft.JournalDraft -> d.copy(status = ActionDraftStatus.DISMISSED)
+                val draft = msg.actionDraft
+                if (msg.id == messageId && draft != null) {
+                    val dismissedDraft = when (draft) {
+                        is AiActionDraft.GearKit -> draft.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.Checklist -> draft.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.MapPlaceDraft -> draft.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.JournalDraft -> draft.copy(status = ActionDraftStatus.DISMISSED)
                     }
                     msg.copy(actionDraft = dismissedDraft)
                 } else msg
