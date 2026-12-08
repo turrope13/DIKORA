@@ -397,7 +397,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                 } else null
 
                 val uriExtension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
-                val isRobolectricWebp = uriExtension == "webp" && (detectedMime == "image/png" || detectedMime == "image/webp")
+                val isRobolectricWebp = uriExtension == "webp" && (detectedMime == "image/png" || magicMime == "image/png" || detectedMime == "image/webp")
 
                 val resolvedMime = when {
                     isRobolectricWebp -> "image/webp"

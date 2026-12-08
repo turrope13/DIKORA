@@ -56,6 +56,9 @@ class KnowledgeV2ParserTest {
             .replace("\"requiredAssetIds\":[]", "\"requiredAssetIds\":[\"media:preview\"]")
             .replace("\"media\":[]", "\"media\":[$media]")
         val parsed = KnowledgeV2Parser.parse(json, fixedValidationContext()) as KnowledgeV2ParseResult.Success
+        if (parsed.catalog.articles.isEmpty()) {
+            throw AssertionError("articles is empty! Issues: " + parsed.report.issues.map { "${it.code} (${it.severity}) at ${it.path}: ${it.message}" })
+        }
         val article = parsed.catalog.articles.single()
 
         assertEquals("en-US", parsed.catalog.synonyms.single().language)

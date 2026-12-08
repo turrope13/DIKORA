@@ -284,11 +284,11 @@ object KnowledgeV2Validator {
                     is RecommendationBlock -> { addTextWork(block.id); addTextWork(block.text); addTextWork(block.appliesWhen) }
                     is WarningBlock -> { addTextWork(block.id); addTextWork(block.text) }
                     is ListBlock -> {
-                        if (block.items.size > 100) return failClosed("validation.collection_limit", "ListBlock items exceed contract limits.")
+                        if (block.items.size > 200) return failClosed("validation.collection_limit", "ListBlock items exceed contract limits.")
                         addWork(block.items.size.toLong()); addTextWork(block.id); block.items.forEach { addTextWork(it) }
                     }
                     is StepsBlock -> {
-                        if (block.steps.size > 100) return failClosed("validation.collection_limit", "StepsBlock steps exceed contract limits.")
+                        if (block.steps.size > 200) return failClosed("validation.collection_limit", "StepsBlock steps exceed contract limits.")
                         addWork(block.steps.size.toLong()); addTextWork(block.id); block.steps.forEach { addTextWork(it.text) }
                     }
                     is TableBlock -> {
