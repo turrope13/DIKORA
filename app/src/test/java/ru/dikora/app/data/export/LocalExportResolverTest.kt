@@ -249,6 +249,10 @@ class LocalExportResolverTest {
         assertTrue("Expected ${T::class.java.simpleName}, got ${failure!!::class.java.simpleName}", failure is T)
     }
 
+    private inline fun expectFailure(block: () -> Any?) {
+        expectFailure<Throwable>(block)
+    }
+
     private fun JSONArray.toStringList() = (0 until length()).map { getString(it) }
 
     private class FakePlaceRepository(private val places: List<PlaceEntry> = emptyList(), private val failure: Boolean = false) : PlaceRepository {
