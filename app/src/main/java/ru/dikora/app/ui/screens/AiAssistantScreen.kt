@@ -584,6 +584,18 @@ private fun ActionDraftCard(
                 is AiActionDraft.JournalDraft -> {
                     Text(draft.notes, style = MaterialTheme.typography.labelSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
+                is AiActionDraft.TripPlanDraft -> {
+                    Text("Тип поездки: ${draft.tripType}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                    if (draft.goals.isNotBlank()) {
+                        Text("Цель: ${draft.goals}", style = MaterialTheme.typography.labelSmall)
+                    }
+                    draft.checklistItems.take(6).forEach { item ->
+                        Text("☐ $item", style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (draft.checklistItems.size > 6) {
+                        Text("… и ещё ${draft.checklistItems.size - 6} пунктов", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
 
             if (draft.status == ActionDraftStatus.PENDING) {
