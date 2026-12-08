@@ -1171,4 +1171,19 @@ class AiIntelligenceCoreTest {
         modelManager.cleanupLeftoverPartFiles()
         assertFalse(leftoverPart.exists())
     }
+
+    @Test
+    fun testPromptFormattingIncludesSystemAndUserTags() {
+        val prompt = QwenTokenizer.buildChatPrompt(
+            systemPrompt = "Ты — ассистент.",
+            userPrompt = "Тестовый вопрос",
+            knowledgeContext = "Статья"
+        )
+        assertTrue(prompt.contains(QwenTokenizer.IM_START_TAG + "system"))
+        assertTrue(prompt.contains("Ты — ассистент."))
+        assertTrue(prompt.contains(QwenTokenizer.IM_END_TAG))
+        assertTrue(prompt.contains(QwenTokenizer.IM_START_TAG + "user"))
+        assertTrue(prompt.contains("Тестовый вопрос"))
+        assertTrue(prompt.endsWith(QwenTokenizer.IM_START_TAG + "assistant\n"))
+    }
 }

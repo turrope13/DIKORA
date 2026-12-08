@@ -778,6 +778,10 @@ class LocalLlmProvider(
                 return Result.failure(IllegalStateException("Ошибка токенизации запроса."))
             }
 
+            if (tokens.size >= session.maxContextTokens - 16) {
+                return Result.failure(IllegalArgumentException("Запрос слишком длинный (${tokens.size} токенов). Максимальный размер контекста: ${session.maxContextTokens} токенов."))
+            }
+
             val evalOk = LlamaCppRuntime.nativeEval(ctxPtr, tokens, tokens.size)
             if (!evalOk) {
                 return Result.failure(IllegalStateException("Ошибка вычисления контекста в llama.cpp."))
@@ -845,6 +849,11 @@ class LocalLlmProvider(
             val tokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt)
             if (tokens.isEmpty()) {
                 responseStream.emitToken("Ошибка токенизации запроса.")
+                return
+            }
+
+            if (tokens.size >= session.maxContextTokens - 16) {
+                responseStream.emitToken("Ошибка: запрос слишком длинный для контекстного окна (${tokens.size} токенов).")
                 return
             }
 
