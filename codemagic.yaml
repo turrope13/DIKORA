@@ -2,12 +2,10 @@ workflows:
   dikora-android-debug:
     name: DIKORA Android Debug Build & Verification
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 60
     environment:
       java: 17
       ndk: 26.3.11579264
-      groups:
-        - dropbox_credentials
       vars:
         PACKAGE_NAME: "ru.dikora.app"
     triggering:
@@ -25,53 +23,113 @@ workflows:
     scripts:
       - name: Set up Android SDK, NDK and local.properties
         script: |
+          set -e
           echo "=== Setting up Android environment ==="
+          if [ -z "$ANDROID_SDK_ROOT" ] || [ ! -d "$ANDROID_SDK_ROOT" ]; then
+            echo "ERROR: ANDROID_SDK_ROOT is not set or directory does not exist: $ANDROID_SDK_ROOT"
+            exit 1
+          fi
           echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/local.properties"
-          if [ -n "$ANDROID_NDK_ROOT" ]; then
-            echo "ndk.dir=$ANDROID_NDK_ROOT" >> "$CM_BUILD_DIR/local.properties"
-            if [ ! -d "$ANDROID_SDK_ROOT/ndk/26.3.11579264" ]; then
-              mkdir -p "$ANDROID_SDK_ROOT/ndk"
-              ln -s "$ANDROID_NDK_ROOT" "$ANDROID_SDK_ROOT/ndk/26.3.11579264" 2>/dev/null || true
+
+          TARGET_NDK_DIR="$ANDROID_SDK_ROOT/ndk/26.3.11579264"
+          if [ -d "$TARGET_NDK_DIR" ]; then
+            echo "NDK 26.3.11579264 found at $TARGET_NDK_DIR"
+            echo "ndk.dir=$TARGET_NDK_DIR" >> "$CM_BUILD_DIR/local.properties"
+          elif [ -n "$ANDROID_NDK_ROOT" ] && [ -d "$ANDROID_NDK_ROOT" ]; then
+            echo "Symlinking ANDROID_NDK_ROOT ($ANDROID_NDK_ROOT) to $TARGET_NDK_DIR"
+            mkdir -p "$ANDROID_SDK_ROOT/ndk"
+            ln -s "$ANDROID_NDK_ROOT" "$TARGET_NDK_DIR"
+            echo "ndk.dir=$TARGET_NDK_DIR" >> "$CM_BUILD_DIR/local.properties"
+          else
+            echo "NDK 26.3.11579264 not present. Installing via sdkmanager..."
+            yes | sdkmanager "ndk;26.3.11579264"
+            if [ ! -d "$TARGET_NDK_DIR" ]; then
+              echo "ERROR: Failed to install NDK 26.3.11579264"
+              exit 1
             fi
+            echo "ndk.dir=$TARGET_NDK_DIR" >> "$CM_BUILD_DIR/local.properties"
           fi
           cat "$CM_BUILD_DIR/local.properties"
 
-          echo "=== Accepting SDK licenses and verifying tools ==="
+          echo "=== Accepting SDK licenses ==="
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" || true
 
-      - name: Bootstrap Gradle Wrapper
-        script: |
-          echo "=== Verifying Gradle Wrapper ==="
-          if [ ! -f "./gradlew" ]; then
-            echo "Generating Gradle 8.9 wrapper..."
-            if command -v gradle >/dev/null 2>&1; then
-              gradle wrapper --gradle-version 8.9
-            else
-              printf '%s\n' '#!/usr/bin/env sh' 'exec gradle "$@"' > ./gradlew
-              chmod +x ./gradlew
+          echo "=== Verifying Android Platform 35 ==="
+          if [ ! -d "$ANDROID_SDK_ROOT/platforms/android-35" ]; then
+            echo "Installing platforms;android-35..."
+            sdkmanager "platforms;android-35"
+            if [ ! -d "$ANDROID_SDK_ROOT/platforms/android-35" ]; then
+              echo "ERROR: platforms;android-35 installation failed!"
+              exit 1
             fi
           fi
+          echo "VERIFIED: platforms;android-35 is present."
+
+          echo "=== Verifying Android Build Tools 35.0.0 ==="
+          if [ ! -d "$ANDROID_SDK_ROOT/build-tools/35.0.0" ]; then
+            echo "Installing build-tools;35.0.0..."
+            sdkmanager "build-tools;35.0.0"
+            if [ ! -d "$ANDROID_SDK_ROOT/build-tools/35.0.0" ]; then
+              echo "ERROR: build-tools;35.0.0 installation failed!"
+              exit 1
+            fi
+          fi
+          echo "VERIFIED: build-tools;35.0.0 is present."
+
+          echo "=== Verifying CMake 3.22.1 ==="
+          if [ ! -d "$ANDROID_SDK_ROOT/cmake/3.22.1" ]; then
+            echo "Installing cmake;3.22.1..."
+            sdkmanager "cmake;3.22.1"
+            if [ ! -d "$ANDROID_SDK_ROOT/cmake/3.22.1" ]; then
+              echo "ERROR: cmake;3.22.1 installation failed!"
+              exit 1
+            fi
+          fi
+          echo "VERIFIED: cmake;3.22.1 is present."
+
+      - name: Bootstrap Official Gradle Wrapper 8.9
+        script: |
+          set -e
+          echo "=== Verifying Gradle Wrapper ==="
+          if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.properties" ]; then
+            echo "Official Gradle Wrapper not found in repository. Initializing Gradle 8.9 wrapper..."
+            if command -v gradle >/dev/null 2>&1; then
+              echo "Using system Gradle to generate official wrapper 8.9..."
+              gradle wrapper --gradle-version 8.9 --distribution-type bin
+            else
+              echo "Downloading official Gradle 8.9 binary distribution..."
+              GRADLE_ZIP="/tmp/gradle-8.9-bin.zip"
+              curl -fsSL -o "$GRADLE_ZIP" "https://services.gradle.org/distributions/gradle-8.9-bin.zip"
+              if [ ! -s "$GRADLE_ZIP" ]; then
+                echo "ERROR: Failed to download official Gradle 8.9 binary distribution!"
+                exit 1
+              fi
+              rm -rf /tmp/gradle-8.9-dist
+              unzip -q "$GRADLE_ZIP" -d /tmp/gradle-8.9-dist
+              /tmp/gradle-8.9-dist/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin
+              rm -f "$GRADLE_ZIP"
+              rm -rf /tmp/gradle-8.9-dist
+            fi
+          fi
+
+          if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "ERROR: Official Gradle Wrapper was not properly initialized!"
+            exit 1
+          fi
+
           chmod +x ./gradlew
+          echo "=== Verifying Gradle Wrapper version ==="
           ./gradlew --version
 
-      - name: Run Unit Tests (:app:testDebugUnitTest)
+      - name: Run Tests, Lint and Assemble APK (:app:testDebugUnitTest :app:lintDebug :app:assembleDebug)
         script: |
-          echo "=== Running DIKORA unit tests (404 tests) ==="
-          ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace --console=plain
-
-      - name: Run Android Lint (:app:lintDebug)
-        script: |
-          echo "=== Running Android Lint ==="
-          ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain
-
-      - name: Assemble Debug APK (:app:assembleDebug)
-        script: |
-          echo "=== Compiling native C++ llama.cpp JNI and assembling debug APK ==="
-          ./gradlew --no-daemon :app:assembleDebug --stacktrace --console=plain
+          set -e
+          echo "=== Executing full CI pipeline: Unit Tests -> Android Lint -> Assemble Debug APK ==="
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace --console=plain
 
       - name: Verify APK Integrity, JNI and Package Metadata
         script: |
+          set -e
           echo "=== Verifying APK artifact ==="
           APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
           if [ ! -f "$APK_FILE" ]; then
@@ -84,27 +142,33 @@ workflows:
           echo "APK Size: $FILE_SIZE bytes (~$FILE_SIZE_MB MB)"
 
           if [ "$FILE_SIZE" -lt 1000000 ]; then
-            echo "ERROR: APK size ($FILE_SIZE bytes) is suspiciously small!"
+            echo "ERROR: APK size ($FILE_SIZE bytes) is suspiciously small (< 1 MB)!"
             exit 1
           fi
 
-          echo "=== SHA-256 Checksum ==="
+          echo "=== Calculating SHA-256 Checksum ==="
           shasum -a 256 "$APK_FILE" | tee "$CM_BUILD_DIR/apk-sha256.txt"
 
           echo "=== Verifying ZIP container structure ==="
-          unzip -t "$APK_FILE" >/dev/null 2>&1
-          if [ $? -ne 0 ]; then
-            echo "ERROR: APK ZIP file corrupted!"
+          if ! unzip -t "$APK_FILE" >/dev/null 2>&1; then
+            echo "ERROR: APK ZIP container corrupted!"
             exit 1
           fi
           echo "APK archive structure: VALID"
 
           echo "=== Inspecting JNI shared libraries in APK ==="
           unzip -l "$APK_FILE" | grep -E "lib/.*\.so" || true
-          if unzip -l "$APK_FILE" | grep -q "lib/arm64-v8a/libdikora_llama_jni.so"; then
-            echo "VERIFIED: lib/arm64-v8a/libdikora_llama_jni.so is present!"
-          else
-            echo "WARNING: lib/arm64-v8a/libdikora_llama_jni.so was not found in APK package"
+          if ! unzip -l "$APK_FILE" | grep -q "lib/arm64-v8a/libdikora_llama_jni.so"; then
+            echo "ERROR: lib/arm64-v8a/libdikora_llama_jni.so was not found in APK package!"
+            exit 1
+          fi
+          echo "VERIFIED: lib/arm64-v8a/libdikora_llama_jni.so is present!"
+
+          echo "=== Verifying APK Signature ==="
+          APKSIGNER_BIN=$(find "$ANDROID_SDK_ROOT/build-tools" -name "apksigner" 2>/dev/null | sort -r | head -n 1)
+          if [ -n "$APKSIGNER_BIN" ] && [ -x "$APKSIGNER_BIN" ]; then
+            echo "Using apksigner: $APKSIGNER_BIN"
+            "$APKSIGNER_BIN" verify --verbose "$APK_FILE"
           fi
 
           echo "=== Inspecting Package Manifest and Versions ==="
@@ -119,20 +183,20 @@ workflows:
           echo "=== Autonomous Dropbox Delivery ==="
           APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
           if [ -n "$DROPBOX_ACCESS_TOKEN" ]; then
-            echo "Uploading $APK_FILE to Dropbox path: /DIKORA/releases/1.1.0/app-debug.apk..."
+            echo "Uploading $APK_FILE to Dropbox path: /DIKORA/releases/1.1.0/DIKORA-1.1.0-debug.apk..."
             HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST https://content.dropboxapi.com/2/files/upload \
               --header "Authorization: Bearer $DROPBOX_ACCESS_TOKEN" \
-              --header "Dropbox-API-Arg: {\"path\": \"/DIKORA/releases/1.1.0/app-debug.apk\", \"mode\": \"overwrite\", \"autorename\": false, \"mute\": false}" \
+              --header "Dropbox-API-Arg: {\"path\": \"/DIKORA/releases/1.1.0/DIKORA-1.1.0-debug.apk\", \"mode\": \"overwrite\", \"autorename\": false, \"mute\": false}" \
               --header "Content-Type: application/octet-stream" \
               --data-binary @"$APK_FILE")
 
             if [ "$HTTP_CODE" -eq 200 ]; then
-              echo "SUCCESS: app-debug.apk successfully delivered to Dropbox (/DIKORA/releases/1.1.0/app-debug.apk)!"
+              echo "SUCCESS: DIKORA-1.1.0-debug.apk successfully delivered to Dropbox (/DIKORA/releases/1.1.0/DIKORA-1.1.0-debug.apk)!"
             else
               echo "WARNING: Dropbox upload returned HTTP status $HTTP_CODE"
             fi
           else
-            echo "NOTICE: DROPBOX_ACCESS_TOKEN environment variable is not configured."
+            echo "NOTICE: DROPBOX_ACCESS_TOKEN environment variable is not configured in runner."
             echo "APK is securely preserved in Codemagic Build Artifacts and available for immediate download."
           fi
 
