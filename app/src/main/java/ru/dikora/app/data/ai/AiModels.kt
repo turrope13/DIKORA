@@ -72,8 +72,16 @@ data class AiFeedbackProfile(
     val dismissedActionTypes: Map<String, Int> = emptyMap()
 ) {
     fun topicMultiplier(topic: String): Float {
-        val helpful = helpfulTopics[topic] ?: 0
-        val unhelpful = unhelpfulTopics[topic] ?: 0
+        val norm = topic.lowercase(java.util.Locale.ROOT).replace('ё', 'е').trim()
+        val stem = AiRussianStemmer.stem(norm)
+        val helpful = helpfulTopics.entries.filter { (k, _) ->
+            val kn = k.lowercase(java.util.Locale.ROOT).replace('ё', 'е').trim()
+            norm.contains(kn) || kn.contains(norm) || stem == AiRussianStemmer.stem(kn)
+        }.sumOf { it.value }
+        val unhelpful = unhelpfulTopics.entries.filter { (k, _) ->
+            val kn = k.lowercase(java.util.Locale.ROOT).replace('ё', 'е').trim()
+            norm.contains(kn) || kn.contains(norm) || stem == AiRussianStemmer.stem(kn)
+        }.sumOf { it.value }
         val total = helpful + unhelpful
         if (total == 0) return 1.0f
         val ratio = (helpful - unhelpful).toFloat() / total.toFloat()

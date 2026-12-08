@@ -235,7 +235,8 @@ class MultiDomainSearchEngine {
             // 10. Adaptive Feedback Multiplier
             if (feedbackProfile != null) {
                 var maxMultiplier = 1.0f
-                tokens.forEach { tok ->
+                val candidateTokens = (tokens + titleTokens).distinct()
+                candidateTokens.forEach { tok ->
                     val m = feedbackProfile.topicMultiplier(tok)
                     if (Math.abs(m - 1.0f) > Math.abs(maxMultiplier - 1.0f)) {
                         maxMultiplier = m
