@@ -125,7 +125,7 @@ class AppProductFlowsUiTest {
         // 1. Create a Place first
         val place = placeRepo.savePlace(
             PlaceDraft(
-                id = "place-fishing-1",
+                id = null,
                 name = "Ладожские шхеры",
                 description = "Каменистый мыс",
                 createdAt = System.currentTimeMillis(),
@@ -238,7 +238,7 @@ class AppProductFlowsUiTest {
         // 1. Create place
         val place = placeRepo.savePlace(
             PlaceDraft(
-                id = "place-camp-1",
+                id = null,
                 name = "Лесная стоянка",
                 description = "Родник рядом, сухие дрова",
                 createdAt = System.currentTimeMillis(),
@@ -254,7 +254,7 @@ class AppProductFlowsUiTest {
         val loadResult = placeRepo.loadPlaces()
         assertTrue(loadResult is PlaceLoadResult.Success)
         val loadedPlaces = (loadResult as PlaceLoadResult.Success).places
-        val found = loadedPlaces.single { it.id == "place-camp-1" }
+        val found = loadedPlaces.single { it.id == place.id }
         assertEquals("Лесная стоянка", found.name)
         assertTrue(found.isFavorite)
 
@@ -345,7 +345,10 @@ class AppProductFlowsUiTest {
         gearRepo.deleteKit(kit.id).getOrThrow()
         val snapshot = (gearRepo.load() as GearLoadResult.Success).snapshot
         assertEquals(2, snapshot.items.size)
-        assertEquals(1, snapshot.kits.size)
+        // 4 built-in preset kits + 1 custom multiKit = 5 kits total
+        assertEquals(5, snapshot.kits.size)
+        assertEquals(1, snapshot.kits.count { !it.isPreset })
+        assertEquals(multiKit.id, snapshot.kits.first { !it.isPreset }.id)
     }
 
     @Test

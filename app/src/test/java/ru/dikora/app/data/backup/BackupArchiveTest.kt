@@ -803,6 +803,7 @@ class BackupArchiveTest {
         assertTrue(outcome.warnings.any { it.contains("Не удалось восстановить медиафайл") })
 
         placesPhotoDir.delete()
+        Unit
     }
 
     @Test

@@ -217,5 +217,6 @@ class JournalRoomSchemaAndMigrationTest {
         legacyDb.close()
         context.deleteDatabase(legacyDbName)
         prefs.edit().remove("journal_entries").commit()
+        Unit
     }
 }
