@@ -1005,7 +1005,15 @@ fun PhotoCard(
                     )
                 } else if (photoFile != null && photoFile.exists()) {
                     val bitmap = remember(photoFile.absolutePath) {
-                        runCatching { BitmapFactory.decodeFile(photoFile.absolutePath) }.getOrNull()
+                        runCatching {
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeFile(photoFile.absolutePath, bounds)
+                            var sample = 1
+                            while (bounds.outWidth / (sample * 2) >= 600 && bounds.outHeight / (sample * 2) >= 600) {
+                                sample *= 2
+                            }
+                            BitmapFactory.decodeFile(photoFile.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                        }.getOrNull()
                     }
                     if (bitmap != null) {
                         Image(

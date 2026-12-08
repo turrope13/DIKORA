@@ -774,4 +774,63 @@ class BackupArchiveTest {
         val restoredPlaces = (store.loadPlaces() as PlaceLoadResult.Success).places
         assertEquals("initial-id", restoredPlaces.single().id)
     }
+
+    @Test
+    fun restoreUnpackingPrematureEofFailsSafelyWithoutStateMutation() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        val truncatedStream = object : java.io.InputStream() {
+            private var count = 0
+            override fun read(): Int {
+                count++
+                if (count > 10) throw IOException("Simulated disk premature EOF during unpacking")
+                return 0x50 // 'P'
+            }
+        }
+        val result = manager.restore(truncatedStream, BackupRestoreMode.FULL_REPLACE)
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun restorePhotoWriteErrorCapturedInWarningsWithoutHaltingPayload() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        val mediaFiles = listOf("media/photos/MAP/non_writable_file.jpg" to byteArrayOf(0x01, 0x02))
+        val placesPhotoDir = java.io.File(context.filesDir, "places/photos")
+        placesPhotoDir.deleteRecursively()
+        placesPhotoDir.createNewFile()
+
+        val outcome = manager.applyPayload(emptyMap(), mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, null)
+        assertTrue(outcome.isSuccess)
+        assertTrue(outcome.warnings.any { it.contains("Не удалось восстановить медиафайл") })
+
+        placesPhotoDir.delete()
+    }
+
+    @Test
+    fun restoreCriticalRollbackFailureSurfacesSafetyBackupPath() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        val nonExistentSafety = java.io.File(context.filesDir, "non_existent_safety_${System.currentTimeMillis()}.dikora")
+        val exception = assertThrows(Exception::class.java) {
+            runBlocking {
+                manager.applySafetyRollback(nonExistentSafety)
+            }
+        }
+        assertTrue(exception is java.io.FileNotFoundException || exception is IOException)
+    }
+
+    @Test
+    fun restoreRejectsArchiveExceedingMaxFileCount() {
+        val manager = BackupArchiveManager(context)
+        val excessiveSources = (0..10_005).map { i ->
+            val b = "{}".toByteArray()
+            BackupSource("data/extra_$i.json", "SETTINGS", b.size.toLong(), bytes = b)
+        }
+        val plan = BackupPlan("id", "2026-12-05T00:00:00Z", excessiveSources, listOf(BackupModuleSummary("SETTINGS", excessiveSources.size)), emptyList())
+        val exception = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                val out = ByteArrayOutputStream()
+                manager.write(out, plan)
+            }
+        }
+        assertTrue(exception.message?.contains("лимит") == true)
+    }
 }

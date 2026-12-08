@@ -23,6 +23,7 @@ enum class PlannerWorkspaceSection(val label: String) {
     CALENDAR("Календарь"),
     PREPARATION("Подготовка"),
     COMPLETED("Завершённые"),
+    CANCELLED("Отменённые"),
     FAVORITES("Избранное")
 }
 

@@ -177,9 +177,8 @@ internal fun BackupCenterSection() {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Перенос данных и резервная копия", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Экспорт доступен при успешном чтении источников. Текущий контракт явно помечает архив PARTIAL: snapshot создаётся без единой межхранилищной транзакции; встроенный каталог KNOWLEDGE и внешний прогноз погоды не упаковываются как пользовательские медиа.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Проверка архива выполняется до любых изменений (изменений здесь нет). Restore недоступен. Merge поддерживает только предварительный анализ переносимых записей; применение изменений выключено.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Text("Приватность: архив может содержать координаты, контакты SAFETY, личные заметки, фотографии, черновики COMMUNITY и историю INTELLIGENCE. Выбранный SAF-провайдер может быть облачным. DIKORA ничего не загружает автоматически.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Экспорт читает независимые хранилища последовательно и не является атомарным snapshot. Полное восстановление и merge пока выключены: их применение не безопасно без общей generation/rollback.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text("Безопасное восстановление: доступно объединение новых записей (MERGE) или полное замещение (FULL_REPLACE). Перед изменением локальных данных автоматически создаётся страховочная копия для гарантированного отката.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(enabled = !busy, onClick = {
                     busy = true

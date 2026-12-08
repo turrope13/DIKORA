@@ -380,6 +380,7 @@ fun PlannerScreen(
                 (if (preparationDataAvailable) progressByPlanId[plan.id]?.hasIncomplete == true else true)
         }
         PlannerWorkspaceSection.COMPLETED -> filteredPlans.filter { it.status == PlannerStatus.COMPLETED }
+        PlannerWorkspaceSection.CANCELLED -> filteredPlans.filter { it.status == PlannerStatus.CANCELLED }
         PlannerWorkspaceSection.FAVORITES -> filteredPlans.filter { it.id in favoritePlanIds }
     }
     val plansByStatus = PlannerStatus.entries.associateWith { status -> currentPlans.count { it.status == status } }
@@ -404,6 +405,7 @@ fun PlannerScreen(
                     PlannerWorkspaceSection.CALENDAR -> currentPlans.size
                     PlannerWorkspaceSection.PREPARATION -> plansWithIncompletePrep?.toString() ?: "?"
                     PlannerWorkspaceSection.COMPLETED -> plansByStatus[PlannerStatus.COMPLETED] ?: 0
+                    PlannerWorkspaceSection.CANCELLED -> plansByStatus[PlannerStatus.CANCELLED] ?: 0
                     PlannerWorkspaceSection.FAVORITES -> currentPlans.count { it.id in favoritePlanIds }
                 }
                 FilterChip(selected = workspaceSection == section, onClick = { workspaceSection = section }, label = { Text("${section.label} · $count") })
