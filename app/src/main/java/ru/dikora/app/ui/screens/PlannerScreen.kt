@@ -491,6 +491,7 @@ fun PlannerScreen(
                         PlannerWorkspaceSection.CALENDAR -> "На эту дату планов нет" to "Выбери день в календаре."
                         PlannerWorkspaceSection.PREPARATION -> "Незавершённых подготовок нет" to "Планы с открытыми задачами и неподготовленным снаряжением появятся здесь."
                         PlannerWorkspaceSection.COMPLETED -> "Завершённых планов пока нет" to "Статус плана меняется вручную; фактические выезды JOURNAL не меняют его автоматически."
+                        PlannerWorkspaceSection.CANCELLED -> "Отменённых планов пока нет" to "Здесь отображаются отменённые планы поездок."
                         PlannerWorkspaceSection.FAVORITES -> "Избранных планов пока нет" to "Добавляй планы в избранное значком сердца на карточке."
                     }
                     PlannerEmptyState(title, body)

@@ -97,7 +97,7 @@ class JournalRoomSchemaAndMigrationTest {
     }
 
     @Test
-    fun indicesAndUniqueConstraintsAreEnforced() {
+    fun indicesAndUniqueConstraintsAreEnforced() = runBlocking {
         val sqliteDb = db.openHelper.readableDatabase
         val indices = mutableListOf<String>()
         val cursor = sqliteDb.query("SELECT name FROM sqlite_master WHERE type='index'")
@@ -139,6 +139,9 @@ class JournalRoomSchemaAndMigrationTest {
 
     @Test
     fun foreignKeyCascadeDeleteCleansUpChildRecords() = runBlocking {
+        val sqliteDb = db.openHelper.writableDatabase
+        sqliteDb.execSQL("PRAGMA foreign_keys = ON;")
+
         val dao = db.journalDao()
         val outing = OutingEntity(
             id = "cascade-out",
@@ -170,15 +173,15 @@ class JournalRoomSchemaAndMigrationTest {
         assertEquals(1, dao.getEvents(outing.id).size)
         assertEquals(1, dao.getPhotos(outing.id).size)
 
-        // Deleting the outing removes event and photo rows
-        dao.deleteOutingCascade(outing.id)
+        // Deleting the outing removes event and photo rows via CASCADE
+        dao.deleteOuting(outing.id)
         assertNull(dao.getOuting(outing.id))
         assertEquals(0, dao.getEvents(outing.id).size)
         assertEquals(0, dao.getPhotos(outing.id).size)
     }
 
     @Test
-    fun legacyTripsImportIsNonDestructive() {
+    fun legacyTripsImportIsNonDestructive() = runBlocking {
         val legacyDbName = "legacy-import-test-${UUID.randomUUID()}.db"
         val prefs = context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE)
 

@@ -28,6 +28,7 @@ import ru.dikora.app.data.LocalStore
 import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceCoordinateFormatter
 import ru.dikora.app.data.PlaceCoordinates
+import ru.dikora.app.data.PlaceDraft
 import ru.dikora.app.data.PlaceEntry
 import ru.dikora.app.data.PlaceLoadResult
 import ru.dikora.app.data.PlaceVisitLoadResult
@@ -123,16 +124,18 @@ class AppProductFlowsUiTest {
     fun journalFishingOutingFullUserFlow() = runBlocking {
         // 1. Create a Place first
         val place = placeRepo.savePlace(
-            PlaceEntry(
+            PlaceDraft(
                 id = "place-fishing-1",
                 name = "Ладожские шхеры",
-                note = "Каменистый мыс",
+                description = "Каменистый мыс",
                 createdAt = System.currentTimeMillis(),
                 category = PlaceCategory.FISHING,
                 latitude = 61.350,
-                longitude = 30.150
+                longitude = 30.150,
+                photoFileNames = emptyList(),
+                isFavorite = false
             )
-        ).getOrThrow()
+        ).getOrThrow().place
 
         // 2. Start fishing outing linked to place
         val started = journalRepo.startOuting(
@@ -233,17 +236,19 @@ class AppProductFlowsUiTest {
     @Test
     fun placesMapFullUserFlow() = runBlocking {
         // 1. Create place
-        val place = PlaceEntry(
-            id = "place-camp-1",
-            name = "Лесная стоянка",
-            note = "Родник рядом, сухие дрова",
-            createdAt = System.currentTimeMillis(),
-            category = PlaceCategory.CAMP,
-            latitude = 59.93863,
-            longitude = 30.31413,
-            isFavorite = true
-        )
-        placeRepo.savePlace(place).getOrThrow()
+        val place = placeRepo.savePlace(
+            PlaceDraft(
+                id = "place-camp-1",
+                name = "Лесная стоянка",
+                description = "Родник рядом, сухие дрова",
+                createdAt = System.currentTimeMillis(),
+                category = PlaceCategory.CAMP,
+                latitude = 59.93863,
+                longitude = 30.31413,
+                photoFileNames = emptyList(),
+                isFavorite = true
+            )
+        ).getOrThrow().place
 
         // 2. Load places
         val loadResult = placeRepo.loadPlaces()
@@ -263,7 +268,17 @@ class AppProductFlowsUiTest {
         assertTrue(dms.contains("59°"))
 
         // 4. Update place
-        val updated = found.copy(note = "Оборудовано кострище")
+        val updated = PlaceDraft(
+            id = found.id,
+            name = found.name,
+            description = "Оборудовано кострище",
+            createdAt = found.createdAt,
+            category = found.category,
+            latitude = found.latitude,
+            longitude = found.longitude,
+            photoFileNames = found.photoFileNames,
+            isFavorite = found.isFavorite
+        )
         placeRepo.savePlace(updated).getOrThrow()
         assertEquals("Оборудовано кострище", (placeRepo.loadPlaces() as PlaceLoadResult.Success).places.single().note)
 
