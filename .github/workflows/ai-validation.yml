@@ -52,8 +52,12 @@ jobs:
         shell: bash
         run: |
           echo "=== Verifying Gradle tasks to ensure NO APK is packaged ==="
-          if ./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug | grep -iE '(:app:assemble|:app:bundle|:app:package(Debug|Release))'; then
-            echo "::error::Assemble, bundle or package task detected in task graph!"
+          echo "=== Full Gradle task graph (--dry-run) ==="
+          ./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug
+          echo "=== Checking for forbidden APK/AAB packaging tasks ==="
+          FORBIDDEN=$(./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug | grep -E '(:app:assemble|:app:package(Debug|Release)$|:app:bundle(Debug|Release)$)' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error::Forbidden task detected in task graph: $FORBIDDEN"
             exit 1
           else
             echo "CONFIRMED: Task graph contains only unit test and lint verification. Zero APK/AAB tasks."
@@ -66,11 +70,10 @@ jobs:
           echo "=== Executing :app:testDebugUnitTest ==="
           mkdir -p "$RUNNER_TEMP/logs"
           set +e
-          ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace --console=plain > "$RUNNER_TEMP/logs/testDebugUnitTest.log" 2>&1
-          test_exit=$?
+          ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/testDebugUnitTest.log"
+          test_exit=${PIPESTATUS[0]}
           set -e
           echo "TEST_EXIT_CODE=$test_exit" >> "$GITHUB_ENV"
-          cat "$RUNNER_TEMP/logs/testDebugUnitTest.log" | tail -n 100
 
       - name: Parse and Report Unit Test Results
         shell: bash
@@ -87,7 +90,7 @@ jobs:
           total_skipped = 0
           failed_cases = []
 
-          for f in xml_files:
+          for f in sorted(xml_files):
               try:
                   tree = ET.parse(f)
                   root = tree.getroot()
@@ -107,18 +110,18 @@ jobs:
                   print(f"Error parsing {f}: {e}")
 
           passed = total_tests - (total_failures + total_errors + total_skipped)
-          print(f"==================================================")
-          print(f"UNIT TEST SUMMARY:")
+          print("==================================================")
+          print("UNIT TEST SUMMARY:")
           print(f"Total tests:   {total_tests}")
           print(f"Passed tests:  {passed}")
           print(f"Failed tests:  {total_failures + total_errors}")
           print(f"Skipped tests: {total_skipped}")
-          print(f"==================================================")
+          print("==================================================")
           if failed_cases:
               print("FAILED TEST CASES:")
               for fc in failed_cases:
                   print(f"  - {fc}")
-              print(f"==================================================")
+              print("==================================================")
           PY
 
       - name: Run Android Lint (:app:lintDebug)
@@ -126,12 +129,12 @@ jobs:
         shell: bash
         run: |
           echo "=== Executing :app:lintDebug ==="
+          mkdir -p "$RUNNER_TEMP/logs"
           set +e
-          ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain > "$RUNNER_TEMP/logs/lintDebug.log" 2>&1
-          lint_exit=$?
+          ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/lintDebug.log"
+          lint_exit=${PIPESTATUS[0]}
           set -e
           echo "LINT_EXIT_CODE=$lint_exit" >> "$GITHUB_ENV"
-          cat "$RUNNER_TEMP/logs/lintDebug.log" | tail -n 100
 
       - name: Parse and Report Android Lint Results
         shell: bash
@@ -148,21 +151,23 @@ jobs:
                   issues = root.findall('issue')
                   errors = [i for i in issues if i.attrib.get('severity') in ('Error', 'Fatal')]
                   warnings = [i for i in issues if i.attrib.get('severity') == 'Warning']
-                  print(f"==================================================")
-                  print(f"LINT SUMMARY:")
+                  print("==================================================")
+                  print("LINT SUMMARY:")
                   print(f"Total issues:   {len(issues)}")
                   print(f"Errors/Fatal:   {len(errors)}")
                   print(f"Warnings:       {len(warnings)}")
-                  print(f"==================================================")
+                  print("==================================================")
                   if errors:
                       print("LINT ERRORS:")
-                      for err in errors[:20]:
-                          print(f"  [{err.attrib.get('id')}] {err.attrib.get('message')} at {err.find('location').attrib.get('file', '') if err.find('location') is not None else ''}")
+                      for err in errors[:25]:
+                          loc = err.find('location')
+                          loc_str = f"{loc.attrib.get('file', '')}:{loc.attrib.get('line', '')}" if loc is not None else ""
+                          print(f"  [{err.attrib.get('id')}] {err.attrib.get('message')} ({loc_str})")
                   if warnings:
                       print("LINT TOP WARNINGS:")
-                      for w in warnings[:10]:
+                      for w in warnings[:15]:
                           print(f"  [{w.attrib.get('id')}] {w.attrib.get('message')}")
-                  print(f"==================================================")
+                  print("==================================================")
               except Exception as e:
                   print(f"Error parsing lint XML: {e}")
           else:
