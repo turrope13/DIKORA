@@ -243,14 +243,9 @@ class LocalExportResolverTest {
         FakeKnowledgeCatalogStorage(), FakeKnowledgePersonalStorage(records, failure), KnowledgeCatalogProvider { Result.success(KnowledgeCatalog(1, emptyList())) }
     )
 
-    private inline fun <reified T : Throwable> expectFailure(block: () -> Any?) {
-        val failure = runCatching { block() }.exceptionOrNull()
-        assertNotNull("Expected ${T::class.java.simpleName}", failure)
-        assertTrue("Expected ${T::class.java.simpleName}, got ${failure!!::class.java.simpleName}", failure is T)
-    }
-
     private inline fun expectFailure(block: () -> Any?) {
-        expectFailure<Throwable>(block)
+        val failure = runCatching { block() }.exceptionOrNull()
+        assertNotNull("Expected failure", failure)
     }
 
     private fun JSONArray.toStringList() = (0 until length()).map { getString(it) }
