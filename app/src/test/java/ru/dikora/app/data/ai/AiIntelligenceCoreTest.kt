@@ -11,6 +11,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import ru.dikora.app.data.knowledge.KnowledgeSourceStatus
 
 @RunWith(RobolectricTestRunner::class)
@@ -960,16 +962,16 @@ class AiIntelligenceCoreTest {
         val modelManager = AiModelManager(context)
         val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
 
+        val stream = AiResponseStream()
         val tokensReceived = mutableListOf<String>()
-        val stream = object : AiResponseStream {
-            override fun emitToken(token: String) {
-                tokensReceived.add(token)
-            }
-            override fun onComplete() {}
-            override fun onError(error: Throwable) {}
+        val collectJob = launch {
+            stream.tokens.collect { tokensReceived.add(it) }
         }
 
         localLlm.answerStream("Привет", "Контекст", stream)
+        kotlinx.coroutines.yield()
+        collectJob.cancel()
+
         assertTrue(tokensReceived.isNotEmpty())
         assertTrue(tokensReceived.first().startsWith("Ошибка:"))
     }
@@ -1012,8 +1014,8 @@ class AiIntelligenceCoreTest {
         val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
 
         // Launch concurrent calls
-        val job1 = kotlinx.coroutines.async { localLlm.answer("Вопрос 1", "Контекст 1") }
-        val job2 = kotlinx.coroutines.async { localLlm.answer("Вопрос 2", "Контекст 2") }
+        val job1 = async { localLlm.answer("Вопрос 1", "Контекст 1") }
+        val job2 = async { localLlm.answer("Вопрос 2", "Контекст 2") }
 
         val res1 = job1.await()
         val res2 = job2.await()
@@ -1060,8 +1062,8 @@ class AiIntelligenceCoreTest {
     @Test
     fun testConcurrentFreeContextAndFreeModelSafety() = kotlinx.coroutines.runBlocking {
         val session = LocalLlmSession(AiModelRegistry.QWEN_2_5_0_5B)
-        val job1 = kotlinx.coroutines.async { session.release() }
-        val job2 = kotlinx.coroutines.async { session.release() }
+        val job1 = async { session.release() }
+        val job2 = async { session.release() }
         job1.await()
         job2.await()
         assertTrue(session.isCancelled)
