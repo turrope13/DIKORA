@@ -142,8 +142,25 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'test_only' || inputs.mode == 'test_and_lint') }}
         shell: bash
         run: |
-          set -o pipefail
-          ./gradlew --no-daemon :app:compileDebugKotlin :app:testDebugUnitTest --stacktrace --info --console=plain 2>&1 | tee "$RUNNER_TEMP/test-gradle-output.log"
+          set +e
+          ./gradlew --no-daemon :app:compileDebugKotlin :app:testDebugUnitTest --stacktrace --console=plain > "$RUNNER_TEMP/test-gradle-output.log" 2>&1
+          result=$?
+          grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/test-gradle-output.log" | tail -n 35 | while IFS= read -r line; do
+            line=${line//'%'/'%25'}
+            line=${line//$'\r'/'%0D'}
+            line=${line//$'\n'/'%0A'}
+            echo "::error::$line"
+          done
+          if [ "$result" -ne 0 ]; then
+            echo "Last 40 lines of Gradle log:"
+            tail -n 40 "$RUNNER_TEMP/test-gradle-output.log" | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/'%0D'}
+              line=${line//$'\n'/'%0A'}
+              echo "::error title=Log tail::$line"
+            done
+          fi
+          exit "$result"
 
       - name: Run Android Lint only
         if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'lint_only' || inputs.mode == 'test_and_lint') }}
