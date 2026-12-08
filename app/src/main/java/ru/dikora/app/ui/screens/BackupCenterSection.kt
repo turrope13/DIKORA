@@ -36,6 +36,16 @@ import ru.dikora.app.data.backup.BackupArchiveManager
 import ru.dikora.app.data.backup.BackupPlan
 import ru.dikora.app.data.backup.BackupValidationReport
 import ru.dikora.app.data.backup.BackupValidationStatus
+import ru.dikora.app.data.backup.BackupRestoreMode
+import ru.dikora.app.data.backup.BackupRestoreOutcome
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,6 +97,51 @@ internal fun BackupCenterSection() {
     }
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> writeArchive(uri) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+    var selectedRestoreMode by remember { mutableStateOf(BackupRestoreMode.MERGE_ADD_NEW) }
+
+    fun executeRestore(uri: Uri, mode: BackupRestoreMode) {
+        busy = true
+        status = "Проверяем архив и подготавливаем страховочную копию…"
+        scope.launch {
+            try {
+                val result = manager.restore(uri, mode)
+                if (result.isSuccess) {
+                    val outcome = result.getOrThrow()
+                    val backupNotice = outcome.preRestoreBackupPath?.let { "Автокопия: ${File(it).name}. " } ?: ""
+                    status = "Восстановление успешно завершено: ${outcome.journalOutingsRestored} выездов, " +
+                             "${outcome.placesRestored} мест, ${outcome.gearItemsRestored} предметов снаряжения, " +
+                             "${outcome.plannerPlansRestored} планов, ${outcome.photosRestored} фото. $backupNotice"
+                    addHistory("${Date()} · восстановлено ${mode.name}: ${outcome.journalOutingsRestored} выездов, ${outcome.placesRestored} мест")
+                } else {
+                    val err = result.exceptionOrNull()?.message ?: "неизвестная ошибка"
+                    status = "Восстановление отклонено: $err"
+                    addHistory("${Date()} · отказ восстановления")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                status = "Ошибка при восстановлении: ${error.message ?: "сбой операции"}. Исходные данные защищены."
+                addHistory("${Date()} · сбой восстановления")
+            } finally {
+                busy = false
+                showRestoreDialog = false
+                pendingRestoreUri = null
+            }
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) {
+            status = "Выбор архива для восстановления отменён."
+            addHistory("${Date()} · восстановление отменено")
+        } else {
+            pendingRestoreUri = uri
+            showRestoreDialog = true
+        }
+    }
+
     val verifyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) {
             status = "Выбор архива отменён."
@@ -148,14 +203,18 @@ internal fun BackupCenterSection() {
                 OutlinedButton(enabled = !busy, onClick = { latestReport = null; verifyLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("Проверить архив") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(enabled = false, onClick = {}, modifier = Modifier.weight(1f)) {
-                    Text("Восстановить (заблокировано)")
-                }
-                OutlinedButton(enabled = false, onClick = {}, modifier = Modifier.weight(1f)) {
-                    Text("Merge: анализ (заблокировано)")
+                Button(
+                    enabled = !busy,
+                    onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Восстановить из архива (с предпроверкой)")
                 }
             }
-            Text("Архитектура восстановления (Full Restore и Merge) находится в стадии проектирования. Применение любых изменений к реальным данным заблокировано на уровне шлюза безопасности PortableRestoreGate до реализации изолированного staging и доказанного rollback.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text("Восстановление защищено: архив проходит глубокую проверку валидности (структура ZIP, SHA-256, контракты модулей). Перед изменением локальных данных автоматически создаётся страховочная копия текущего состояния.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             latestReport?.let { report ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
@@ -256,6 +315,57 @@ internal fun BackupCenterSection() {
                 }) { Text("Выбрать место") }
             },
             dismissButton = { TextButton(onClick = { showPreview = false; plan = null }) { Text("Отмена") } }
+        )
+    }
+
+    if (showRestoreDialog && pendingRestoreUri != null) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) { showRestoreDialog = false; pendingRestoreUri = null } },
+            title = { Text("Восстановление данных", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Архив будет проверен на целостность перед изменением хранилищ. Перед применением автоматически создаётся страховочная копия текущего состояния.", style = MaterialTheme.typography.bodySmall)
+                    Text("Выберите режим восстановления:", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = selectedRestoreMode == BackupRestoreMode.MERGE_ADD_NEW,
+                            onClick = { selectedRestoreMode = BackupRestoreMode.MERGE_ADD_NEW }
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Column {
+                            Text("Объединить записи", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                            Text("Добавить только новые записи по стабильным ID, сохранив текущие", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = selectedRestoreMode == BackupRestoreMode.FULL_REPLACE,
+                            onClick = { selectedRestoreMode = BackupRestoreMode.FULL_REPLACE }
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Column {
+                            Text("Полное замещение", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                            Text("Заменить данные содержимым архива (с автокопией текущих)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !busy,
+                    onClick = { pendingRestoreUri?.let { executeRestore(it, selectedRestoreMode) } }
+                ) {
+                    Text(if (busy) "Восстановление…" else "Применить")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = { showRestoreDialog = false; pendingRestoreUri = null }
+                ) {
+                    Text("Отмена")
+                }
+            }
         )
     }
 }

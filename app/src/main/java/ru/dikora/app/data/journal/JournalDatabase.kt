@@ -226,6 +226,24 @@ interface JournalDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPhotos(photos: List<JournalPhotoEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOutings(outings: List<OutingEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertEvents(events: List<JournalEventEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPhotosOrIgnore(photos: List<JournalPhotoEntity>)
+
+    @Query("DELETE FROM journal_photos")
+    suspend fun deleteAllPhotos()
+
+    @Query("DELETE FROM journal_events")
+    suspend fun deleteAllEvents()
+
+    @Query("DELETE FROM journal_outings")
+    suspend fun deleteAllOutings()
 }
 
 enum class OutingKind(val label: String) {

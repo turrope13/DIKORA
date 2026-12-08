@@ -48,6 +48,28 @@ import ru.dikora.app.data.safety.SharedPreferencesSafetyStorage
 import ru.dikora.app.data.community.CommunityLoadResult
 import ru.dikora.app.data.community.SharedPreferencesCommunityStorage
 import ru.dikora.app.data.ai.AiLoadResult
+import ru.dikora.app.data.PlaceCategory
+import ru.dikora.app.data.PlaceEntry
+import ru.dikora.app.data.gear.GearItem
+import ru.dikora.app.data.gear.GearKit
+import ru.dikora.app.data.gear.GearCategory
+import ru.dikora.app.data.gear.GearDirection
+import ru.dikora.app.data.gear.GearCondition
+import ru.dikora.app.data.gear.GearSnapshot
+import ru.dikora.app.data.planner.PlannerPlan
+import ru.dikora.app.data.planner.PlannerTripType
+import ru.dikora.app.data.planner.PlannerStatus
+import ru.dikora.app.data.planner.PlannerChecklistEntry
+import ru.dikora.app.data.planner.PlannerChecklistKind
+import ru.dikora.app.data.journal.OutingEntity
+import ru.dikora.app.data.journal.JournalEventEntity
+import ru.dikora.app.data.journal.JournalPhotoEntity
+import ru.dikora.app.data.journal.OutingKind
+import ru.dikora.app.data.journal.OutingStatus
+import ru.dikora.app.data.journal.JournalEventType
+import ru.dikora.app.data.journal.HuntOutcome
+import ru.dikora.app.data.journal.InternalJournalPhotoStore
+import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.data.ai.SharedPreferencesAiStorage
 import ru.dikora.app.data.journal.JournalDatabase
 import ru.dikora.app.data.map.OfflineMapState
@@ -73,8 +95,30 @@ enum class BackupFormatCompatibility { SUPPORTED, UNSUPPORTED_VERSION, PARTIALLY
 /** Relationship graph verification outcome. */
 enum class BackupRelationshipIntegrity { VALID, ISSUES_FOUND, NOT_VERIFIED }
 
-/** Read-only restore readiness indicator. READY_FOR_FUTURE_IMPLEMENTATION never permits immediate execution in this release. */
-enum class BackupRestoreReadiness { READY_FOR_FUTURE_IMPLEMENTATION, BLOCKED, UNSUPPORTED }
+/** Read-only restore readiness indicator. */
+enum class BackupRestoreReadiness { READY_FOR_RESTORE, READY_FOR_FUTURE_IMPLEMENTATION, BLOCKED, UNSUPPORTED }
+
+/** Strategy for applying restored records to local storage. */
+enum class BackupRestoreMode(val label: String) {
+    MERGE_ADD_NEW("Объединить (только новые записи по ID)"),
+    FULL_REPLACE("Полное замещение (с автокопией текущих данных)")
+}
+
+/** Result of executing a local backup restore. */
+data class BackupRestoreOutcome(
+    val isSuccess: Boolean,
+    val mode: BackupRestoreMode,
+    val preRestoreBackupPath: String?,
+    val placesRestored: Int = 0,
+    val gearItemsRestored: Int = 0,
+    val gearKitsRestored: Int = 0,
+    val plannerPlansRestored: Int = 0,
+    val journalOutingsRestored: Int = 0,
+    val journalEventsRestored: Int = 0,
+    val photosRestored: Int = 0,
+    val warnings: List<String> = emptyList(),
+    val errorMessage: String? = null
+)
 
 /** Consistency indicator: whether the underlying source data remained unchanged during the snapshot capture. */
 enum class BackupConsistencyStatus { CONSISTENT, CHANGED_DURING_EXPORT, BEST_EFFORT, UNKNOWN }
@@ -583,6 +627,354 @@ class BackupArchiveManager(private val context: Context) {
         validate(input) { operationJob?.ensureActive(); Unit }
     }
 
+    suspend fun restore(uri: Uri, mode: BackupRestoreMode): Result<BackupRestoreOutcome> = withContext(Dispatchers.IO) {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return@withContext Result.failure(IOException("Не удалось открыть файл архива через SAF."))
+        restore(ByteArrayInputStream(bytes), mode)
+    }
+
+    suspend fun restore(input: InputStream, mode: BackupRestoreMode): Result<BackupRestoreOutcome> = withContext(Dispatchers.IO) {
+        val archiveBytes = input.readBytes()
+        val report = validate(ByteArrayInputStream(archiveBytes))
+        if (report.status == BackupValidationStatus.INVALID || report.status == BackupValidationStatus.UNSUPPORTED_VERSION) {
+            val err = report.errors.firstOrNull() ?: "Архив повреждён или имеет неподдерживаемую версию."
+            return@withContext Result.failure(IllegalStateException("Восстановление заблокировано: $err"))
+        }
+
+        val preRestoreDir = File(context.filesDir, "pre_restore_backups").apply { mkdirs() }
+        val preRestoreFile = File(preRestoreDir, "safety_backup_${System.currentTimeMillis()}.dikora")
+        try {
+            val currentPlan = prepare()
+            preRestoreFile.outputStream().use { write(it, currentPlan) }
+        } catch (e: Exception) {
+            return@withContext Result.failure(IllegalStateException("Не удалось создать резервную копию текущего состояния перед восстановлением: ${e.message}"))
+        }
+
+        val jsonEntries = mutableMapOf<String, String>()
+        val mediaFiles = mutableListOf<Pair<String, ByteArray>>()
+        ZipInputStream(ByteArrayInputStream(archiveBytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val name = entry.name
+                if (isSafeArchivePath(name)) {
+                    val bytes = zip.readBytes()
+                    if (name.startsWith("data/") && name.endsWith(".json")) {
+                        jsonEntries[name] = String(bytes, Charsets.UTF_8)
+                    } else if (name.startsWith("media/")) {
+                        mediaFiles.add(name to bytes)
+                    }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+
+        var placesCount = 0
+        var gearItemsCount = 0
+        var gearKitsCount = 0
+        var plansCount = 0
+        var outingsCount = 0
+        var eventsCount = 0
+        var photosCount = 0
+        val warnings = mutableListOf<String>()
+
+        mediaFiles.forEach { (path, data) ->
+            try {
+                val targetFile: File? = when {
+                    path.startsWith("media/photos/JOURNAL/") -> {
+                        val fileName = path.substringAfterLast('/')
+                        File(File(context.filesDir, "journal_photos").apply { mkdirs() }, fileName)
+                    }
+                    path.startsWith("media/photos/MAP/") -> {
+                        val fileName = path.substringAfterLast('/')
+                        File(File(context.filesDir, "places/photos").apply { mkdirs() }, fileName)
+                    }
+                    path.startsWith("media/photos/GEAR/") -> {
+                        val fileName = path.substringAfterLast('/')
+                        File(File(context.filesDir, "gear_photos").apply { mkdirs() }, fileName)
+                    }
+                    path.startsWith("media/photos/WEATHER/") -> {
+                        val fileName = path.substringAfterLast('/')
+                        File(File(context.filesDir, "weather_photos").apply { mkdirs() }, fileName)
+                    }
+                    path.startsWith("media/photos/COMMUNITY/") -> {
+                        val fileName = path.substringAfterLast('/')
+                        File(File(context.filesDir, "community_photos").apply { mkdirs() }, fileName)
+                    }
+                    else -> null
+                }
+                if (targetFile != null) {
+                    if (mode == BackupRestoreMode.FULL_REPLACE || !targetFile.exists()) {
+                        targetFile.writeBytes(data)
+                        photosCount++
+                    }
+                }
+            } catch (e: Exception) {
+                warnings.add("Не удалось восстановить медиафайл $path: ${e.message}")
+            }
+        }
+
+        val mapJsonStr = jsonEntries["data/map.json"] ?: jsonEntries["data/places.json"]
+        if (mapJsonStr != null) {
+            try {
+                val mapObj = JSONObject(mapJsonStr)
+                val rawPlaces = mapObj.optJSONObject("stores")?.optString("dikora_local")
+                    ?.let { runCatching { JSONObject(it).optJSONArray("saved_places") }.getOrNull() }
+                    ?: mapObj.optJSONArray("places")
+                    ?: JSONArray()
+                val incomingPlaces = mutableListOf<PlaceEntry>()
+                for (i in 0 until rawPlaces.length()) {
+                    val p = rawPlaces.optJSONObject(i) ?: continue
+                    val id = p.optString("id").takeIf(String::isNotBlank) ?: continue
+                    val name = p.optString("name")
+                    val note = p.optString("note")
+                    val createdAt = p.optLong("createdAt", System.currentTimeMillis())
+                    val catStr = p.optString("category")
+                    val category = PlaceCategory.fromStoredValue(catStr)
+                    val lat = if (p.has("latitude") && !p.isNull("latitude")) p.optDouble("latitude") else null
+                    val lon = if (p.has("longitude") && !p.isNull("longitude")) p.optDouble("longitude") else null
+                    val photoNames = mutableListOf<String>()
+                    val photoArr = p.optJSONArray("photoFileNames")
+                    if (photoArr != null) {
+                        for (pi in 0 until photoArr.length()) {
+                            val fn = photoArr.optString(pi)
+                            if (fn.isNotBlank()) photoNames.add(fn)
+                        }
+                    }
+                    val isFav = p.optBoolean("isFavorite", false)
+                    val isPriv = p.optBoolean("isPrivate", true)
+                    incomingPlaces.add(PlaceEntry(id, name, note, createdAt, category, lat, lon, photoNames, isFav, isPriv))
+                }
+
+                val store = LocalStore(context)
+                val finalPlaces = if (mode == BackupRestoreMode.FULL_REPLACE) {
+                    incomingPlaces
+                } else {
+                    val existing = (store.loadPlaces() as? PlaceLoadResult.Success)?.places.orEmpty()
+                    val existingIds = existing.map { it.id }.toSet()
+                    val newPlaces = incomingPlaces.filter { it.id !in existingIds }
+                    existing + newPlaces
+                }
+                store.savePlaces(finalPlaces)
+                placesCount = incomingPlaces.size
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления мест: ${e.message}")
+            }
+        }
+
+        val gearJsonStr = jsonEntries["data/gear.json"]
+        if (gearJsonStr != null) {
+            try {
+                val gearObj = JSONObject(gearJsonStr)
+                val snapshotStr = gearObj.optJSONObject("stores")?.optString("dikora_gear")
+                    ?.let { runCatching { JSONObject(it).optString("snapshot_v1") }.getOrNull() }
+                if (snapshotStr != null && snapshotStr.isNotBlank()) {
+                    val snapObj = JSONObject(snapshotStr)
+                    val itemsArr = snapObj.optJSONArray("items") ?: JSONArray()
+                    val incomingItems = mutableListOf<GearItem>()
+                    for (i in 0 until itemsArr.length()) {
+                        val itm = itemsArr.optJSONObject(i) ?: continue
+                        val id = itm.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val name = itm.optString("name")
+                        val cat = runCatching { GearCategory.fromStored(itm.optString("category")) }.getOrDefault(GearCategory.OTHER)
+                        val dir = runCatching { GearDirection.valueOf(itm.optString("direction")) }.getOrDefault(GearDirection.UNIVERSAL)
+                        val pfn = itm.optString("photoFileName").takeIf(String::isNotBlank)
+                        val brand = itm.optString("brand").takeIf(String::isNotBlank)
+                        val modelName = itm.optString("model").takeIf(String::isNotBlank)
+                        val purchasedAt = if (itm.has("purchasedAt") && !itm.isNull("purchasedAt")) itm.optLong("purchasedAt") else null
+                        val cond = runCatching { GearCondition.fromStored(itm.optString("condition")) }.getOrDefault(GearCondition.GOOD)
+                        val cost = if (itm.has("cost") && !itm.isNull("cost")) itm.optDouble("cost") else null
+                        val qty = itm.optInt("quantity", 1)
+                        val desc = itm.optString("description")
+                        val notes = itm.optString("notes")
+                        val createdAt = itm.optLong("createdAt", System.currentTimeMillis())
+                        val updatedAt = itm.optLong("updatedAt", System.currentTimeMillis())
+                        incomingItems.add(GearItem(id, name, cat, dir, pfn, brand, modelName, purchasedAt, cond, cost, qty, desc, notes, createdAt, updatedAt))
+                    }
+
+                    val kitsArr = snapObj.optJSONArray("kits") ?: JSONArray()
+                    val incomingKits = mutableListOf<GearKit>()
+                    for (k in 0 until kitsArr.length()) {
+                        val ko = kitsArr.optJSONObject(k) ?: continue
+                        val id = ko.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val name = ko.optString("name")
+                        val isBuiltIn = ko.optBoolean("isBuiltIn", false)
+                        val itemIds = mutableListOf<String>()
+                        val itemIdsArr = ko.optJSONArray("itemIds")
+                        if (itemIdsArr != null) {
+                            for (ii in 0 until itemIdsArr.length()) {
+                                itemIds.add(itemIdsArr.optString(ii))
+                            }
+                        }
+                        incomingKits.add(GearKit(id, name, itemIds, isBuiltIn))
+                    }
+
+                    val gearStorage = SharedPreferencesGearStorage(context)
+                    val finalSnapshot = if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        GearSnapshot(incomingItems, incomingKits)
+                    } else {
+                        val existing = (gearStorage.load() as? GearLoadResult.Success)?.snapshot ?: GearSnapshot()
+                        val existingItemIds = existing.items.map { it.id }.toSet()
+                        val existingKitIds = existing.kits.map { it.id }.toSet()
+                        val mergedItems = existing.items + incomingItems.filter { it.id !in existingItemIds }
+                        val mergedKits = existing.kits + incomingKits.filter { it.id !in existingKitIds }
+                        GearSnapshot(mergedItems, mergedKits)
+                    }
+                    gearStorage.write(finalSnapshot)
+                    gearItemsCount = incomingItems.size
+                    gearKitsCount = incomingKits.size
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления снаряжения: ${e.message}")
+            }
+        }
+
+        val plannerJsonStr = jsonEntries["data/planner.json"]
+        if (plannerJsonStr != null) {
+            try {
+                val planObj = JSONObject(plannerJsonStr)
+                val rawPlansStr = planObj.optJSONObject("stores")?.optString("dikora_planner")
+                    ?.let { runCatching { JSONObject(it).optString("plans_v1") }.getOrNull() }
+                if (rawPlansStr != null && rawPlansStr.isNotBlank()) {
+                    val plansArr = JSONArray(rawPlansStr)
+                    val incomingPlans = mutableListOf<PlannerPlan>()
+                    for (i in 0 until plansArr.length()) {
+                        val p = plansArr.optJSONObject(i) ?: continue
+                        val id = p.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val title = p.optString("title")
+                        val type = runCatching { PlannerTripType.valueOf(p.optString("type")) }.getOrDefault(PlannerTripType.FISHING)
+                        val startsAt = p.optLong("startsAt", System.currentTimeMillis())
+                        val duration = p.optInt("durationMinutes", 0)
+                        val placeId = p.optString("placeId").takeIf(String::isNotBlank)
+                        val notes = p.optString("notes")
+                        val goals = p.optString("goals")
+                        val status = runCatching { PlannerStatus.valueOf(p.optString("status")) }.getOrDefault(PlannerStatus.PLANNED)
+                        val gearKitIds = mutableListOf<String>()
+                        p.optJSONArray("gearKitIds")?.let { arr ->
+                            for (g in 0 until arr.length()) gearKitIds.add(arr.optString(g))
+                        }
+                        val checklist = mutableListOf<PlannerChecklistEntry>()
+                        p.optJSONArray("checklist")?.let { arr ->
+                            for (c in 0 until arr.length()) {
+                                val item = arr.optJSONObject(c) ?: continue
+                                val cid = item.optString("id", UUID.randomUUID().toString())
+                                val ctitle = item.optString("title")
+                                val kind = runCatching { PlannerChecklistKind.valueOf(item.optString("kind")) }.getOrDefault(PlannerChecklistKind.TASK)
+                                val comp = item.optBoolean("isCompleted", false)
+                                checklist.add(PlannerChecklistEntry(cid, ctitle, kind, comp))
+                            }
+                        }
+                        val linkedOutingIds = mutableListOf<String>()
+                        p.optJSONArray("linkedOutingIds")?.let { arr ->
+                            for (o in 0 until arr.length()) linkedOutingIds.add(arr.optString(o))
+                        }
+                        val createdAt = p.optLong("createdAt", System.currentTimeMillis())
+                        val updatedAt = p.optLong("updatedAt", System.currentTimeMillis())
+                        incomingPlans.add(PlannerPlan(id, title, type, startsAt, duration, placeId, notes, goals, status, gearKitIds, checklist, linkedOutingIds, createdAt, updatedAt))
+                    }
+
+                    val plannerStorage = SharedPreferencesPlannerStorage(context)
+                    val finalPlans = if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        incomingPlans
+                    } else {
+                        val existing = (PlannerRepository(plannerStorage).load() as? PlannerLoadResult.Success)?.plans.orEmpty()
+                        val existingIds = existing.map { it.id }.toSet()
+                        existing + incomingPlans.filter { it.id !in existingIds }
+                    }
+                    plannerStorage.write(finalPlans)
+                    plansCount = incomingPlans.size
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления планов: ${e.message}")
+            }
+        }
+
+        val journalJsonStr = jsonEntries["data/journal.json"]
+        if (journalJsonStr != null) {
+            try {
+                val jObj = JSONObject(journalJsonStr)
+                val outingsArr = jObj.optJSONArray("outings") ?: JSONArray()
+                val incomingOutings = mutableListOf<OutingEntity>()
+                for (i in 0 until outingsArr.length()) {
+                    val o = outingsArr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").takeIf(String::isNotBlank) ?: continue
+                    val kind = runCatching { OutingKind.valueOf(o.optString("kind")) }.getOrDefault(OutingKind.FISHING)
+                    val title = o.optString("title")
+                    val startedAt = o.optLong("startedAt", System.currentTimeMillis())
+                    val place = o.optString("place").takeIf { it.isNotBlank() && it != "null" }
+                    val note = o.optString("note").takeIf { it.isNotBlank() && it != "null" }
+                    val status = runCatching { OutingStatus.valueOf(o.optString("status")) }.getOrDefault(OutingStatus.COMPLETED)
+                    val pausedAt = if (o.has("pausedAt") && !o.isNull("pausedAt")) o.optLong("pausedAt") else null
+                    val completedAt = if (o.has("completedAt") && !o.isNull("completedAt")) o.optLong("completedAt") else null
+                    val finalComment = o.optString("finalComment").takeIf { it.isNotBlank() && it != "null" }
+                    val updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+                    val openSlot = o.optString("openSlot").takeIf { it.isNotBlank() && it != "null" }
+                    incomingOutings.add(OutingEntity(id, kind, title, startedAt, place, note, status, pausedAt, completedAt, finalComment, updatedAt, openSlot))
+                }
+
+                val eventsArr = jObj.optJSONArray("events") ?: JSONArray()
+                val incomingEvents = mutableListOf<JournalEventEntity>()
+                for (i in 0 until eventsArr.length()) {
+                    val e = eventsArr.optJSONObject(i) ?: continue
+                    val id = e.optString("id").takeIf(String::isNotBlank) ?: continue
+                    val outingId = e.optString("outingId")
+                    val type = runCatching { JournalEventType.valueOf(e.optString("type")) }.getOrDefault(JournalEventType.NOTE)
+                    val title = e.optString("title")
+                    val occurredAt = e.optLong("occurredAt", System.currentTimeMillis())
+                    val comment = e.optString("comment").takeIf { it.isNotBlank() && it != "null" }
+                    val fishSpecies = e.optString("fishSpecies").takeIf { it.isNotBlank() && it != "null" }
+                    val fishCount = if (e.has("fishCount") && !e.isNull("fishCount")) e.optInt("fishCount") else null
+                    val fishWeight = if (e.has("fishWeight") && !e.isNull("fishWeight")) e.optDouble("fishWeight") else null
+                    val fishLength = if (e.has("fishLength") && !e.isNull("fishLength")) e.optDouble("fishLength") else null
+                    val lure = e.optString("lure").takeIf { it.isNotBlank() && it != "null" }
+                    val tackle = e.optString("tackle").takeIf { it.isNotBlank() && it != "null" }
+                    val animalSpecies = e.optString("animalSpecies").takeIf { it.isNotBlank() && it != "null" }
+                    val huntOutcome = e.optString("huntOutcome").takeIf { it.isNotBlank() && it != "null" }?.let { runCatching { HuntOutcome.valueOf(it) }.getOrNull() }
+                    val placeName = e.optString("placeName").takeIf { it.isNotBlank() && it != "null" }
+                    incomingEvents.add(JournalEventEntity(id, outingId, type, title, occurredAt, comment, fishSpecies, fishCount, fishWeight, fishLength, lure, tackle, animalSpecies, huntOutcome, placeName))
+                }
+
+                val photosArr = jObj.optJSONArray("photos") ?: JSONArray()
+                val incomingPhotos = mutableListOf<JournalPhotoEntity>()
+                for (p in 0 until photosArr.length()) {
+                    val po = photosArr.optJSONObject(p) ?: continue
+                    val id = po.optString("id").takeIf(String::isNotBlank) ?: continue
+                    val outingId = po.optString("outingId")
+                    val eventId = po.optString("eventId").takeIf { it.isNotBlank() && it != "null" }
+                    val archivePath = po.optString("archivePath")
+                    val fileName = archivePath.substringAfterLast('/')
+                    val mimeType = po.optString("mimeType", "image/jpeg")
+                    val addedAt = po.optLong("addedAt", System.currentTimeMillis())
+                    incomingPhotos.add(JournalPhotoEntity(id, outingId, eventId, fileName, mimeType, addedAt))
+                }
+
+                val jDb = JournalDatabase.get(context)
+                val jRepo = JournalRepository(jDb, InternalJournalPhotoStore(context), PlaceVisitStore(context))
+                jRepo.restoreJournal(incomingOutings, incomingEvents, incomingPhotos, replaceAll = (mode == BackupRestoreMode.FULL_REPLACE))
+                outingsCount = incomingOutings.size
+                eventsCount = incomingEvents.size
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления дневника: ${e.message}")
+            }
+        }
+
+        Result.success(
+            BackupRestoreOutcome(
+                isSuccess = true,
+                mode = mode,
+                preRestoreBackupPath = preRestoreFile.absolutePath,
+                placesRestored = placesCount,
+                gearItemsRestored = gearItemsCount,
+                gearKitsRestored = gearKitsCount,
+                plannerPlansRestored = plansCount,
+                journalOutingsRestored = outingsCount,
+                journalEventsRestored = eventsCount,
+                photosRestored = photosCount,
+                warnings = warnings
+            )
+        )
+    }
+
     fun validate(input: InputStream, checkCancellation: () -> Unit = {}): BackupValidationReport {
         val audit = ZipSecurityAuditor.audit(input, checkCancellation)
         if (!audit.success) {
@@ -877,7 +1269,7 @@ class BackupArchiveManager(private val context: Context) {
             integrity = BackupIntegrityStatus.VALID,
             formatCompatibility = if (version == FORMAT_VERSION) BackupFormatCompatibility.SUPPORTED else BackupFormatCompatibility.PARTIALLY_SUPPORTED,
             relationshipIntegrity = BackupRelationshipIntegrity.VALID,
-            restoreReadiness = BackupRestoreReadiness.READY_FOR_FUTURE_IMPLEMENTATION,
+            restoreReadiness = if (status == BackupValidationStatus.VALID || status == BackupValidationStatus.VALID_WITH_WARNINGS) BackupRestoreReadiness.READY_FOR_RESTORE else BackupRestoreReadiness.BLOCKED,
             archiveStructure = BackupVerificationStatus.VALID,
             crcIntegrity = BackupVerificationStatus.VALID,
             sha256Integrity = BackupVerificationStatus.VALID,

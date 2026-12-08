@@ -1,6 +1,7 @@
 package ru.dikora.app.data.backup
 
 import android.content.Context
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -673,5 +674,42 @@ class BackupArchiveTest {
             }
         }
         return result.toByteArray()
+    }
+
+    @Test
+    fun restoreMergeModeSucceedsAndCreatesPreRestoreSafetyBackup() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        val plan = validPlan()
+        val archive = write(manager, plan)
+
+        val result = manager.restore(ByteArrayInputStream(archive), BackupRestoreMode.MERGE_ADD_NEW)
+        assertTrue(result.isSuccess)
+        val outcome = result.getOrThrow()
+        assertTrue(outcome.isSuccess)
+        assertEquals(BackupRestoreMode.MERGE_ADD_NEW, outcome.mode)
+        assertTrue(outcome.preRestoreBackupPath != null)
+        assertTrue(java.io.File(outcome.preRestoreBackupPath!!).exists())
+    }
+
+    @Test
+    fun restoreFullReplaceModeSucceeds() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        val plan = validPlan()
+        val archive = write(manager, plan)
+
+        val result = manager.restore(ByteArrayInputStream(archive), BackupRestoreMode.FULL_REPLACE)
+        assertTrue(result.isSuccess)
+        val outcome = result.getOrThrow()
+        assertTrue(outcome.isSuccess)
+        assertEquals(BackupRestoreMode.FULL_REPLACE, outcome.mode)
+    }
+
+    @Test
+    fun restoreRejectsCorruptedArchiveWithoutExecutingMutation() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        val corrupted = byteArrayOf(0x00, 0x01, 0x02, 0x03)
+
+        val result = manager.restore(ByteArrayInputStream(corrupted), BackupRestoreMode.FULL_REPLACE)
+        assertTrue(result.isFailure)
     }
 }

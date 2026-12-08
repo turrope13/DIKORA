@@ -33,6 +33,22 @@ class JournalRepository(
     suspend fun loadOutingPhotosForExport(id: String): List<JournalPhotoEntity> = dao.getOutingPhotos(id)
     fun photoFile(localFileName: String): File = photoStore.file(localFileName)
 
+    suspend fun restoreJournal(
+        outings: List<OutingEntity>,
+        events: List<JournalEventEntity>,
+        photos: List<JournalPhotoEntity>,
+        replaceAll: Boolean
+    ) = database.withTransaction {
+        if (replaceAll) {
+            dao.deleteAllPhotos()
+            dao.deleteAllEvents()
+            dao.deleteAllOutings()
+        }
+        dao.insertOutings(outings)
+        dao.insertEvents(events)
+        dao.insertPhotosOrIgnore(photos)
+    }
+
     suspend fun startOuting(
         kind: OutingKind,
         title: String,
