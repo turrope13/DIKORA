@@ -66,6 +66,7 @@ android {
         unitTests.all {
             it.systemProperty("robolectric.dependency.repo.url", "https://repo1.maven.org/maven2")
             it.systemProperty("robolectric.dependency.repo.id", "central")
+            it.systemProperty("robolectric.default.sdk", "34")
             it.jvmArgs("-Djava.net.preferIPv4Stack=true")
         }
     }
