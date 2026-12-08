@@ -154,8 +154,44 @@ jobs:
                   print(f"::error title=Test Failure::{fc_clean}")
           PY
 
+          echo "=== Inspecting Android Lint Results ==="
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          lint_xml = "app/build/reports/lint-results-debug.xml"
+          if os.path.exists(lint_xml):
+              try:
+                  tree = ET.parse(lint_xml)
+                  root = tree.getroot()
+                  issues = root.findall('issue')
+                  errors = [i for i in issues if i.attrib.get('severity') in ('Error', 'Fatal')]
+                  warnings = [i for i in issues if i.attrib.get('severity') == 'Warning']
+                  print(f"::notice title=Lint Result::Total: {len(issues)}, Errors: {len(errors)}, Warnings: {len(warnings)}")
+                  if errors:
+                      print(f"::error title=Lint Failed::{len(errors)} lint error(s) found!")
+                      for err in errors[:20]:
+                          loc = err.find('location')
+                          loc_str = f"{loc.attrib.get('file', '')}:{loc.attrib.get('line', '')}" if loc is not None else ""
+                          msg = f"[{err.attrib.get('id')}] {err.attrib.get('message')} ({loc_str})"
+                          msg_clean = msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                          print(f"::error title=Lint Error::{msg_clean}")
+              except Exception as e:
+                  print(f"Error parsing lint XML: {e}")
+          PY
+
           if [ "$BUILD_EXIT" -ne 0 ]; then
-            echo "::warning title=Gradle Build Status::Gradle finished with non-zero exit code $BUILD_EXIT"
+            echo "::error title=Gradle Build Failed::Gradle returned exit code $BUILD_EXIT"
+            grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/gradle-build.log" | tail -n 40 | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/}
+              line=${line//$'\n'/'%0A'}
+              echo "::error title=Gradle Diagnostics::$line"
+            done
+            echo "### Gradle Build Log Tail" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            tail -n 80 "$RUNNER_TEMP/gradle-build.log" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
           fi
 
       - name: Verify APK Integrity, JNI, Signature and Metadata
