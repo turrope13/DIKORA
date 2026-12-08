@@ -249,8 +249,9 @@ class CrossModuleScenariosTest {
         assertEquals(2, completed.events.size)
 
         // 6. Verify visit history recorded for the Place
-        val visits = placeVisitStore.visitsForPlace(place.id)
-        assertTrue(visits.contains(outing.id))
+        val links = (placeVisitStore.load() as PlaceVisitLoadResult.Success).links
+        val linkedPlace = placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)
+        assertEquals(place.id, linkedPlace)
     }
 
     @Test
@@ -331,7 +332,7 @@ class CrossModuleScenariosTest {
         )
 
         // 3. Link Outing to Plan
-        plannerRepo.linkOutingToPlan(plan.id, outing.id).getOrThrow()
+        plannerRepo.linkOuting(plan.id, outing.id).getOrThrow()
         val linkedPlan = (plannerRepo.load() as PlannerLoadResult.Success).plans.single { it.id == plan.id }
         assertTrue(linkedPlan.linkedOutingIds.contains(outing.id))
 
