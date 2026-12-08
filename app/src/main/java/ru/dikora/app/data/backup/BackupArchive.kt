@@ -766,10 +766,15 @@ class BackupArchiveManager(private val context: Context) {
         if (mapJsonStr != null) {
             try {
                 val mapObj = JSONObject(mapJsonStr)
-                val rawPlaces = mapObj.optJSONObject("stores")?.optString("dikora_local")
-                    ?.let { runCatching { JSONObject(it).optJSONArray("saved_places") }.getOrNull() }
-                    ?: mapObj.optJSONArray("places")
-                    ?: JSONArray()
+                val rawPlacesStr = mapObj.optJSONObject("stores")?.optJSONObject("dikora_local")
+                    ?.optJSONObject("saved_places")?.optString("value")?.takeIf(String::isNotBlank)
+                    ?: mapObj.optJSONObject("stores")?.optString("dikora_local")
+                        ?.let { runCatching { JSONObject(it).optString("saved_places") }.getOrNull() }
+                val rawPlaces = if (rawPlacesStr != null) {
+                    JSONArray(rawPlacesStr)
+                } else {
+                    mapObj.optJSONArray("places") ?: JSONArray()
+                }
                 val incomingPlaces = mutableListOf<PlaceEntry>()
                 for (i in 0 until rawPlaces.length()) {
                     val p = rawPlaces.optJSONObject(i) ?: continue
@@ -814,8 +819,11 @@ class BackupArchiveManager(private val context: Context) {
         if (gearJsonStr != null) {
             try {
                 val gearObj = JSONObject(gearJsonStr)
-                val snapshotStr = gearObj.optJSONObject("stores")?.optString("dikora_gear")
-                    ?.let { runCatching { JSONObject(it).optString("snapshot_v1") }.getOrNull() }
+                val snapshotStr = gearObj.optJSONObject("stores")?.optJSONObject("dikora_gear")
+                    ?.optJSONObject("snapshot_v1")?.optString("value")?.takeIf(String::isNotBlank)
+                    ?: gearObj.optJSONObject("stores")?.optString("dikora_gear")
+                        ?.let { runCatching { JSONObject(it).optString("snapshot_v1") }.getOrNull() }
+                    ?: gearObj.optJSONObject("snapshot")?.toString()
                 if (snapshotStr != null && snapshotStr.isNotBlank()) {
                     val snapObj = JSONObject(snapshotStr)
                     val itemsArr = snapObj.optJSONArray("items") ?: JSONArray()
@@ -881,8 +889,11 @@ class BackupArchiveManager(private val context: Context) {
         if (plannerJsonStr != null) {
             try {
                 val planObj = JSONObject(plannerJsonStr)
-                val rawPlansStr = planObj.optJSONObject("stores")?.optString("dikora_planner")
-                    ?.let { runCatching { JSONObject(it).optString("plans_v1") }.getOrNull() }
+                val rawPlansStr = planObj.optJSONObject("stores")?.optJSONObject("dikora_planner")
+                    ?.optJSONObject("plans_v1")?.optString("value")?.takeIf(String::isNotBlank)
+                    ?: planObj.optJSONObject("stores")?.optString("dikora_planner")
+                        ?.let { runCatching { JSONObject(it).optString("plans_v1") }.getOrNull() }
+                    ?: planObj.optJSONArray("plans")?.toString()
                 if (rawPlansStr != null && rawPlansStr.isNotBlank()) {
                     val plansArr = JSONArray(rawPlansStr)
                     val incomingPlans = mutableListOf<PlannerPlan>()
