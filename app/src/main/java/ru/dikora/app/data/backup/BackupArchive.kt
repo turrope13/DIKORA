@@ -637,7 +637,11 @@ class BackupArchiveManager(private val context: Context) {
     }
 
     suspend fun restore(input: InputStream, mode: BackupRestoreMode): Result<BackupRestoreOutcome> = withContext(Dispatchers.IO) {
-        val archiveBytes = input.readBytes()
+        val archiveBytes = try {
+            input.readBytes()
+        } catch (e: Exception) {
+            return@withContext Result.failure(IOException("Не удалось прочитать архив: ${e.message}", e))
+        }
         val report = validate(ByteArrayInputStream(archiveBytes))
         if (report.status == BackupValidationStatus.INVALID || report.status == BackupValidationStatus.UNSUPPORTED_VERSION) {
             val err = report.errors.firstOrNull() ?: "Архив повреждён или имеет неподдерживаемую версию."

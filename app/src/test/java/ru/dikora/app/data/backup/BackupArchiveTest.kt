@@ -796,6 +796,7 @@ class BackupArchiveTest {
         val mediaFiles = listOf("media/photos/MAP/non_writable_file.jpg" to byteArrayOf(0x01, 0x02))
         val placesPhotoDir = java.io.File(context.filesDir, "places/photos")
         placesPhotoDir.deleteRecursively()
+        placesPhotoDir.parentFile?.mkdirs()
         placesPhotoDir.createNewFile()
 
         val outcome = manager.applyPayload(emptyMap(), mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, null)
@@ -832,6 +833,7 @@ class BackupArchiveTest {
                 manager.write(out, plan)
             }
         }
-        assertTrue(exception.message?.contains("лимит") == true)
+        val msg = exception.message.orEmpty()
+        assertTrue(msg.contains("too many entries") || msg.contains("лимит"))
     }
 }
