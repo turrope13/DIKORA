@@ -10,8 +10,8 @@ default:
   interruptible: true
 
 variables:
-  ANDROID_SDK_ROOT: "/opt/android-sdk"
-  ANDROID_HOME: "/opt/android-sdk"
+  ANDROID_SDK_ROOT: "$CI_PROJECT_DIR/.android-sdk"
+  ANDROID_HOME: "$CI_PROJECT_DIR/.android-sdk"
   CMDLINE_TOOLS_URL: "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
   GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
   GIT_SUBMODULE_STRATEGY: recursive
@@ -22,10 +22,9 @@ cache:
   paths:
     - .gradle/caches/
     - .gradle/wrapper/
-    - /opt/android-sdk/ndk/26.3.11579264/
-    - /opt/android-sdk/cmake/3.22.1/
-    - /opt/android-sdk/platforms/android-35/
-    - /opt/android-sdk/build-tools/35.0.0/
+    - .android-sdk/
+    - app/.cxx/
+    - app/build/intermediates/cmake/
 
 dikora_android_debug:
   stage: build_and_verify
@@ -39,7 +38,7 @@ dikora_android_debug:
     - echo "=== Updating package lists and installing core build utilities ==="
     - apt-get update -qq && apt-get install -y -qq curl unzip git cmake ninja-build libglu1 libpulse0 bc >/dev/null
 
-    - echo "=== Setting up Android SDK Command-line Tools ==="
+    - echo "=== Setting up Android SDK Command-line Tools in project-local directory ==="
     - mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
     - |
       if [ ! -d "$ANDROID_SDK_ROOT/cmdline-tools/latest" ]; then
@@ -47,6 +46,7 @@ dikora_android_debug:
         unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-extracted
         mv /tmp/cmdline-tools-extracted/cmdline-tools "$ANDROID_SDK_ROOT/cmdline-tools/latest"
         rm -f /tmp/cmdline-tools.zip
+        rm -rf /tmp/cmdline-tools-extracted
       fi
     - export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH"
 
