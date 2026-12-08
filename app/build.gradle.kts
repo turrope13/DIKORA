@@ -22,6 +22,8 @@ android {
         versionCode = 2
         versionName = "1.1.0"
 
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -63,23 +65,19 @@ android {
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all {
-            val roboDir = java.io.File(System.getProperty("user.home"), "robolectric-jars")
-            if (roboDir.exists()) {
-                it.systemProperty("robolectric.dependency.dir", roboDir.absolutePath)
-            }
-            it.systemProperty("robolectric.dependency.repo.url", "https://repo1.maven.org/maven2")
-            it.systemProperty("robolectric.dependency.repo.id", "central")
-            it.systemProperty("robolectric.default.sdk", "34")
-            it.jvmArgs("-Djava.net.preferIPv4Stack=true")
-        }
     }
     lint {
         disable += listOf("ProduceStateDoesNotAssignValue")
     }
 }
 
+val robolectricSdk: Configuration by configurations.creating
+
 dependencies {
+    "robolectricSdk"("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    "robolectricSdk"("org.robolectric:android-all-instrumented:8.1.0-robolectric-4611349-i7")
+    "robolectricSdk"("org.robolectric:android-all-instrumented:8.0.0_r4-robolectric-r1-i7")
+
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")
@@ -105,4 +103,19 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+val robolectricDir = layout.buildDirectory.dir("robolectric-jars")
+
+val fetchRobolectricDependencies by tasks.registering(Copy::class) {
+    from(robolectricSdk)
+    into(robolectricDir)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(fetchRobolectricDependencies)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+    systemProperty("robolectric.default.sdk", "34")
+    jvmArgs("-Djava.net.preferIPv4Stack=true")
 }
