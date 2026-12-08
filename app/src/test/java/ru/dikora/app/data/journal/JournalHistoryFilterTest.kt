@@ -57,7 +57,7 @@ class JournalHistoryFilterTest {
 
     @Test
     fun currentMonthUsesLocalCalendarDates() {
-        val range = validRange(JournalHistoryPeriod.CURRENT_MONTH)
+        val range = validRange(JournalHistoryPeriod.CURRENT_MONTH)!!
 
         assertEquals(LocalDate.of(2026, 12, 1), range.start)
         assertEquals(LocalDate.of(2026, 12, 31), range.endInclusive)
@@ -68,7 +68,7 @@ class JournalHistoryFilterTest {
 
     @Test
     fun lastThirtyDaysIncludesTodayAndThePreviousTwentyNineLocalDates() {
-        val range = validRange(JournalHistoryPeriod.LAST_30_DAYS)
+        val range = validRange(JournalHistoryPeriod.LAST_30_DAYS)!!
 
         assertEquals(LocalDate.of(2026, 11, 6), range.start)
         assertEquals(today, range.endInclusive)
@@ -83,7 +83,7 @@ class JournalHistoryFilterTest {
 
     @Test
     fun currentYearUsesLocalCalendarYear() {
-        val range = validRange(JournalHistoryPeriod.CURRENT_YEAR)
+        val range = validRange(JournalHistoryPeriod.CURRENT_YEAR)!!
 
         assertEquals(LocalDate.of(2026, 1, 1), range.start)
         assertEquals(LocalDate.of(2026, 12, 31), range.endInclusive)
@@ -100,7 +100,7 @@ class JournalHistoryFilterTest {
     fun customRangeIncludesBothBoundaries() {
         val start = LocalDate.of(2026, 11, 20)
         val end = LocalDate.of(2026, 11, 22)
-        val range = validRange(JournalHistoryPeriod.CUSTOM, start, end)
+        val range = validRange(JournalHistoryPeriod.CUSTOM, start, end)!!
         val before = outing("Before", startedAt = millis(start.minusDays(1)))
         val first = outing("Start", startedAt = millis(start))
         val last = outing("End", startedAt = millis(end))
