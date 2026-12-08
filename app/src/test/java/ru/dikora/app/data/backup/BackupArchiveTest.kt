@@ -635,7 +635,7 @@ class BackupArchiveTest {
         val sources = paths.mapIndexed { index, path ->
             val json = when (path) {
                 "journal" -> "{\"schemaVersion\":1,\"outings\":[],\"events\":[],\"photos\":[]}"
-                "map" -> "{\"schemaVersion\":1,\"stores\":{},\"offlineMaps":[]}"
+                "map" -> "{\"schemaVersion\":1,\"stores\":{},\"offlineMaps\":[]}"
                 else -> "{\"schemaVersion\":1,\"stores\":{}}"
             }.toByteArray()
             BackupSource("data/$path.json", required[index], json.size.toLong(), bytes = json)
