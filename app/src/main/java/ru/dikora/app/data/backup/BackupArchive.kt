@@ -539,8 +539,8 @@ class BackupArchiveManager(private val context: Context) {
 
     fun write(output: OutputStream, plan: BackupPlan, checkCancellation: () -> Unit = {}) {
         require(plan.sources.isNotEmpty()) { "Backup содержит пустой список файлов." }
-        require(plan.sources.map { it.path }.distinct().size == plan.sources.size) { "Backup source contains duplicate archive paths." }
         require(plan.sources.size + 2 <= MAX_ENTRIES) { "Backup contains too many entries." }
+        require(plan.sources.map { it.path }.distinct().size == plan.sources.size) { "Backup source contains duplicate archive paths." }
         val digests = mutableListOf<BackupEntryDigest>()
         var totalWritten = 0L
         var totalJsonWritten = 0L

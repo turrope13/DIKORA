@@ -822,9 +822,8 @@ class BackupArchiveTest {
     @Test
     fun restoreRejectsArchiveExceedingMaxFileCount() {
         val manager = BackupArchiveManager(context)
-        val excessiveSources = (0..10_005).map { i ->
-            val b = "{}".toByteArray()
-            BackupSource("data/extra_$i.json", "SETTINGS", b.size.toLong(), bytes = b)
+        val excessiveSources = (0..BackupArchiveManager.MAX_ENTRIES + 2).map { i ->
+            BackupSource("data/extra_$i.json", "SETTINGS", 0L)
         }
         val plan = BackupPlan("id", "2026-12-05T00:00:00Z", excessiveSources, listOf(BackupModuleSummary("SETTINGS", excessiveSources.size)), emptyList())
         val exception = assertThrows(IllegalArgumentException::class.java) {
