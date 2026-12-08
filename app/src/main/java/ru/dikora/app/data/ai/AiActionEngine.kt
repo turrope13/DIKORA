@@ -13,11 +13,13 @@ import ru.dikora.app.data.gear.GearLoadResult
 import ru.dikora.app.data.gear.GearRepository
 import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.data.journal.OutingKind
+import ru.dikora.app.data.planner.PlannerChecklistEntry
 import ru.dikora.app.data.planner.PlannerChecklistKind
 import ru.dikora.app.data.planner.PlannerLoadResult
 import ru.dikora.app.data.planner.PlannerPlanDraft
 import ru.dikora.app.data.planner.PlannerRepository
-import ru.dikora.app.data.planner.PlannerType
+import ru.dikora.app.data.planner.PlannerStatus
+import ru.dikora.app.data.planner.PlannerTripType
 import java.util.UUID
 
 enum class ActionDraftStatus {
@@ -239,25 +241,30 @@ class AiActionEngine(
             ?: plans.firstOrNull()
 
         if (targetPlan == null) {
-            // Create a new plan with these checklist items
+            val tripType = when (draft.category.lowercase()) {
+                "охота" -> PlannerTripType.HUNTING
+                "рыбалка" -> PlannerTripType.FISHING
+                else -> PlannerTripType.REST
+            }
             val newPlanDraft = PlannerPlanDraft(
                 id = null,
                 title = draft.title.ifBlank { "Подготовка к поездке" },
-                type = PlannerType.FISHING,
+                type = tripType,
                 startsAt = System.currentTimeMillis() + 86400000L,
-                endsAt = System.currentTimeMillis() + 86400000L * 2,
+                durationMinutes = 1440,
                 placeId = null,
                 goals = "Чеклист сформирован AI ассистентом",
                 notes = "Категория: ${draft.category}",
+                status = PlannerStatus.PLANNED,
+                gearKitIds = emptySet(),
                 checklist = draft.items.map {
-                    ru.dikora.app.data.planner.PlannerChecklistDraft(
+                    PlannerChecklistEntry(
                         id = UUID.randomUUID().toString(),
                         title = it.trim(),
-                        kind = PlannerChecklistKind.GENERAL,
+                        kind = PlannerChecklistKind.TASK,
                         isCompleted = false
                     )
-                },
-                gearKitIds = emptyList()
+                }
             )
             val saveResult = repo.save(newPlanDraft)
             return if (saveResult.isSuccess) {
@@ -269,7 +276,7 @@ class AiActionEngine(
 
         var addedCount = 0
         for (item in draft.items) {
-            val res = repo.addChecklistEntry(targetPlan.id, item, PlannerChecklistKind.GENERAL)
+            val res = repo.addChecklistEntry(targetPlan.id, item, PlannerChecklistKind.TASK)
             if (res.isSuccess) addedCount++
         }
 
