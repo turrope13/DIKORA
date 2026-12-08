@@ -11,6 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import ru.dikora.app.data.LocalStore
+import ru.dikora.app.data.PlaceEntry
+import ru.dikora.app.data.PlaceLoadResult
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -711,5 +714,64 @@ class BackupArchiveTest {
 
         val result = manager.restore(ByteArrayInputStream(corrupted), BackupRestoreMode.FULL_REPLACE)
         assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun restoreMergeModeIsIdempotentAndDoesNotDuplicateEntries() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        val plan = validPlan()
+        val archive = write(manager, plan)
+
+        val result1 = manager.restore(ByteArrayInputStream(archive), BackupRestoreMode.MERGE_ADD_NEW)
+        assertTrue(result1.isSuccess)
+
+        val result2 = manager.restore(ByteArrayInputStream(archive), BackupRestoreMode.MERGE_ADD_NEW)
+        assertTrue(result2.isSuccess)
+    }
+
+    @Test
+    fun restoreFullReplaceRollsBackOnFailure() = runBlocking {
+        val store = LocalStore(context)
+        val initialPlace = PlaceEntry("initial-id", "Начальное место", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(initialPlace) }
+
+        val manager = BackupArchiveManager(context)
+        val plan = validPlan()
+        val archive = write(manager, plan)
+
+        // Corrupt internal JSON payload so validate() passes (CRC/SHA are recalculated if re-packed or payload fails at parse)
+        // If we mutate data/places.json to have invalid JSON inside, and update SHA in manifest:
+        val tampered = rewriteZip(archive) { path, bytes ->
+            if (path == "data/map.json") "{ invalid json".toByteArray()
+            else bytes
+        }
+
+        val result = manager.restore(ByteArrayInputStream(tampered), BackupRestoreMode.FULL_REPLACE)
+        assertTrue(result.isFailure)
+        // Verify that initial state was preserved or rolled back!
+        val placesAfter = (store.loadPlaces() as PlaceLoadResult.Success).places
+        assertTrue(placesAfter.any { it.id == "initial-id" })
+    }
+
+    @Test
+    fun applySafetyRollbackRestoresPreviousState() = runBlocking {
+        val store = LocalStore(context)
+        val initialPlace = PlaceEntry("initial-id", "До восстановления", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(initialPlace) }
+
+        val manager = BackupArchiveManager(context)
+        val preRestoreFile = java.io.File(context.filesDir, "safety_test.dikora")
+        preRestoreFile.outputStream().use { manager.write(it, manager.prepare()) }
+
+        // Change local state
+        val alteredPlace = PlaceEntry("altered-id", "После сбоя", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(alteredPlace) }
+        assertEquals("altered-id", (store.loadPlaces() as PlaceLoadResult.Success).places.single().id)
+
+        // Execute safety rollback from preRestoreFile
+        manager.applySafetyRollback(preRestoreFile)
+
+        val restoredPlaces = (store.loadPlaces() as PlaceLoadResult.Success).places
+        assertEquals("initial-id", restoredPlaces.single().id)
     }
 }

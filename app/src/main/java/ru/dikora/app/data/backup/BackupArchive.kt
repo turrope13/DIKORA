@@ -120,6 +120,9 @@ data class BackupRestoreOutcome(
     val errorMessage: String? = null
 )
 
+/** Exception thrown when backup restore fails, providing rollback outcome details. */
+class RestoreRollbackException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+
 /** Consistency indicator: whether the underlying source data remained unchanged during the snapshot capture. */
 enum class BackupConsistencyStatus { CONSISTENT, CHANGED_DURING_EXPORT, BEST_EFFORT, UNKNOWN }
 
@@ -650,6 +653,37 @@ class BackupArchiveManager(private val context: Context) {
             return@withContext Result.failure(IllegalStateException("Не удалось создать резервную копию текущего состояния перед восстановлением: ${e.message}"))
         }
 
+        val (jsonEntries, mediaFiles) = extractArchiveEntries(archiveBytes)
+
+        try {
+            val outcome = applyPayload(jsonEntries, mediaFiles, mode, preRestoreFile.absolutePath)
+            Result.success(outcome)
+        } catch (restoreError: Exception) {
+            if (mode == BackupRestoreMode.FULL_REPLACE && preRestoreFile.exists()) {
+                val rollbackResult = runCatching { applySafetyRollback(preRestoreFile) }
+                if (rollbackResult.isSuccess) {
+                    Result.failure(
+                        RestoreRollbackException(
+                            "Сбой при применении данных архива (${restoreError.message}). Выполнен автоматический откат к исходному состоянию.",
+                            restoreError
+                        )
+                    )
+                } else {
+                    val rbMsg = rollbackResult.exceptionOrNull()?.message ?: "неизвестная ошибка"
+                    Result.failure(
+                        RestoreRollbackException(
+                            "Критический сбой: сбой восстановления (${restoreError.message}), и откат завершился с ошибкой: $rbMsg. Страховочная копия: ${preRestoreFile.absolutePath}",
+                            restoreError
+                        )
+                    )
+                }
+            } else {
+                Result.failure(restoreError)
+            }
+        }
+    }
+
+    internal fun extractArchiveEntries(archiveBytes: ByteArray): Pair<Map<String, String>, List<Pair<String, ByteArray>>> {
         val jsonEntries = mutableMapOf<String, String>()
         val mediaFiles = mutableListOf<Pair<String, ByteArray>>()
         ZipInputStream(ByteArrayInputStream(archiveBytes)).use { zip ->
@@ -668,7 +702,21 @@ class BackupArchiveManager(private val context: Context) {
                 entry = zip.nextEntry
             }
         }
+        return jsonEntries to mediaFiles
+    }
 
+    internal suspend fun applySafetyRollback(safetyFile: File) {
+        val bytes = safetyFile.readBytes()
+        val (jsonEntries, mediaFiles) = extractArchiveEntries(bytes)
+        applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.FULL_REPLACE, safetyFile.absolutePath)
+    }
+
+    internal suspend fun applyPayload(
+        jsonEntries: Map<String, String>,
+        mediaFiles: List<Pair<String, ByteArray>>,
+        mode: BackupRestoreMode,
+        safetyBackupPath: String?
+    ): BackupRestoreOutcome {
         var placesCount = 0
         var gearItemsCount = 0
         var gearKitsCount = 0
@@ -695,11 +743,11 @@ class BackupArchiveManager(private val context: Context) {
                     }
                     path.startsWith("media/photos/WEATHER/") -> {
                         val fileName = path.substringAfterLast('/')
-                        File(File(context.filesDir, "weather_photos").apply { mkdirs() }, fileName)
+                        File(File(context.filesDir, "weather/photos").apply { mkdirs() }, fileName)
                     }
                     path.startsWith("media/photos/COMMUNITY/") -> {
                         val fileName = path.substringAfterLast('/')
-                        File(File(context.filesDir, "community_photos").apply { mkdirs() }, fileName)
+                        File(File(context.filesDir, "community_media").apply { mkdirs() }, fileName)
                     }
                     else -> null
                 }
@@ -958,20 +1006,18 @@ class BackupArchiveManager(private val context: Context) {
             }
         }
 
-        Result.success(
-            BackupRestoreOutcome(
-                isSuccess = true,
-                mode = mode,
-                preRestoreBackupPath = preRestoreFile.absolutePath,
-                placesRestored = placesCount,
-                gearItemsRestored = gearItemsCount,
-                gearKitsRestored = gearKitsCount,
-                plannerPlansRestored = plansCount,
-                journalOutingsRestored = outingsCount,
-                journalEventsRestored = eventsCount,
-                photosRestored = photosCount,
-                warnings = warnings
-            )
+        return BackupRestoreOutcome(
+            isSuccess = true,
+            mode = mode,
+            preRestoreBackupPath = safetyBackupPath,
+            placesRestored = placesCount,
+            gearItemsRestored = gearItemsCount,
+            gearKitsRestored = gearKitsCount,
+            plannerPlansRestored = plansCount,
+            journalOutingsRestored = outingsCount,
+            journalEventsRestored = eventsCount,
+            photosRestored = photosCount,
+            warnings = warnings
         )
     }
 
