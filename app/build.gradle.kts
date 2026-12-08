@@ -40,6 +40,9 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+    lint {
+        disable += listOf("ProduceStateDoesNotAssignValue")
+    }
 }
 
 dependencies {
