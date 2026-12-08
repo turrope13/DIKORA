@@ -168,7 +168,7 @@ class JournalRoomSchemaAndMigrationTest {
             mimeType = "image/jpeg",
             addedAt = 1020L
         )
-        dao.insertPhoto(photo)
+        dao.insertPhotos(listOf(photo))
 
         assertEquals(1, dao.getEvents(outing.id).size)
         assertEquals(1, dao.getOutingPhotos(outing.id).size)

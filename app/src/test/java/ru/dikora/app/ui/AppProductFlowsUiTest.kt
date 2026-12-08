@@ -307,7 +307,7 @@ class AppProductFlowsUiTest {
                 notes = ""
             ),
             emptySet()
-        ).getOrThrow()
+        ).getOrThrow().item
 
         val reel = gearRepo.saveItem(
             GearDraft(
@@ -326,7 +326,7 @@ class AppProductFlowsUiTest {
                 notes = ""
             ),
             emptySet()
-        ).getOrThrow()
+        ).getOrThrow().item
 
         // 2. Create Kit and add items
         val kit = gearRepo.saveKit(
