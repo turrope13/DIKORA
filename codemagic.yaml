@@ -1,0 +1,138 @@
+workflows:
+  dikora-android-debug:
+    name: DIKORA Android Debug Build & Verification
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      java: 17
+      ndk: 26.3.11579264
+      groups:
+        - dropbox_credentials
+      vars:
+        PACKAGE_NAME: "ru.dikora.app"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'arena/2eba2d1b-dikora'
+          include: true
+          source: true
+      cancel_previous_builds: true
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.gradle/wrapper
+    scripts:
+      - name: Set up Android SDK, NDK and local.properties
+        script: |
+          echo "=== Setting up Android environment ==="
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/local.properties"
+          if [ -n "$ANDROID_NDK_ROOT" ]; then
+            echo "ndk.dir=$ANDROID_NDK_ROOT" >> "$CM_BUILD_DIR/local.properties"
+          fi
+          cat "$CM_BUILD_DIR/local.properties"
+
+          echo "=== Accepting SDK licenses and verifying tools ==="
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" || true
+
+      - name: Bootstrap Gradle Wrapper
+        script: |
+          echo "=== Verifying Gradle Wrapper ==="
+          if [ ! -f "./gradlew" ]; then
+            echo "Generating Gradle 8.9 wrapper..."
+            if command -v gradle >/dev/null 2>&1; then
+              gradle wrapper --gradle-version 8.9
+            else
+              printf '%s\n' '#!/usr/bin/env sh' 'exec gradle "$@"' > ./gradlew
+              chmod +x ./gradlew
+            fi
+          fi
+          chmod +x ./gradlew
+          ./gradlew --version
+
+      - name: Run Unit Tests (:app:testDebugUnitTest)
+        script: |
+          echo "=== Running DIKORA unit tests (404 tests) ==="
+          ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace --console=plain
+
+      - name: Run Android Lint (:app:lintDebug)
+        script: |
+          echo "=== Running Android Lint ==="
+          ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain
+
+      - name: Assemble Debug APK (:app:assembleDebug)
+        script: |
+          echo "=== Compiling native C++ llama.cpp JNI and assembling debug APK ==="
+          ./gradlew --no-daemon :app:assembleDebug --stacktrace --console=plain
+
+      - name: Verify APK Integrity, JNI and Package Metadata
+        script: |
+          echo "=== Verifying APK artifact ==="
+          APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_FILE" ]; then
+            echo "ERROR: APK not found at $APK_FILE"
+            exit 1
+          fi
+
+          FILE_SIZE=$(wc -c < "$APK_FILE" | tr -d ' ')
+          FILE_SIZE_MB=$(echo "scale=2; $FILE_SIZE / 1048576" | bc 2>/dev/null || echo "$((FILE_SIZE / 1048576))")
+          echo "APK Size: $FILE_SIZE bytes (~$FILE_SIZE_MB MB)"
+
+          if [ "$FILE_SIZE" -lt 1000000 ]; then
+            echo "ERROR: APK size ($FILE_SIZE bytes) is suspiciously small!"
+            exit 1
+          fi
+
+          echo "=== SHA-256 Checksum ==="
+          shasum -a 256 "$APK_FILE" | tee "$CM_BUILD_DIR/apk-sha256.txt"
+
+          echo "=== Verifying ZIP container structure ==="
+          unzip -t "$APK_FILE" >/dev/null 2>&1
+          if [ $? -ne 0 ]; then
+            echo "ERROR: APK ZIP file corrupted!"
+            exit 1
+          fi
+          echo "APK archive structure: VALID"
+
+          echo "=== Inspecting JNI shared libraries in APK ==="
+          unzip -l "$APK_FILE" | grep -E "lib/.*\.so" || true
+          if unzip -l "$APK_FILE" | grep -q "lib/arm64-v8a/libdikora_llama_jni.so"; then
+            echo "VERIFIED: lib/arm64-v8a/libdikora_llama_jni.so is present!"
+          else
+            echo "WARNING: lib/arm64-v8a/libdikora_llama_jni.so was not found in APK package"
+          fi
+
+          echo "=== Inspecting Package Manifest and Versions ==="
+          AAPT_BIN=$(find "$ANDROID_SDK_ROOT/build-tools" -name "aapt2" -o -name "aapt" 2>/dev/null | sort -r | head -n 1)
+          if [ -n "$AAPT_BIN" ] && [ -x "$AAPT_BIN" ]; then
+            echo "Using AAPT: $AAPT_BIN"
+            "$AAPT_BIN" dump badging "$APK_FILE" | grep -E "package: name=|versionCode=|versionName=|sdkVersion:|targetSdkVersion:" || true
+          fi
+
+      - name: Deliver APK to Dropbox
+        script: |
+          echo "=== Autonomous Dropbox Delivery ==="
+          APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
+          if [ -n "$DROPBOX_ACCESS_TOKEN" ]; then
+            echo "Uploading $APK_FILE to Dropbox path: /DIKORA/releases/1.1.0/app-debug.apk..."
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST https://content.dropboxapi.com/2/files/upload \
+              --header "Authorization: Bearer $DROPBOX_ACCESS_TOKEN" \
+              --header "Dropbox-API-Arg: {\"path\": \"/DIKORA/releases/1.1.0/app-debug.apk\", \"mode\": \"overwrite\", \"autorename\": false, \"mute\": false}" \
+              --header "Content-Type: application/octet-stream" \
+              --data-binary @"$APK_FILE")
+
+            if [ "$HTTP_CODE" -eq 200 ]; then
+              echo "SUCCESS: app-debug.apk successfully delivered to Dropbox (/DIKORA/releases/1.1.0/app-debug.apk)!"
+            else
+              echo "WARNING: Dropbox upload returned HTTP status $HTTP_CODE"
+            fi
+          else
+            echo "NOTICE: DROPBOX_ACCESS_TOKEN environment variable is not configured."
+            echo "APK is securely preserved in Codemagic Build Artifacts and available for immediate download."
+          fi
+
+    artifacts:
+      - app/build/outputs/apk/debug/app-debug.apk
+      - app/build/reports/**
+      - apk-sha256.txt
