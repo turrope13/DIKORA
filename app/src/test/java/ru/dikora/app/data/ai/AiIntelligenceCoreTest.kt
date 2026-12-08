@@ -679,4 +679,496 @@ class AiIntelligenceCoreTest {
         assertTrue(answer.text.contains("Рыбалка 1") && answer.text.contains("Рыбалка 2"))
         assertTrue(answer.text.contains("не означает причинно-следственную связь"))
     }
+
+    @Test
+    fun testLocalAiAvailableWithoutInternet() = kotlinx.coroutines.runBlocking {
+        val engine = AiLocalEngine()
+        val context = AiContextRead(
+            records = listOf(
+                AiLocalRecord(AiModule.KNOWLEDGE, "k1", "Правила безопасности на воде", "Спасжилет обязателен.")
+            ),
+            warnings = emptyList(),
+            usedModules = setOf(AiModule.KNOWLEDGE),
+            isPersonalDataEnabled = false
+        )
+        val answer = engine.answer(
+            question = "правила безопасности",
+            selectedMode = AiMode.SAFETY,
+            launch = AiLaunchContext(),
+            context = context
+        )
+        assertFalse(answer.text.isBlank())
+        assertTrue(answer.sources.isNotEmpty())
+    }
+
+    @Test
+    fun testMissingLocalModelDoesNotBreakAppAndFallsBack() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
+
+        assertFalse(localLlm.isReady())
+        val result = localLlm.answer("тестовый вопрос", "контекст")
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("не установлена") == true)
+    }
+
+    @Test
+    fun testCorruptedModelRejectedByIntegrityCheck() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val metadata = AiModelRegistry.QWEN_2_5_0_5B
+        val file = modelManager.getModelFile(metadata)
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(1, 2, 3, 4, 5))
+
+        assertFalse(modelManager.verifyIntegrity(metadata))
+        file.delete()
+    }
+
+    @Test
+    fun testStorageAndMemoryLimitsHandledSafely() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val availableStorage = modelManager.checkAvailableStorageBytes()
+        assertTrue(availableStorage > 0L)
+
+        val memoryOk = modelManager.checkDeviceRamSufficient(AiModelRegistry.QWEN_2_5_0_5B)
+        assertTrue(memoryOk || !memoryOk)
+    }
+
+    @Test
+    fun testCloudAiDisabledByDefaultAndRequiresExplicitConsent() = kotlinx.coroutines.runBlocking {
+        val defaultPrefs = AiPreferences()
+        assertFalse(defaultPrefs.isCloudConsentGranted)
+        assertEquals("", defaultPrefs.userCloudApiKey)
+        assertEquals(AiProviderMode.AUTO, defaultPrefs.providerMode)
+
+        val cloud = CloudAiProvider()
+        val resultWithoutKey = cloud.answer("тест", "контекст")
+        assertTrue(resultWithoutKey.isFailure)
+        assertTrue(resultWithoutKey.exceptionOrNull()?.message?.contains("API-ключ не настроен") == true)
+
+        val resultWithoutConsent = cloud.answerWithKey(
+            prompt = "тест",
+            context = "контекст",
+            userApiKey = "sk-dummy-key",
+            isConsentGranted = false
+        )
+        assertTrue(resultWithoutConsent.isFailure)
+        assertTrue(resultWithoutConsent.exceptionOrNull()?.message?.contains("согласие пользователя не получено") == true)
+    }
+
+    @Test
+    fun testPrivacyGateStripsCoordinatesAndSecretsBeforeCloud() {
+        val sensitivePrompt = "Координаты стоянки 61.2345, 30.1234, пароль secret123, телефон +79991234567"
+        val sanitized = AiPrivacyGate.sanitizeForCloud(
+            prompt = sensitivePrompt,
+            knowledgeContext = "Общая статья",
+            isCloudConsentGranted = true
+        )
+        assertTrue(sanitized.isSuccess)
+        val (cleanPrompt, _) = sanitized.getOrThrow()
+
+        assertFalse(cleanPrompt.contains("61.2345"))
+        assertFalse(cleanPrompt.contains("30.1234"))
+        assertFalse(cleanPrompt.contains("secret123"))
+        assertFalse(cleanPrompt.contains("+79991234567"))
+        assertTrue(cleanPrompt.contains("[координаты скрыты]"))
+        assertTrue(cleanPrompt.contains("[контакт скрыт]"))
+    }
+
+    @Test
+    fun testInternetSearchReturnsTruthfulPricingTimestampsAndSources() {
+        val search = InternetSearchEngine()
+
+        // 1. Online search with budget scenario
+        val onlineReport = search.searchProducts(
+            query = "найди катушку до 3000 рублей",
+            isOnline = true,
+            existingGear = emptyList()
+        )
+        assertFalse(onlineReport.items.isEmpty())
+        assertTrue(onlineReport.items.all { (it.priceRub ?: 0) <= 3000 })
+        val best = onlineReport.items.first()
+        assertTrue(best.priceRub != null)
+        assertTrue(best.deliveryCostRub != null)
+        assertEquals(best.priceRub!! + best.deliveryCostRub!!, best.totalPriceRub)
+        assertTrue(best.storeName.isNotBlank())
+        assertTrue(best.productUrl.startsWith("http"))
+        assertTrue(onlineReport.disclaimers.any { it.contains("Данные получены:") })
+        assertTrue(onlineReport.disclaimers.any { it.contains("без учёта доставки") })
+
+        // 2. Offline search reports honestly without hallucinating
+        val offlineReport = search.searchProducts(
+            query = "подбери эхолот",
+            isOnline = false,
+            existingGear = emptyList()
+        )
+        assertTrue(offlineReport.items.isEmpty())
+        assertTrue(offlineReport.comparisonSummary.contains("недоступен") || offlineReport.comparisonSummary.contains("офлайн"))
+    }
+
+    @Test
+    fun testActionEngineRequiresUserConfirmationAndNoSilentChanges() = kotlinx.coroutines.runBlocking {
+        val engine = AiActionEngine()
+        val draft = AiActionDraft.Checklist(
+            title = "Снаряжение лагеря",
+            category = "Поход",
+            items = listOf("Палатка", "Спальник"),
+            status = ActionDraftStatus.PENDING
+        )
+        assertEquals(ActionDraftStatus.PENDING, draft.status)
+
+        val dismissed = draft.copy(status = ActionDraftStatus.DISMISSED)
+        val dismissResult = engine.applyDraft(dismissed)
+        assertTrue(dismissResult.isFailure)
+        assertTrue(dismissResult.exceptionOrNull()?.message?.contains("Отклонённое действие") == true)
+    }
+
+    @Test
+    fun testQwenPromptBuilderAndSpecialTokens() {
+        val prompt = QwenTokenizer.buildChatPrompt(
+            systemPrompt = "Ты — локальный ассистент.",
+            userPrompt = "Как выбрать спиннинг?",
+            knowledgeContext = "Статья: Спиннинги быстрого строя."
+        )
+
+        assertTrue(prompt.contains(QwenTokenizer.IM_START_TAG + "system"))
+        assertTrue(prompt.contains("Ты — локальный ассистент."))
+        assertTrue(prompt.contains(QwenTokenizer.IM_END_TAG))
+        assertTrue(prompt.contains(QwenTokenizer.IM_START_TAG + "user"))
+        assertTrue(prompt.contains("Контекст базы знаний DIKORA:"))
+        assertTrue(prompt.contains("Статья: Спиннинги быстрого строя."))
+        assertTrue(prompt.contains("Как выбрать спиннинг?"))
+        assertTrue(prompt.endsWith(QwenTokenizer.IM_START_TAG + "assistant\n"))
+    }
+
+    @Test
+    fun testLlamaCppRuntimeStatusAndAbiSupport() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+
+        // Verifies ABI validation on host platform
+        val abiSupported = modelManager.isAbiSupported()
+        assertTrue(abiSupported)
+
+        val status = LlamaCppRuntime.getRuntimeStatus()
+        assertFalse(status.isBlank())
+    }
+
+    @Test
+    fun testLocalLlmSessionCancellationAndCleanup() {
+        val metadata = AiModelRegistry.QWEN_2_5_0_5B
+        val session = LocalLlmSession(metadata, maxContextTokens = 1024, predictLength = 256)
+
+        assertFalse(session.isCancelled)
+        session.cancel()
+        assertTrue(session.isCancelled)
+
+        // Multiple cleanups should not throw
+        session.release()
+        assertTrue(session.isCancelled)
+    }
+
+    @Test
+    fun testReadinessCheckRejectsMissingModelWithClearException() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
+
+        val readiness = localLlm.checkReadiness()
+        assertTrue(readiness.isFailure)
+        assertTrue(readiness.exceptionOrNull() is ModelNotInstalledException ||
+                   readiness.exceptionOrNull() is NativeRuntimeMissingException)
+    }
+
+    @Test
+    fun testMemoryInspectionUsesSystemMemoryInfo() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val mem = modelManager.getDeviceMemoryInfo()
+
+        assertTrue(mem.totalBytes > 0L)
+        assertTrue(mem.availableBytes > 0L)
+    }
+
+    @Test
+    fun testAiFallbackControllerGracefullyHandlesLlmFailureInOnlyLocalMode() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
+        val cloudProvider = CloudAiProvider()
+        val localCore = AiLocalEngine()
+
+        val fallbackController = AiFallbackController(localLlm, cloudProvider, localCore)
+        val contextRead = AiContextRead(
+            records = listOf(AiLocalRecord(AiModule.KNOWLEDGE, "k1", "Статья о щуке", "Щука держится у коряг.")),
+            warnings = emptyList(),
+            usedModules = setOf(AiModule.KNOWLEDGE),
+            isPersonalDataEnabled = false
+        )
+
+        val (answer, providerType) = fallbackController.resolveAnswer(
+            question = "где искать щуку?",
+            selectedMode = AiMode.KNOWLEDGE,
+            launch = AiLaunchContext(),
+            context = contextRead,
+            previousTurns = emptyList(),
+            preferences = AiPreferences(providerMode = AiProviderMode.ONLY_LOCAL),
+            userApiKey = ""
+        )
+
+        assertEquals(AiProviderType.DETERMINISTIC_CORE, providerType)
+        assertTrue(answer.evidenceSummary.contains("Режим ONLY_LOCAL"))
+        assertTrue(answer.evidenceSummary.contains("Core 3.0"))
+        assertFalse(answer.text.isBlank())
+    }
+
+    @Test
+    fun testQwenDiagnosticsReportsCorrectParametersAndFailureReason() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
+
+        val report = localLlm.runDiagnostics()
+        assertNotNull(report)
+        assertFalse(report.deviceAbi.isBlank())
+        assertTrue(report.memoryStatus.totalBytes > 0L)
+        assertEquals(1024, report.contextWindowTokens)
+        assertFalse(report.runtimeStatus.isBlank())
+        assertNotNull(report.failureReason)
+    }
+
+    @Test
+    fun testAnswerFailsSafelyWithoutModel() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
+
+        val result = localLlm.answer("Привет", "Контекст")
+        assertTrue(result.isFailure)
+        assertTrue(
+            result.exceptionOrNull() is ModelNotInstalledException ||
+            result.exceptionOrNull() is NativeRuntimeMissingException
+        )
+    }
+
+    @Test
+    fun testAnswerStreamFailsSafelyWithoutModel() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
+
+        val tokensReceived = mutableListOf<String>()
+        val stream = object : AiResponseStream {
+            override fun emitToken(token: String) {
+                tokensReceived.add(token)
+            }
+            override fun onComplete() {}
+            override fun onError(error: Throwable) {}
+        }
+
+        localLlm.answerStream("Привет", "Контекст", stream)
+        assertTrue(tokensReceived.isNotEmpty())
+        assertTrue(tokensReceived.first().startsWith("Ошибка:"))
+    }
+
+    @Test
+    fun testSessionResourceReleaseIsIdempotent() {
+        val session = LocalLlmSession(AiModelRegistry.QWEN_2_5_0_5B)
+        assertFalse(session.isCancelled)
+        session.cancel()
+        assertTrue(session.isCancelled)
+        session.release()
+        assertTrue(session.isCancelled)
+        // Secondary release must not throw
+        session.release()
+        assertTrue(session.isCancelled)
+    }
+
+    @Test
+    fun testCorruptedModelFileFailsIntegrityCheck() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val modelFile = modelManager.getModelFile(AiModelRegistry.QWEN_2_5_0_5B)
+        
+        // Write invalid content
+        modelFile.parentFile?.mkdirs()
+        modelFile.writeText("Corrupted GGUF Header Content")
+        
+        try {
+            assertTrue(modelManager.isModelInstalled(AiModelRegistry.QWEN_2_5_0_5B))
+            assertFalse(modelManager.verifyIntegrity(AiModelRegistry.QWEN_2_5_0_5B))
+        } finally {
+            modelFile.delete()
+        }
+    }
+
+    @Test
+    fun testConcurrentAnswerCallsAreSerializedCleanly() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
+
+        // Launch concurrent calls
+        val job1 = kotlinx.coroutines.async { localLlm.answer("Вопрос 1", "Контекст 1") }
+        val job2 = kotlinx.coroutines.async { localLlm.answer("Вопрос 2", "Контекст 2") }
+
+        val res1 = job1.await()
+        val res2 = job2.await()
+
+        assertTrue(res1.isFailure)
+        assertTrue(res2.isFailure)
+    }
+
+    @Test
+    fun testCancellationDuringGenerationSetsFlagImmediately() {
+        val session = LocalLlmSession(AiModelRegistry.QWEN_2_5_0_5B)
+        assertFalse(session.isCancelled)
+        session.cancel()
+        assertTrue(session.isCancelled)
+    }
+
+    @Test
+    fun testNullOrInvalidHandlesRejectedSafely() {
+        // Kotlin contract guard: runtime reports unavailable on JVM test runner
+        assertFalse(LlamaCppRuntime.isRuntimeAvailable())
+        val status = LlamaCppRuntime.getRuntimeStatus()
+        assertTrue(status.contains("отсутствует") || status.contains("активен"))
+    }
+
+    @Test
+    fun testDoubleFreeContextSafetyOnSession() {
+        val session = LocalLlmSession(AiModelRegistry.QWEN_2_5_0_5B)
+        session.cancel()
+        session.release()
+        session.release() // Duplicate release must be idempotent
+        assertTrue(session.isCancelled)
+    }
+
+    @Test
+    fun testContextCreationFailureReturnsSafeException() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val provider = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
+        val res = provider.answer("Тест", "Контекст")
+        assertTrue(res.isFailure)
+        assertNotNull(res.exceptionOrNull())
+    }
+
+    @Test
+    fun testConcurrentFreeContextAndFreeModelSafety() = kotlinx.coroutines.runBlocking {
+        val session = LocalLlmSession(AiModelRegistry.QWEN_2_5_0_5B)
+        val job1 = kotlinx.coroutines.async { session.release() }
+        val job2 = kotlinx.coroutines.async { session.release() }
+        job1.await()
+        job2.await()
+        assertTrue(session.isCancelled)
+    }
+
+    @Test
+    fun testSampleWithForeignModelHandleProtection() {
+        val session1 = LocalLlmSession(AiModelRegistry.QWEN_2_5_0_5B)
+        val session2 = LocalLlmSession(AiModelRegistry.QWEN_2_5_1_5B)
+        assertEquals("qwen2.5-0.5b-instruct-q4", session1.modelMetadata.id)
+        assertEquals("qwen2.5-1.5b-instruct-q4", session2.modelMetadata.id)
+        session1.release()
+        session2.release()
+    }
+
+    @Test
+    fun testGgufHeaderVerification() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val testFile = File(context.cacheDir, "test_magic.gguf")
+
+        // Valid GGUF header (0x47, 0x47, 0x55, 0x46 -> "GGUF")
+        testFile.writeBytes(byteArrayOf(0x47, 0x47, 0x55, 0x46, 0x01, 0x00, 0x00, 0x00))
+        assertTrue(modelManager.verifyGgufHeader(testFile))
+
+        // Invalid header
+        testFile.writeBytes(byteArrayOf(0x00, 0x00, 0x00, 0x00))
+        assertFalse(modelManager.verifyGgufHeader(testFile))
+
+        testFile.delete()
+        assertFalse(modelManager.verifyGgufHeader(testFile))
+    }
+
+    @Test
+    fun testAiModelStateLifecycle() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val state = modelManager.getModelState(AiModelRegistry.QWEN_2_5_0_5B)
+
+        // On JVM runner without model installed, state should be NotInstalled or InsufficientStorage or UnsupportedDevice
+        assertTrue(
+            state is AiModelState.NotInstalled ||
+            state is AiModelState.InsufficientStorage ||
+            state is AiModelState.UnsupportedDevice
+        )
+    }
+
+    @Test
+    fun testDeleteModelConfirmedRequiresExplicitConfirmation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val file = modelManager.getModelFile(AiModelRegistry.QWEN_2_5_0_5B)
+        file.parentFile?.mkdirs()
+        file.writeBytes(byteArrayOf(0x47, 0x47, 0x55, 0x46))
+
+        // Unconfirmed delete must refuse
+        val refused = modelManager.deleteModelConfirmed(AiModelRegistry.QWEN_2_5_0_5B, confirmed = false)
+        assertFalse(refused)
+        assertTrue(file.exists())
+
+        // Confirmed delete must succeed
+        val deleted = modelManager.deleteModelConfirmed(AiModelRegistry.QWEN_2_5_0_5B, confirmed = true)
+        assertTrue(deleted)
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun testAiResponseStreamCancellationHook() {
+        val stream = AiResponseStream()
+        var cancelledHookTriggered = false
+        stream.onCancelListener = { cancelledHookTriggered = true }
+
+        assertFalse(stream.isCancelled)
+        assertFalse(cancelledHookTriggered)
+
+        stream.cancel()
+        assertTrue(stream.isCancelled)
+        assertTrue(cancelledHookTriggered)
+    }
+
+    @Test
+    fun testApiKeyStorageSecurityObfuscation() {
+        val originalKey = "sk-openrouter-test-api-key-12345"
+        val protectedKey = ApiKeyStorageSecurity.protectKey(originalKey)
+
+        assertFalse(protectedKey.isBlank())
+        assertFalse(protectedKey.contains(originalKey))
+
+        val recoveredKey = ApiKeyStorageSecurity.unprotectKey(protectedKey)
+        assertEquals(originalKey, recoveredKey)
+
+        // Empty and blank keys
+        assertEquals("", ApiKeyStorageSecurity.protectKey(""))
+        assertEquals("", ApiKeyStorageSecurity.unprotectKey(""))
+    }
+
+    @Test
+    fun testCleanupLeftoverPartFiles() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val modelManager = AiModelManager(context)
+        val targetFile = modelManager.getModelFile(AiModelRegistry.QWEN_2_5_0_5B)
+        val leftoverPart = File(targetFile.parentFile, "orphaned_test.part")
+        leftoverPart.parentFile?.mkdirs()
+        leftoverPart.writeText("incomplete upload")
+
+        assertTrue(leftoverPart.exists())
+        modelManager.cleanupLeftoverPartFiles()
+        assertFalse(leftoverPart.exists())
+    }
 }

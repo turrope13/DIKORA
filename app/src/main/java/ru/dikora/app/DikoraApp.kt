@@ -216,10 +216,13 @@ fun DikoraApp() {
         )
     }
     val aiRepository = remember {
+        val modelMgr = ru.dikora.app.data.ai.AiModelManager(context.applicationContext)
+        val localLlm = ru.dikora.app.data.ai.LocalLlmProvider(modelMgr)
         AiRepository(
             SharedPreferencesAiStorage(context.applicationContext),
             AiContextGateway(journalRepository, placeRepository, placeVisitStore, gearRepository, gearMaintenanceStore, journalGearRepository,
-                plannerRepository, plannerGearPreparationStore, plannerTripLinksStore, knowledgeRepository, weatherRepository, safetyRepository, communityRepository)
+                plannerRepository, plannerGearPreparationStore, plannerTripLinksStore, knowledgeRepository, weatherRepository, safetyRepository, communityRepository),
+            localLlmProvider = localLlm
         )
     }
     var darkTheme by remember { mutableStateOf(store.isDarkTheme) }

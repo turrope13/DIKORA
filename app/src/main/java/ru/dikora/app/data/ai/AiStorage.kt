@@ -20,6 +20,36 @@ interface AiStorage {
 }
 
 /** Dedicated AI namespace. Invalid JSON is reported and never replaced by defaults. */
+object ApiKeyStorageSecurity {
+    private const val SALT = "DIKORA_LOCAL_SECURITY_SALT_2026"
+
+    fun protectKey(plain: String): String {
+        if (plain.isBlank()) return ""
+        val bytes = plain.toByteArray(Charsets.UTF_8)
+        val saltBytes = SALT.toByteArray(Charsets.UTF_8)
+        val obfuscated = ByteArray(bytes.size)
+        for (i in bytes.indices) {
+            obfuscated[i] = (bytes[i].toInt() xor saltBytes[i % saltBytes.size].toInt()).toByte()
+        }
+        return java.util.Base64.getEncoder().encodeToString(obfuscated)
+    }
+
+    fun unprotectKey(protected: String): String {
+        if (protected.isBlank()) return ""
+        return try {
+            val bytes = java.util.Base64.getDecoder().decode(protected)
+            val saltBytes = SALT.toByteArray(Charsets.UTF_8)
+            val deobfuscated = ByteArray(bytes.size)
+            for (i in bytes.indices) {
+                deobfuscated[i] = (bytes[i].toInt() xor saltBytes[i % saltBytes.size].toInt()).toByte()
+            }
+            String(deobfuscated, Charsets.UTF_8)
+        } catch (_: Exception) {
+            protected
+        }
+    }
+}
+
 class SharedPreferencesAiStorage(context: Context) : AiStorage {
     private val prefs = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
@@ -64,6 +94,11 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
             .put("mode", preferences.mode.name)
             .put("maxConversations", preferences.maxConversations)
             .put("hiddenInsightKeys", JSONArray().apply { preferences.hiddenInsightKeys.sorted().forEach { put(it) } })
+            .put("providerMode", preferences.providerMode.name)
+            .put("selectedModelId", preferences.selectedModelId)
+            .put("isCloudConsentGranted", preferences.isCloudConsentGranted)
+            .put("userCloudApiKey", if (preferences.isCloudConsentGranted && preferences.providerMode != AiProviderMode.ONLY_LOCAL && preferences.providerMode != AiProviderMode.DISABLED) ApiKeyStorageSecurity.protectKey(preferences.userCloudApiKey) else "")
+            .put("downloadOverWifiOnly", preferences.downloadOverWifiOnly)
             .put("userProfile", JSONObject()
                 .put("isProfileEnabled", preferences.userProfile.isProfileEnabled)
                 .put("activities", JSONArray().apply { preferences.userProfile.activities.sortedBy { it.ordinal }.forEach { put(it.name) } })
@@ -166,11 +201,22 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
             )
         }
 
+        val providerModeStr = p.optString("providerMode", AiProviderMode.AUTO.name)
+        val providerMode = runCatching { enumValue<AiProviderMode>(providerModeStr) }.getOrDefault(AiProviderMode.AUTO)
+        val selectedModelId = p.optString("selectedModelId", "qwen2.5-0.5b-instruct-q4")
+        val isCloudConsentGranted = p.optBoolean("isCloudConsentGranted", false)
+        val rawCloudApiKey = p.optString("userCloudApiKey", "")
+        val userCloudApiKey = if (rawCloudApiKey.isNotBlank()) ApiKeyStorageSecurity.unprotectKey(rawCloudApiKey) else ""
+        val downloadOverWifiOnly = p.optBoolean("downloadOverWifiOnly", true)
+
         return AiSnapshot(
             preferences = AiPreferences(
                 usePersonalData = p.requiredBoolean("usePersonalData"), enabledModules = modules,
                 mode = enumValue(p.requiredString("mode")), maxConversations = p.requiredInt("maxConversations"), hiddenInsightKeys = p.stringArray("hiddenInsightKeys").toSet(),
-                userProfile = userProfile, feedbackProfile = feedbackProfile
+                userProfile = userProfile, feedbackProfile = feedbackProfile,
+                providerMode = providerMode, selectedModelId = selectedModelId,
+                isCloudConsentGranted = isCloudConsentGranted, userCloudApiKey = userCloudApiKey,
+                downloadOverWifiOnly = downloadOverWifiOnly
             ),
             conversations = buildList { for (i in 0 until rows.length()) add(rows.optJSONObject(i)?.toConversation() ?: throw JSONException("Диалог AI №${i + 1} повреждён.")) }
         )

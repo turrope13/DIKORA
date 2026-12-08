@@ -1,0 +1,1064 @@
+package ru.dikora.app.data.ai
+
+import android.app.ActivityManager
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Locale
+
+/**
+ * Supported types of AI inference providers in DIKORA 10.0.
+ */
+enum class AiProviderType(val label: String, val badge: String) {
+    DETERMINISTIC_CORE("Локальный эксперт (Core 3.0)", "🧠 Локально"),
+    LOCAL_NEURAL_LLM("Локальная нейросеть (Qwen2.5)", "⚡ On-Device AI"),
+    CLOUD_LLM("Облачный AI (BYOK)", "☁️ Облако")
+}
+
+/**
+ * Operating mode selected by the user.
+ */
+enum class AiProviderMode(val label: String) {
+    AUTO("Автоматический (Локально + Облако при согласии)"),
+    ONLY_LOCAL("Только локальный AI (100% офлайн)"),
+    ONLY_CLOUD("Только облачные модели (BYOK)"),
+    DISABLED("AI отключён")
+}
+
+/**
+ * Status of the AI provider subsystem.
+ */
+sealed interface AiProviderStatus {
+    object Ready : AiProviderStatus
+    object Initializing : AiProviderStatus
+    data class DownloadingModel(val progressPercent: Int, val bytesDownloaded: Long, val totalBytes: Long) : AiProviderStatus
+    data class NetworkError(val message: String) : AiProviderStatus
+    data class RateLimited(val retryAfterSeconds: Int) : AiProviderStatus
+    object ConsentRequired : AiProviderStatus
+    object Disabled : AiProviderStatus
+}
+
+/**
+ * Capabilities of a given AI provider.
+ */
+data class AiProviderCapabilities(
+    val supportsStreaming: Boolean,
+    val isOfflineCapable: Boolean,
+    val maxContextTokens: Int,
+    val requiresNetwork: Boolean
+)
+
+/**
+ * Streaming handle with token delivery and cancellation support.
+ */
+class AiResponseStream {
+    private val _tokens = MutableSharedFlow<String>(replay = 50)
+    val tokens: Flow<String> = _tokens.asSharedFlow()
+
+    private var activeJob: Job? = null
+    var isCancelled: Boolean = false
+        private set
+    var onCancelListener: (() -> Unit)? = null
+
+    internal fun attachJob(job: Job) {
+        activeJob = job
+    }
+
+    suspend fun emitToken(token: String) {
+        if (!isCancelled) {
+            _tokens.emit(token)
+        }
+    }
+
+    fun cancel() {
+        isCancelled = true
+        onCancelListener?.invoke()
+        activeJob?.cancel()
+    }
+}
+
+/**
+ * Strict Privacy Gate: protects personal user data from accidental cloud exposure.
+ */
+object AiPrivacyGate {
+
+    /**
+     * Inspects prompt and strips all sensitive personal details (GPS coordinates, contacts, secrets).
+     * Enforces explicit consent check before cloud transmission.
+     */
+    fun sanitizeForCloud(
+        prompt: String,
+        knowledgeContext: String,
+        isCloudConsentGranted: Boolean
+    ): Result<Pair<String, String>> {
+        if (!isCloudConsentGranted) {
+            return Result.failure(
+                IllegalStateException("Передача данных в облако отклонена: согласие пользователя не получено в настройках приватности.")
+            )
+        }
+
+        // Strict sanitization: ensure coordinates, phones, emails, and passwords are fully stripped
+        val safePrompt = sanitizeAiText(prompt, 1_000).trim()
+        val safeContext = sanitizeAiText(knowledgeContext, 2_000).trim()
+
+        val contextWithoutPersonalData = safeContext
+            .lines()
+            .filterNot { it.contains("Дневник", true) || it.contains("Выезд", true) || it.contains("Моё место", true) || it.contains("Стоянка", true) }
+            .joinToString("\n")
+
+        if (safePrompt.isBlank()) {
+            return Result.failure(IllegalArgumentException("Запрос пуст после санитизации."))
+        }
+
+        return Result.success(safePrompt to contextWithoutPersonalData)
+    }
+}
+
+/**
+ * Metadata for downloadable on-device neural models.
+ */
+data class AiModelMetadata(
+    val id: String,
+    val name: String,
+    val architecture: String,
+    val quantizedFormat: String,
+    val downloadSizeBytes: Long,
+    val requiredRamBytes: Long,
+    val sha256Checksum: String,
+    val downloadUrl: String,
+    val license: String,
+    val commercialUsePermitted: Boolean,
+    val description: String
+)
+
+/**
+ * Registry of supported offline models verified for DIKORA.
+ */
+object AiModelRegistry {
+    val QWEN_2_5_0_5B = AiModelMetadata(
+        id = "qwen2.5-0.5b-instruct-q4",
+        name = "Qwen2.5-0.5B-Instruct (INT4)",
+        architecture = "Qwen2ForCausalLM",
+        quantizedFormat = "GGUF Q4_K_M",
+        downloadSizeBytes = 491_400_032L, // 491,400,032 bytes (~468.6 MiB / ~491.4 MB, verified from official LFS pointer)
+        requiredRamBytes = 850_000_000L,   // ~850 MB active RAM (Weights + KV-Cache)
+        sha256Checksum = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        license = "Apache-2.0",
+        commercialUsePermitted = true,
+        description = "Компактная быстрая модель для устройств с 3–4 ГБ RAM. Отличный базовый русский язык, мгновенная генерация."
+    )
+
+    val QWEN_2_5_1_5B = AiModelMetadata(
+        id = "qwen2.5-1.5b-instruct-q4",
+        name = "Qwen2.5-1.5B-Instruct (INT4)",
+        architecture = "Qwen2ForCausalLM",
+        quantizedFormat = "GGUF Q4_K_M",
+        downloadSizeBytes = 986_515_456L, // ~940 MB
+        requiredRamBytes = 1_650_000_000L, // ~1.65 GB active RAM
+        sha256Checksum = "cca93b74d6e9f1681283a0ad453e9619a9a95780521e42880c5a242f2bf83f60",
+        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        license = "Apache-2.0",
+        commercialUsePermitted = true,
+        description = "Продвинутая модель с глубоким пониманием сложных outdoor-инструкций. Рекомендуется для устройств от 6 ГБ RAM."
+    )
+
+    val ALL_MODELS = listOf(QWEN_2_5_0_5B, QWEN_2_5_1_5B)
+}
+
+data class DeviceMemoryStatus(
+    val totalBytes: Long,
+    val availableBytes: Long,
+    val isLowMemory: Boolean,
+    val thresholdBytes: Long
+)
+
+/**
+ * Lifecycle states of an on-device AI model.
+ */
+sealed interface AiModelState {
+    object NotInstalled : AiModelState
+    data class Importing(val progressPercent: Int, val bytesCopied: Long, val totalBytes: Long) : AiModelState
+    object Verifying : AiModelState
+    object Ready : AiModelState
+    object Loading : AiModelState
+    object Loaded : AiModelState
+    data class Error(val message: String) : AiModelState
+    data class InsufficientStorage(val requiredBytes: Long, val availableBytes: Long) : AiModelState
+    data class UnsupportedDevice(val reason: String) : AiModelState
+}
+
+class ModelNotInstalledException(message: String) : IllegalStateException(message)
+class ModelCorruptedException(message: String) : IllegalStateException(message)
+class UnsupportedAbiException(message: String) : IllegalStateException(message)
+class InsufficientMemoryException(message: String) : IllegalStateException(message)
+class NativeRuntimeMissingException(message: String) : IllegalStateException(message)
+
+/**
+ * Model Manager: manages model lifecycle on disk, integrity checks, and deletion.
+ */
+class AiModelManager(private val context: Context) {
+
+    private val importMutex = Mutex()
+
+    private val modelsDir: File
+        get() = File(context.filesDir, "ai_models").apply { if (!exists()) mkdirs() }
+
+    init {
+        cleanupLeftoverPartFiles()
+    }
+
+    fun cleanupLeftoverPartFiles() {
+        try {
+            modelsDir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
+        } catch (_: Exception) {}
+    }
+
+    fun getModelFile(metadata: AiModelMetadata): File {
+        return File(modelsDir, "${metadata.id}.gguf")
+    }
+
+    fun verifyGgufHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < 4) return false
+        return try {
+            FileInputStream(file).use { fis ->
+                val header = ByteArray(4)
+                val read = fis.read(header)
+                read == 4 &&
+                    header[0] == 0x47.toByte() && // 'G'
+                    header[1] == 0x47.toByte() && // 'G'
+                    header[2] == 0x55.toByte() && // 'U'
+                    header[3] == 0x46.toByte()    // 'F'
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isModelInstalled(metadata: AiModelMetadata): Boolean {
+        val file = getModelFile(metadata)
+        return file.exists() && file.length() >= metadata.downloadSizeBytes * 0.95 && verifyGgufHeader(file)
+    }
+
+    fun verifyIntegrity(metadata: AiModelMetadata): Boolean {
+        val file = getModelFile(metadata)
+        if (!file.exists() || file.length() == 0L || !verifyGgufHeader(file)) return false
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(file).use { fis ->
+                val buffer = ByteArray(65536)
+                var read: Int
+                while (fis.read(buffer).also { read = it } != -1) {
+                    digest.update(buffer, 0, read)
+                }
+            }
+            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (metadata.sha256Checksum.isBlank()) {
+                file.length() == metadata.downloadSizeBytes
+            } else {
+                hash.equals(metadata.sha256Checksum, ignoreCase = true)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun deleteModel(metadata: AiModelMetadata): Boolean {
+        val file = getModelFile(metadata)
+        return if (file.exists()) file.delete() else true
+    }
+
+    fun deleteModelConfirmed(metadata: AiModelMetadata, confirmed: Boolean): Boolean {
+        if (!confirmed) return false
+        return deleteModel(metadata)
+    }
+
+    fun checkAvailableStorageBytes(): Long {
+        return modelsDir.usableSpace
+    }
+
+    fun getModelState(metadata: AiModelMetadata): AiModelState {
+        if (!isAbiSupported()) {
+            val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
+            return AiModelState.UnsupportedDevice("Архитектура $abi не поддерживается. Требуется 64-битный процессор arm64-v8a.")
+        }
+        val file = getModelFile(metadata)
+        if (!file.exists() || file.length() == 0L) {
+            val storage = checkAvailableStorageBytes()
+            if (storage < metadata.downloadSizeBytes + 50_000_000L) {
+                return AiModelState.InsufficientStorage(metadata.downloadSizeBytes, storage)
+            }
+            return AiModelState.NotInstalled
+        }
+        if (!verifyGgufHeader(file) || file.length() < metadata.downloadSizeBytes * 0.95) {
+            return AiModelState.Error("Файл модели повреждён или имеет некорректный формат GGUF.")
+        }
+        return AiModelState.Ready
+    }
+
+    fun getDeviceMemoryInfo(): DeviceMemoryStatus {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        if (am != null) {
+            am.getMemoryInfo(memInfo)
+            return DeviceMemoryStatus(
+                totalBytes = memInfo.totalMem,
+                availableBytes = memInfo.availMem,
+                isLowMemory = memInfo.lowMemory,
+                thresholdBytes = memInfo.threshold
+            )
+        }
+        val runtime = Runtime.getRuntime()
+        return DeviceMemoryStatus(
+            totalBytes = runtime.maxMemory(),
+            availableBytes = runtime.freeMemory(),
+            isLowMemory = false,
+            thresholdBytes = 64 * 1024 * 1024L
+        )
+    }
+
+    fun isAbiSupported(): Boolean {
+        val abis = Build.SUPPORTED_ABIS ?: emptyArray()
+        return abis.any { it.equals("arm64-v8a", ignoreCase = true) || it.equals("x86_64", ignoreCase = true) }
+    }
+
+    fun checkDeviceRamSufficient(metadata: AiModelMetadata): Boolean {
+        val mem = getDeviceMemoryInfo()
+        if (mem.isLowMemory) return false
+        // Realistic RAM requirement: model weights + active KV-cache + Android system reserve
+        val minRequiredAvailable = (metadata.requiredRamBytes * 0.75).toLong().coerceAtLeast(650_000_000L)
+        val minTotalRam = metadata.requiredRamBytes + 1_200_000_000L
+        return mem.totalBytes >= minTotalRam && mem.availableBytes >= minRequiredAvailable
+    }
+
+    /**
+     * Imports a GGUF model file safely via Android Storage Access Framework (SAF).
+     * Eliminates the need for manual file manager navigation or Android/data access.
+     */
+    suspend fun importModelFromUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        metadata: AiModelMetadata
+    ): Result<File> = withContext(Dispatchers.IO) {
+        importMutex.withLock {
+            if (!isAbiSupported()) {
+                return@withContext Result.failure(UnsupportedAbiException("Устройство с ABI ${Build.SUPPORTED_ABIS?.firstOrNull()} не поддерживается."))
+            }
+
+            val storageAvailable = checkAvailableStorageBytes()
+            if (storageAvailable < metadata.downloadSizeBytes + 50_000_000L) {
+                return@withContext Result.failure(InsufficientMemoryException("Недостаточно свободного места на накопителе (${storageAvailable / (1024 * 1024)} МБ доступно, требуется ${metadata.downloadSizeBytes / (1024 * 1024)} МБ)."))
+            }
+
+            val targetFile = getModelFile(metadata)
+            val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+            try {
+                val digest = MessageDigest.getInstance("SHA-256")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    tempFile.outputStream().use { output ->
+                        val buffer = ByteArray(65536)
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+                        }
+                    }
+                } ?: return@withContext Result.failure(IllegalStateException("Не удалось открыть выбранный файл через системный диалог SAF."))
+
+                if (tempFile.length() < metadata.downloadSizeBytes * 0.95) {
+                    tempFile.delete()
+                    return@withContext Result.failure(ModelCorruptedException("Размер выбранного файла (${tempFile.length()} байт) меньше требуемого (${metadata.downloadSizeBytes} байт)."))
+                }
+
+                if (!verifyGgufHeader(tempFile)) {
+                    tempFile.delete()
+                    return@withContext Result.failure(ModelCorruptedException("Файл не является валидным контейнером GGUF (неверная сигнатура заголовка)."))
+                }
+
+                val hash = digest.digest().joinToString("") { "%02x".format(it) }
+
+                if (!metadata.sha256Checksum.isBlank() && !hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
+                    tempFile.delete()
+                    return@withContext Result.failure(ModelCorruptedException("Контрольная сумма SHA-256 не совпадает (вычислен: $hash, ожидался: ${metadata.sha256Checksum}). Файл повреждён."))
+                }
+
+                if (targetFile.exists()) targetFile.delete()
+                val renamed = tempFile.renameTo(targetFile)
+                if (!renamed) {
+                    tempFile.delete()
+                    return@withContext Result.failure(IllegalStateException("Не удалось сохранить файл модели после импорта."))
+                }
+
+                Result.success(targetFile)
+            } catch (e: Exception) {
+                tempFile.delete()
+                Result.failure(e)
+            }
+        }
+    }
+        } catch (e: Exception) {
+            tempFile.delete()
+            Result.failure(e)
+        }
+    }
+}
+
+/**
+ * Download Manager: handles explicit user downloads with Wi-Fi guard and integrity checks.
+ */
+class AiModelDownloadManager(
+    private val modelManager: AiModelManager
+) {
+    sealed interface DownloadState {
+        object Idle : DownloadState
+        data class InProgress(val percent: Int, val bytesDownloaded: Long, val totalBytes: Long) : DownloadState
+        object Verifying : DownloadState
+        object Completed : DownloadState
+        data class Error(val message: String) : DownloadState
+    }
+
+    var state: DownloadState = DownloadState.Idle
+        private set
+
+    @Volatile
+    private var isCancelled: Boolean = false
+
+    fun cancelDownload() {
+        isCancelled = true
+        state = DownloadState.Idle
+    }
+
+    suspend fun downloadModel(
+        metadata: AiModelMetadata,
+        isWifiConnected: Boolean,
+        allowCellular: Boolean,
+        onProgress: (Int) -> Unit
+    ): Result<File> {
+        isCancelled = false
+        if (!allowCellular && !isWifiConnected) {
+            val err = "Загрузка модели остановлена: включена защита трафика (требуется подключение по Wi-Fi)."
+            state = DownloadState.Error(err)
+            return Result.failure(IllegalStateException(err))
+        }
+
+        val availableSpace = modelManager.checkAvailableStorageBytes()
+        val neededSpace = metadata.downloadSizeBytes + 200 * 1024 * 1024L // 200 MB reserve
+        if (availableSpace < neededSpace) {
+            val err = "Недостаточно свободного места. Требуется %.1f МБ, свободно %.1f МБ.".format(
+                Locale.ROOT, neededSpace / (1024f * 1024f), availableSpace / (1024f * 1024f)
+            )
+            state = DownloadState.Error(err)
+            return Result.failure(IllegalStateException(err))
+        }
+
+        val targetFile = modelManager.getModelFile(metadata)
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+        state = DownloadState.InProgress(0, 0, metadata.downloadSizeBytes)
+
+        return try {
+            val url = URL(metadata.downloadUrl)
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                requestMethod = "GET"
+            }
+
+            conn.inputStream.use { input ->
+                tempFile.outputStream().use { output ->
+                    val buffer = ByteArray(65536)
+                    var bytesRead: Int
+                    var totalRead = 0L
+
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        if (isCancelled) {
+                            tempFile.delete()
+                            state = DownloadState.Idle
+                            return Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+                        }
+                        output.write(buffer, 0, bytesRead)
+                        totalRead += bytesRead
+                        val pct = ((totalRead * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 100)
+                        state = DownloadState.InProgress(pct, totalRead, metadata.downloadSizeBytes)
+                        onProgress(pct)
+                    }
+                }
+            }
+
+            state = DownloadState.Verifying
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(tempFile).use { fis ->
+                val buffer = ByteArray(8192)
+                var read: Int
+                while (fis.read(buffer).also { read = it } != -1) {
+                    digest.update(buffer, 0, read)
+                }
+            }
+            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+
+            if (!metadata.sha256Checksum.isBlank() && !hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
+                tempFile.delete()
+                val err = "Ошибка целостности файла модели: контрольная сумма SHA-256 не совпадает."
+                state = DownloadState.Error(err)
+                return Result.failure(ModelCorruptedException(err))
+            }
+
+            if (targetFile.exists()) targetFile.delete()
+            val renamed = tempFile.renameTo(targetFile)
+            if (!renamed) {
+                val err = "Не удалось сохранить файл модели после загрузки."
+                state = DownloadState.Error(err)
+                return Result.failure(IllegalStateException(err))
+            }
+
+            state = DownloadState.Completed
+            Result.success(targetFile)
+        } catch (e: Exception) {
+            tempFile.delete()
+            val msg = e.message ?: "Ошибка загрузки файла модели."
+            state = DownloadState.Error(msg)
+            Result.failure(e)
+        }
+    }
+}
+
+/**
+ * Qwen2 ChatML Tokenizer & Prompt Formatter.
+ */
+object QwenTokenizer {
+    const val IM_START_TAG = "<|im_start|>"
+    const val IM_END_TAG = "<|im_end|>"
+    const val END_OF_TEXT_TAG = "<|endoftext|>"
+
+    const val IM_START_TOKEN = 151644
+    const val IM_END_TOKEN = 151645
+    const val END_OF_TEXT_TOKEN = 151643
+
+    fun buildChatPrompt(
+        systemPrompt: String,
+        userPrompt: String,
+        knowledgeContext: String = ""
+    ): String {
+        return buildString {
+            append(IM_START_TAG).append("system\n")
+            append(systemPrompt.trim()).append("\n")
+            append(IM_END_TAG).append("\n")
+
+            append(IM_START_TAG).append("user\n")
+            if (knowledgeContext.isNotBlank()) {
+                append("Контекст базы знаний DIKORA:\n")
+                append(knowledgeContext.trim()).append("\n\n")
+            }
+            append("Вопрос:\n").append(userPrompt.trim()).append("\n")
+            append(IM_END_TAG).append("\n")
+
+            append(IM_START_TAG).append("assistant\n")
+        }
+    }
+}
+
+/**
+ * Native llama.cpp JNI Runtime abstraction.
+ * Encapsulates System.loadLibrary, JNI binding prototypes, and ABI inspection.
+ */
+object LlamaCppRuntime {
+    var isNativeLoaded: Boolean = false
+        private set
+    var loadError: String? = null
+        private set
+
+    init {
+        try {
+            System.loadLibrary("dikora_llama_jni")
+            isNativeLoaded = true
+        } catch (e: UnsatisfiedLinkError) {
+            try {
+                System.loadLibrary("ai-chat")
+                isNativeLoaded = true
+            } catch (e2: Throwable) {
+                try {
+                    System.loadLibrary("llama")
+                    isNativeLoaded = true
+                } catch (e3: Throwable) {
+                    isNativeLoaded = false
+                    loadError = e3.message ?: e2.message ?: e.message ?: "Native library not found"
+                }
+            }
+        }
+    }
+
+    fun isRuntimeAvailable(): Boolean = isNativeLoaded
+
+    fun getRuntimeStatus(): String = if (isNativeLoaded) {
+        "llama.cpp native JNI runtime активен (arm64-v8a/x86_64)"
+    } else {
+        "Native runtime (.so) отсутствует: $loadError"
+    }
+
+    external fun nativeInit(nativeLibDir: String): Boolean
+    external fun nativeLoadModel(modelPath: String, nThreads: Int, nCtx: Int): Long
+    external fun nativeCreateContext(modelPtr: Long, nCtx: Int, nThreads: Int): Long
+    external fun nativeTokenize(modelPtr: Long, text: String): IntArray
+    external fun nativeEval(ctxPtr: Long, tokens: IntArray, nTokens: Int): Boolean
+    external fun nativeSampleNext(ctxPtr: Long, modelPtr: Long): Int
+    external fun nativeTokenToStr(modelPtr: Long, token: Int): String
+    external fun nativeIsEog(modelPtr: Long, token: Int): Boolean
+    external fun nativeFreeContext(ctxPtr: Long)
+    external fun nativeFreeModel(modelPtr: Long)
+    external fun nativeGetModelArch(modelPtr: Long): String
+}
+
+data class QwenDiagnosticReport(
+    val runtimeLoaded: Boolean,
+    val runtimeStatus: String,
+    val modelInstalled: Boolean,
+    val modelPath: String,
+    val modelSizeVerified: Boolean,
+    val modelSha256Verified: Boolean,
+    val modelArchitecture: String,
+    val deviceAbi: String,
+    val isAbiSupported: Boolean,
+    val memoryStatus: DeviceMemoryStatus,
+    val isMemorySufficient: Boolean,
+    val contextWindowTokens: Int,
+    val initDurationMs: Long = 0L,
+    val timeToFirstTokenMs: Long = 0L,
+    val tokensPerSecond: Float = 0f,
+    val generatedTokenCount: Int = 0,
+    val sampleOutput: String = "",
+    val failureReason: String? = null
+)
+
+/**
+ * Active local inference session with controlled context window, token iteration, and cancellation.
+ */
+class LocalLlmSession(
+    val modelMetadata: AiModelMetadata,
+    val maxContextTokens: Int = 1024,
+    val predictLength: Int = 512,
+    val numThreads: Int = minOf(Runtime.getRuntime().availableProcessors().coerceAtLeast(1), 4)
+) {
+    @Volatile
+    var isCancelled: Boolean = false
+        private set
+
+    fun cancel() {
+        isCancelled = true
+    }
+
+    fun release() {
+        isCancelled = true
+    }
+}
+
+/**
+ * Local Neural LLM Provider (on-device GGUF / llama.cpp).
+ * Strictly requires model file, integrity verification, memory and native JNI runtime.
+ * Zero mock generation.
+ */
+class LocalLlmProvider(
+    private val modelManager: AiModelManager,
+    private val activeModel: AiModelMetadata = AiModelRegistry.QWEN_2_5_0_5B
+) : AiProvider {
+
+    val capabilities = AiProviderCapabilities(
+        supportsStreaming = true,
+        isOfflineCapable = true,
+        maxContextTokens = 2048,
+        requiresNetwork = false
+    )
+
+    private val inferenceMutex = Mutex()
+
+    fun checkReadiness(): Result<Unit> {
+        if (!modelManager.isAbiSupported()) {
+            return Result.failure(UnsupportedAbiException("Устройство с ABI ${Build.SUPPORTED_ABIS.firstOrNull()} не поддерживается. Требуется arm64-v8a."))
+        }
+        if (!modelManager.checkDeviceRamSufficient(activeModel)) {
+            val mem = modelManager.getDeviceMemoryInfo()
+            return Result.failure(InsufficientMemoryException("Недостаточно свободной оперативной памяти (${mem.availableBytes / (1024 * 1024)} МБ доступно, требуется от 500 МБ)."))
+        }
+        if (!modelManager.isModelInstalled(activeModel)) {
+            return Result.failure(ModelNotInstalledException("Локальная нейросеть ${activeModel.name} не установлена на устройстве. Загрузите модель в настройках AI или используйте встроенное экспертное ядро Core 3.0."))
+        }
+        if (!modelManager.verifyIntegrity(activeModel)) {
+            return Result.failure(ModelCorruptedException("Файл модели ${activeModel.name} повреждён: контрольная сумма SHA-256 не совпадает."))
+        }
+        if (!LlamaCppRuntime.isRuntimeAvailable()) {
+            return Result.failure(NativeRuntimeMissingException("Библиотека нативного инференса llama.cpp JNI (.so) не найдена на текущем устройстве/эмуляторе."))
+        }
+        return Result.success(Unit)
+    }
+
+    fun isReady(): Boolean = checkReadiness().isSuccess
+
+    fun runDiagnostics(
+        testPrompt: String = "Объясни по-русски, какие преимущества у плетёного шнура при ловле щуки"
+    ): QwenDiagnosticReport {
+        val abi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
+        val abiSupported = modelManager.isAbiSupported()
+        val mem = modelManager.getDeviceMemoryInfo()
+        val memOk = modelManager.checkDeviceRamSufficient(activeModel)
+        val file = modelManager.getModelFile(activeModel)
+        val installed = modelManager.isModelInstalled(activeModel)
+        val integrity = if (installed) modelManager.verifyIntegrity(activeModel) else false
+        val runtimeOk = LlamaCppRuntime.isRuntimeAvailable()
+        val runtimeStatus = LlamaCppRuntime.getRuntimeStatus()
+
+        val failure = when {
+            !abiSupported -> "Неподдерживаемый процессор ($abi). Требуется 64-битный arm64-v8a."
+            !memOk -> "Недостаточно RAM (доступно ${mem.availableBytes / (1024 * 1024)} МБ, требуется от 500 МБ)."
+            !installed -> "Файл весов Qwen2.5 GGUF не установлен на устройстве."
+            !integrity -> "Повреждён файл модели (контрольная сумма SHA-256 не совпадает)."
+            !runtimeOk -> "Native-библиотека llama.cpp JNI (.so) не загружена в процесс ОС ($runtimeStatus)."
+            else -> null
+        }
+
+        return QwenDiagnosticReport(
+            runtimeLoaded = runtimeOk,
+            runtimeStatus = runtimeStatus,
+            modelInstalled = installed,
+            modelPath = file.absolutePath,
+            modelSizeVerified = installed,
+            modelSha256Verified = integrity,
+            modelArchitecture = if (installed) "Qwen2ForCausalLM (GGUF Q4_K_M)" else "Отсутствует",
+            deviceAbi = abi,
+            isAbiSupported = abiSupported,
+            memoryStatus = mem,
+            isMemorySufficient = memOk,
+            contextWindowTokens = 1024,
+            failureReason = failure
+        )
+    }
+
+    override suspend fun answer(prompt: String, context: String): Result<String> = inferenceMutex.withLock {
+        val readiness = checkReadiness()
+        if (readiness.isFailure) {
+            return Result.failure(readiness.exceptionOrNull()!!)
+        }
+
+        val session = LocalLlmSession(activeModel)
+        var modelPtr = 0L
+        var ctxPtr = 0L
+        try {
+            val systemPrompt = "Ты — локальный бортовой ассистент DIKORA. Эксперт по снаряжению, выживанию, рыбалке и охоте. Отвечай кратко, профессионально и только на русском языке."
+            val fullPrompt = QwenTokenizer.buildChatPrompt(systemPrompt, prompt, context)
+
+            val modelFile = modelManager.getModelFile(activeModel)
+            modelPtr = LlamaCppRuntime.nativeLoadModel(modelFile.absolutePath, session.numThreads, session.maxContextTokens)
+            if (modelPtr == 0L) {
+                return Result.failure(NativeRuntimeMissingException("Не удалось загрузить модель GGUF в нативный runtime llama.cpp."))
+            }
+
+            ctxPtr = LlamaCppRuntime.nativeCreateContext(modelPtr, session.maxContextTokens, session.numThreads)
+            if (ctxPtr == 0L) {
+                return Result.failure(NativeRuntimeMissingException("Не удалось создать нативный контекст llama.cpp."))
+            }
+
+            val tokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt)
+            if (tokens.isEmpty()) {
+                return Result.failure(IllegalStateException("Ошибка токенизации запроса."))
+            }
+
+            val evalOk = LlamaCppRuntime.nativeEval(ctxPtr, tokens, tokens.size)
+            if (!evalOk) {
+                return Result.failure(IllegalStateException("Ошибка вычисления контекста в llama.cpp."))
+            }
+
+            val responseBuilder = StringBuilder()
+            var currentTokens = 0
+            while (currentTokens < session.predictLength && !session.isCancelled) {
+                val nextToken = LlamaCppRuntime.nativeSampleNext(ctxPtr, modelPtr)
+                if (nextToken < 0 || LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) {
+                    break
+                }
+                val piece = LlamaCppRuntime.nativeTokenToStr(modelPtr, nextToken)
+                responseBuilder.append(piece)
+
+                val stepOk = LlamaCppRuntime.nativeEval(ctxPtr, intArrayOf(nextToken), 1)
+                if (!stepOk) break
+                currentTokens++
+            }
+
+            return Result.success(responseBuilder.toString().trim())
+        } catch (oom: OutOfMemoryError) {
+            return Result.failure(InsufficientMemoryException("Недостаточно оперативной памяти для завершения генерации: ${oom.message}"))
+        } catch (e: Throwable) {
+            return Result.failure(e)
+        } finally {
+            if (ctxPtr != 0L) LlamaCppRuntime.nativeFreeContext(ctxPtr)
+            if (modelPtr != 0L) LlamaCppRuntime.nativeFreeModel(modelPtr)
+            session.release()
+        }
+    }
+
+    suspend fun answerStream(
+        prompt: String,
+        context: String,
+        responseStream: AiResponseStream
+    ) = inferenceMutex.withLock {
+        val readiness = checkReadiness()
+        if (readiness.isFailure) {
+            responseStream.emitToken("Ошибка: ${readiness.exceptionOrNull()?.message}")
+            return
+        }
+
+        val session = LocalLlmSession(activeModel)
+        responseStream.onCancelListener = { session.cancel() }
+        var modelPtr = 0L
+        var ctxPtr = 0L
+        try {
+            val systemPrompt = "Ты — локальный бортовой ассистент DIKORA. Эксперт по снаряжению, выживанию, рыбалке и охоте. Отвечай кратко, профессионально и только на русском языке."
+            val fullPrompt = QwenTokenizer.buildChatPrompt(systemPrompt, prompt, context)
+
+            val modelFile = modelManager.getModelFile(activeModel)
+            modelPtr = LlamaCppRuntime.nativeLoadModel(modelFile.absolutePath, session.numThreads, session.maxContextTokens)
+            if (modelPtr == 0L) {
+                responseStream.emitToken("Ошибка: не удалось загрузить модель GGUF в нативный runtime.")
+                return
+            }
+
+            ctxPtr = LlamaCppRuntime.nativeCreateContext(modelPtr, session.maxContextTokens, session.numThreads)
+            if (ctxPtr == 0L) {
+                responseStream.emitToken("Ошибка: не удалось создать нативный контекст llama.cpp.")
+                return
+            }
+
+            val tokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt)
+            if (tokens.isEmpty()) {
+                responseStream.emitToken("Ошибка токенизации запроса.")
+                return
+            }
+
+            val evalOk = LlamaCppRuntime.nativeEval(ctxPtr, tokens, tokens.size)
+            if (!evalOk) {
+                responseStream.emitToken("Ошибка вычисления контекста.")
+                return
+            }
+
+            var currentTokens = 0
+            while (currentTokens < session.predictLength && !session.isCancelled) {
+                val nextToken = LlamaCppRuntime.nativeSampleNext(ctxPtr, modelPtr)
+                if (nextToken < 0 || LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) {
+                    break
+                }
+                val piece = LlamaCppRuntime.nativeTokenToStr(modelPtr, nextToken)
+                responseStream.emitToken(piece)
+
+                val stepOk = LlamaCppRuntime.nativeEval(ctxPtr, intArrayOf(nextToken), 1)
+                if (!stepOk) break
+                currentTokens++
+            }
+        } catch (oom: OutOfMemoryError) {
+            responseStream.emitToken("\n[Ошибка: недостаточно оперативной памяти для завершения ответа]")
+        } catch (e: Throwable) {
+            responseStream.emitToken("\n[Ошибка инференса: ${e.message}]")
+        } finally {
+            if (ctxPtr != 0L) LlamaCppRuntime.nativeFreeContext(ctxPtr)
+            if (modelPtr != 0L) LlamaCppRuntime.nativeFreeModel(modelPtr)
+            session.release()
+        }
+    }
+}
+
+/**
+ * Cloud AI Provider with Bring-Your-Own-Key (BYOK) architecture.
+ * Fully transparent: zero bundled keys, zero cloud tracking, explicit consent gate.
+ */
+class CloudAiProvider(
+    private val providerEndpoint: String = "https://openrouter.ai/api/v1/chat/completions",
+    private val modelName: String = "meta-llama/llama-3.2-3b-instruct:free"
+) : AiProvider {
+
+    val capabilities = AiProviderCapabilities(
+        supportsStreaming = true,
+        isOfflineCapable = false,
+        maxContextTokens = 8192,
+        requiresNetwork = true
+    )
+
+    override suspend fun answer(prompt: String, context: String): Result<String> {
+        // Without user API key, cloud access is safely rejected
+        return Result.failure(IllegalStateException("Облачный API-ключ не настроен. Добавьте личный ключ в настройках ассистента."))
+    }
+
+    suspend fun answerWithKey(
+        prompt: String,
+        context: String,
+        userApiKey: String,
+        isConsentGranted: Boolean
+    ): Result<String> {
+        if (userApiKey.isBlank()) {
+            return Result.failure(IllegalStateException("Облачный API-ключ не введён."))
+        }
+
+        val sanitized = AiPrivacyGate.sanitizeForCloud(prompt, context, isConsentGranted)
+        if (sanitized.isFailure) {
+            return Result.failure(sanitized.exceptionOrNull()!!)
+        }
+
+        val (cleanPrompt, cleanContext) = sanitized.getOrThrow()
+
+        return try {
+            val url = URL(providerEndpoint)
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 12_000
+                readTimeout = 20_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Authorization", "Bearer $userApiKey")
+                setRequestProperty("HTTP-Referer", "https://dikora.app")
+                setRequestProperty("X-Title", "Dikora Outdoor Intelligence")
+            }
+
+            val body = JSONObject().apply {
+                put("model", modelName)
+                put("messages", JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", "Ты — интеллектуальный ассистент приложения DIKORA. Эксперт по рыбалке, охоте, снаряжению и выживанию. Отвечай на русском языке."))
+                    put(JSONObject().put("role", "user").put("content", "Контекст:\n$cleanContext\n\nВопрос: $cleanPrompt"))
+                })
+                put("temperature", 0.7)
+                put("max_tokens", 800)
+            }
+
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+
+            val responseCode = conn.responseCode
+            if (responseCode == 429) {
+                return Result.failure(IllegalStateException("Превышен бесплатный лимит запросов облачного провайдера (Rate Limit 429)."))
+            } else if (responseCode == 401 || responseCode == 403) {
+                return Result.failure(IllegalStateException("Ошибка авторизации облачного API: ключ некорректен или сервис заблокирован в вашем регионе ($responseCode)."))
+            } else if (responseCode != 200) {
+                return Result.failure(IllegalStateException("Сервер вернул код $responseCode."))
+            }
+
+            val responseStr = conn.inputStream.bufferedReader().use { it.readText() }
+            val json = JSONObject(responseStr)
+            val choices = json.optJSONArray("choices")
+            if (choices != null && choices.length() > 0) {
+                val text = choices.getJSONObject(0).getJSONObject("message").getString("content")
+                Result.success(text.trim())
+            } else {
+                Result.failure(IllegalStateException("Пустой ответ от облачной модели."))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+}
+
+/**
+ * Fallback Controller: manages seamless failover between Local Neural -> Cloud -> Local Core 3.0.
+ */
+class AiFallbackController(
+    private val localLlm: LocalLlmProvider,
+    private val cloudProvider: CloudAiProvider,
+    private val localCoreEngine: AiLocalEngine
+) {
+    suspend fun resolveAnswer(
+        question: String,
+        selectedMode: AiMode,
+        launch: AiLaunchContext,
+        context: AiContextRead,
+        previousTurns: List<String>,
+        preferences: AiPreferences,
+        userApiKey: String
+    ): Pair<AiAnswer, AiProviderType> {
+
+        val mode = preferences.providerMode
+
+        // 1. If AI is completely disabled
+        if (mode == AiProviderMode.DISABLED) {
+            return AiAnswer(
+                text = "Интеллектуальный ассистент выключен в настройках.",
+                sources = emptyList(),
+                evidenceSummary = "AI отключён пользователем.",
+                nextActions = listOf("Включить AI в настройках"),
+                mode = selectedMode
+            ) to AiProviderType.DETERMINISTIC_CORE
+        }
+
+        // 2. Try Local Neural Model if in AUTO or ONLY_LOCAL
+        if ((mode == AiProviderMode.AUTO || mode == AiProviderMode.ONLY_LOCAL)) {
+            val readiness = localLlm.checkReadiness()
+            if (readiness.isSuccess) {
+                val localResult = localLlm.answer(question, context.records.take(5).joinToString("; ") { it.title })
+                if (localResult.isSuccess) {
+                    val answerText = localResult.getOrThrow()
+                    return AiAnswer(
+                        text = answerText,
+                        sources = context.records.take(3).map(AiLocalRecord::citation),
+                        evidenceSummary = "Ответ сгенерирован локальной нейросетью Qwen2.5 на устройстве.",
+                        nextActions = listOf("Подробнее о снаряжении", "Собрать чеклист"),
+                        mode = selectedMode
+                    ) to AiProviderType.LOCAL_NEURAL_LLM
+                }
+            } else if (mode == AiProviderMode.ONLY_LOCAL) {
+                val reason = readiness.exceptionOrNull()?.message ?: "Локальная нейросеть не готова"
+                val coreAnswer = localCoreEngine.answer(
+                    question = question,
+                    selectedMode = selectedMode,
+                    launch = launch,
+                    context = context,
+                    previousUserTurns = previousTurns,
+                    userProfile = preferences.userProfile,
+                    feedbackProfile = preferences.feedbackProfile
+                )
+                return coreAnswer.copy(
+                    evidenceSummary = "Режим ONLY_LOCAL: нейросеть недоступна ($reason). Ответ подготовлен детерминированным экспертом Core 3.0 (100% офлайн)."
+                ) to AiProviderType.DETERMINISTIC_CORE
+            }
+        }
+
+        // 3. Try Cloud Model if allowed and configured
+        if ((mode == AiProviderMode.AUTO || mode == AiProviderMode.ONLY_CLOUD) && userApiKey.isNotBlank() && preferences.isCloudConsentGranted) {
+            val cloudResult = cloudProvider.answerWithKey(
+                prompt = question,
+                context = context.records.take(4).joinToString("\n") { "${it.title}: ${it.body.take(200)}" },
+                userApiKey = userApiKey,
+                isConsentGranted = preferences.isCloudConsentGranted
+            )
+            if (cloudResult.isSuccess) {
+                return AiAnswer(
+                    text = cloudResult.getOrThrow(),
+                    sources = context.records.take(4).map(AiLocalRecord::citation),
+                    evidenceSummary = "Ответ предоставлен облачной моделью (OpenRouter BYOK).",
+                    nextActions = listOf("Сохранить в заметки", "Собрать план"),
+                    mode = selectedMode
+                ) to AiProviderType.CLOUD_LLM
+            }
+        }
+
+        // 4. Guaranteed deterministic fallback: DIKORA Core 3.0
+        val coreAnswer = localCoreEngine.answer(
+            question = question,
+            selectedMode = selectedMode,
+            launch = launch,
+            context = context,
+            previousUserTurns = previousTurns,
+            userProfile = preferences.userProfile,
+            feedbackProfile = preferences.feedbackProfile
+        )
+
+        return coreAnswer to AiProviderType.DETERMINISTIC_CORE
+    }
+}

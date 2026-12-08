@@ -135,7 +135,12 @@ data class AiPreferences(
     val maxConversations: Int = 30,
     val hiddenInsightKeys: Set<String> = emptySet(),
     val userProfile: AiUserProfile = AiUserProfile(),
-    val feedbackProfile: AiFeedbackProfile = AiFeedbackProfile()
+    val feedbackProfile: AiFeedbackProfile = AiFeedbackProfile(),
+    val providerMode: AiProviderMode = AiProviderMode.AUTO,
+    val selectedModelId: String = "qwen2.5-0.5b-instruct-q4",
+    val isCloudConsentGranted: Boolean = false,
+    val userCloudApiKey: String = "",
+    val downloadOverWifiOnly: Boolean = true
 )
 
 data class AiSnapshot(val conversations: List<AiConversation> = emptyList(), val preferences: AiPreferences = AiPreferences())
@@ -159,7 +164,9 @@ data class AiAnswer(
     val insufficientData: Boolean = false,
     val insightKey: String? = null,
     val actionDraft: AiActionDraft? = null,
-    val epistemicBreakdown: List<EpistemicStatement> = emptyList()
+    val epistemicBreakdown: List<EpistemicStatement> = emptyList(),
+    val providerAttribution: AiProviderType = AiProviderType.DETERMINISTIC_CORE,
+    val productReport: PriceComparisonReport? = null
 )
 
 /** No cloud implementation exists. Implementations must require a separate, explicit consent path. */

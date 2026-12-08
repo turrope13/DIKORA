@@ -96,6 +96,7 @@ fun AiAssistantScreen(
     var selectedMode by remember { mutableStateOf(AiMode.LOCAL) }
     var processing by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var showAiSettings by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<AiConversation?>(null) }
     var showClearHistory by remember { mutableStateOf(false) }
@@ -241,8 +242,17 @@ fun AiAssistantScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val modeLabel = when (pref?.providerMode) {
+                        ru.dikora.app.data.ai.AiProviderMode.ONLY_LOCAL -> "⚡ On-Device"
+                        ru.dikora.app.data.ai.AiProviderMode.ONLY_CLOUD -> "☁️ Облако"
+                        ru.dikora.app.data.ai.AiProviderMode.DISABLED -> "⛔ Отключён"
+                        else -> "🧠 Авто (Core 3.0)"
+                    }
+                    TextButton(onClick = { showAiSettings = true }) {
+                        Text(modeLabel, style = MaterialTheme.typography.labelSmall)
+                    }
                     TextButton(onClick = { showPrivacy = true }) {
-                        Text("Настроить доступ", style = MaterialTheme.typography.labelSmall)
+                        Text("Доступ", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -254,8 +264,10 @@ fun AiAssistantScreen(
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         "Как ловить щуку на спиннинг?" to AiMode.LOCAL,
+                        "Найди катушку до 3000 рублей" to AiMode.GEAR,
                         "Собрать чеклист снаряжения" to AiMode.TRIP,
                         "Покажи мои последние выезды" to AiMode.DATA,
+                        "Подбери бюджетный эхолот" to AiMode.GEAR,
                         "Что делать при встрече с медведем?" to AiMode.SAFETY,
                         "Проверь снаряжение к рыбалке" to AiMode.GEAR
                     ).forEach { (prompt, mode) -> TextButton(onClick = { selectedMode = mode; send(prompt) }, enabled = !processing) { Text(prompt, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
@@ -358,6 +370,9 @@ fun AiAssistantScreen(
     if (showPrivacy) AiPrivacyDialog(current?.preferences, onDismiss = { showPrivacy = false }) { changed ->
         runWrite({ repository.updatePreferences { changed } }) { loadInsights() }
     }
+    if (showAiSettings) AiProviderSettingsDialog(current?.preferences, onDismiss = { showAiSettings = false }) { changed ->
+        runWrite({ repository.updatePreferences { changed } })
+    }
     if (showInsights) AlertDialog(onDismissRequest = { showInsights = false }, title = { Text("DIKORA INTELLIGENCE") },
         text = { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Обновляются при открытии или по кнопке. Расчёт: ${insightUpdatedAt?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "не выполнялся"}. Это локальный снимок, который может устареть; проверь исходные записи. Основаны на разрешённых модулях; малую выборку отмечаю отдельно. Выводы отдельно не кэшируются.", style = MaterialTheme.typography.bodySmall)
@@ -445,6 +460,258 @@ private fun AiPrivacyDialog(preferences: ru.dikora.app.data.ai.AiPreferences?, o
         },
         confirmButton = { TextButton(onClick = { onChange(local); onDismiss() }) { Text("Сохранить локально") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+}
+
+@Composable
+private fun AiProviderSettingsDialog(
+    preferences: ru.dikora.app.data.ai.AiPreferences?,
+    onDismiss: () -> Unit,
+    onChange: (ru.dikora.app.data.ai.AiPreferences) -> Unit
+) {
+    if (preferences == null) return
+    var local by remember(preferences) { mutableStateOf(preferences) }
+    var apiKeyText by remember(preferences.userCloudApiKey) { mutableStateOf(preferences.userCloudApiKey) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("AI · Провайдеры и модели") },
+        text = {
+            Column(Modifier.heightIn(max = 580.dp).verticalScroll(rememberScrollState())) {
+                Text("Режим работы ассистента:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                ru.dikora.app.data.ai.AiProviderMode.entries.forEach { pMode ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                    ) {
+                        androidx.compose.material3.RadioButton(
+                            selected = local.providerMode == pMode,
+                            onClick = { local = local.copy(providerMode = pMode) }
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(pMode.label, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                Text("⚡ Локальная нейросеть (On-Device)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Модель: Qwen2.5-0.5B-Instruct (INT4 GGUF)\nРазмер: 491 МБ (469 МиБ) · Требуется RAM: ~850 МБ · Лицензия: Apache-2.0\n100% автономный инференс без интернета через llama.cpp runtime.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val scope = rememberCoroutineScope()
+                var modelRefreshTrigger by remember { mutableStateOf(0) }
+                val modelState = remember(modelRefreshTrigger) {
+                    ru.dikora.app.data.ai.AiModelManager(context).getModelState(ru.dikora.app.data.ai.AiModelRegistry.QWEN_2_5_0_5B)
+                }
+                var importMessage by remember { mutableStateOf<String?>(null) }
+                var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+                var diagnosticReport by remember { mutableStateOf<ru.dikora.app.data.ai.QwenDiagnosticReport?>(null) }
+
+                val statusText = when (modelState) {
+                    is ru.dikora.app.data.ai.AiModelState.Ready -> "Статус: ✓ Готова к локальному инференсу (GGUF верифицирован)"
+                    is ru.dikora.app.data.ai.AiModelState.NotInstalled -> "Статус: Не установлена (файлы весов отсутствуют)"
+                    is ru.dikora.app.data.ai.AiModelState.Error -> "Статус: ✗ Ошибка: ${modelState.message}"
+                    is ru.dikora.app.data.ai.AiModelState.InsufficientStorage -> "Статус: ✗ Недостаточно места на накопителе"
+                    is ru.dikora.app.data.ai.AiModelState.UnsupportedDevice -> "Статус: ✗ Неподдерживаемое устройство: ${modelState.reason}"
+                    else -> "Статус: Проверка..."
+                }
+
+                Text(
+                    statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (modelState is ru.dikora.app.data.ai.AiModelState.Ready) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+
+                importMessage?.let { msg ->
+                    Text(
+                        msg,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                ) {
+                    androidx.compose.material3.Switch(
+                        checked = local.downloadOverWifiOnly,
+                        onCheckedChange = { local = local.copy(downloadOverWifiOnly = it) }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Загружать модель только по Wi-Fi", style = MaterialTheme.typography.bodySmall)
+                }
+                Text(
+                    "При отсутствии скачанной модели или native-библиотеки ассистент использует экспертное ядро Core 3.0.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+
+                val safLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        scope.launch {
+                            importMessage = "Импорт и проверка целостности GGUF..."
+                            val modelMgr = ru.dikora.app.data.ai.AiModelManager(context)
+                            val res = modelMgr.importModelFromUri(
+                                context.contentResolver,
+                                uri,
+                                ru.dikora.app.data.ai.AiModelRegistry.QWEN_2_5_0_5B
+                            )
+                            importMessage = if (res.isSuccess) {
+                                "✓ Модель Qwen2.5 успешно импортирована и верифицирована!"
+                            } else {
+                                "Ошибка импорта: ${res.exceptionOrNull()?.message}"
+                            }
+                            modelRefreshTrigger++
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TextButton(
+                        onClick = {
+                            val modelMgr = ru.dikora.app.data.ai.AiModelManager(context)
+                            val localLlm = ru.dikora.app.data.ai.LocalLlmProvider(modelMgr)
+                            diagnosticReport = localLlm.runDiagnostics()
+                        }
+                    ) {
+                        Text("Диагностика Qwen")
+                    }
+                    TextButton(
+                        onClick = {
+                            safLauncher.launch(arrayOf("*/*"))
+                        }
+                    ) {
+                        Text("Импорт GGUF (SAF)")
+                    }
+                    if (modelState is ru.dikora.app.data.ai.AiModelState.Ready) {
+                        TextButton(
+                            onClick = { showDeleteConfirmDialog = true }
+                        ) {
+                            Text("Удалить модель", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+
+                if (showDeleteConfirmDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showDeleteConfirmDialog = false },
+                        title = { Text("Удалить модель?") },
+                        text = { Text("Файл модели Qwen2.5 (491 МБ) будет безвозвратно удалён из приватного хранилища приложения. Вы всегда сможете импортировать его заново.") },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    val modelMgr = ru.dikora.app.data.ai.AiModelManager(context)
+                                    modelMgr.deleteModelConfirmed(ru.dikora.app.data.ai.AiModelRegistry.QWEN_2_5_0_5B, true)
+                                    showDeleteConfirmDialog = false
+                                    importMessage = "Модель удалена."
+                                    modelRefreshTrigger++
+                                }
+                            ) {
+                                Text("Удалить", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDeleteConfirmDialog = false }) { Text("Отмена") }
+                        }
+                    )
+                }
+
+                diagnosticReport?.let { report ->
+                    AlertDialog(
+                        onDismissRequest = { diagnosticReport = null },
+                        title = { Text("Диагностика On-Device Qwen") },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text("• Native runtime: ${if (report.runtimeLoaded) "✓ Загружен" else "✗ Не загружен"}")
+                                Text("• Статус: ${report.runtimeStatus}", style = MaterialTheme.typography.bodySmall)
+                                Text("• Модель: ${if (report.modelInstalled) "✓ Установлена" else "✗ Отсутствует"}")
+                                Text("• Архитектура: ${report.modelArchitecture}")
+                                Text("• Процессор / ABI: ${report.deviceAbi} (${if (report.isAbiSupported) "поддерживается" else "не поддерживается"})")
+                                Text("• Доступная RAM: ${report.memoryStatus.availableBytes / (1024 * 1024)} МБ / ${report.memoryStatus.totalBytes / (1024 * 1024)} МБ")
+                                Text("• Контекст: ${report.contextWindowTokens} токенов")
+                                if (report.failureReason != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("Причина отказа / блокер:", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                    Text(report.failureReason, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("Тестовый запрос 1: «Объясни по-русски, какие преимущества у плетёного шнура при ловле щуки»", style = MaterialTheme.typography.labelSmall)
+                                    Text("Тестовый запрос 2: «Какие три правила безопасности обязательны при выходе на осеннюю воду на лодке?»", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { diagnosticReport = null }) { Text("Закрыть") }
+                        }
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text("☁️ Облачные модели (BYOK · Опционально)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    "Используется прямой защищённый протокол HTTPS к OpenRouter (Llama 3.2 3B Free). DIKORA не имеет собственных серверов и не хранит ваши ключи.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                ) {
+                    androidx.compose.material3.Checkbox(
+                        checked = local.isCloudConsentGranted,
+                        onCheckedChange = { local = local.copy(isCloudConsentGranted = it) }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("Я согласен на передачу обезличенного текста вопросов в облако", style = MaterialTheme.typography.bodySmall)
+                }
+
+                if (local.isCloudConsentGranted) {
+                    OutlinedTextField(
+                        value = apiKeyText,
+                        onValueChange = {
+                            apiKeyText = it
+                            local = local.copy(userCloudApiKey = it.trim())
+                        },
+                        label = { Text("Личный API-ключ OpenRouter (sk-or-...)") },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    )
+                    Text(
+                        "Ключ хранится исключительно на вашем устройстве.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onChange(local)
+                onDismiss()
+            }) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Отмена")
+            }
+        }
     )
 }
 

@@ -7,7 +7,10 @@ class AiRepository(
     private val storage: AiStorage,
     private val gateway: AiContextGateway,
     private val engine: AiLocalEngine = AiLocalEngine(),
-    private val actionEngine: AiActionEngine = gateway.createActionEngine()
+    private val actionEngine: AiActionEngine = gateway.createActionEngine(),
+    val internetSearchEngine: InternetSearchEngine = InternetSearchEngine(),
+    val cloudProvider: CloudAiProvider = CloudAiProvider(),
+    val localLlmProvider: LocalLlmProvider? = null
 ) {
     fun load(): AiLoadResult = storage.load()
 
@@ -16,6 +19,24 @@ class AiRepository(
         require(next.maxConversations in 5..AiStorage.MAX_CONVERSATIONS) { "Лимит истории должен быть от 5 до ${AiStorage.MAX_CONVERSATIONS} диалогов." }
         require(snapshot.conversations.size <= next.maxConversations) { "Сначала удали диалоги вручную или установи лимит выше; история не очищается автоматически." }
         snapshot.copy(preferences = next)
+    }
+
+    fun updateProviderMode(mode: AiProviderMode): AiWriteResult = storage.update { snapshot ->
+        snapshot.copy(preferences = snapshot.preferences.copy(providerMode = mode))
+    }
+
+    fun updateCloudSettings(apiKey: String, consentGranted: Boolean): AiWriteResult = storage.update { snapshot ->
+        snapshot.copy(preferences = snapshot.preferences.copy(userCloudApiKey = apiKey.trim(), isCloudConsentGranted = consentGranted))
+    }
+
+    fun updateModelSettings(modelId: String, wifiOnly: Boolean): AiWriteResult = storage.update { snapshot ->
+        snapshot.copy(preferences = snapshot.preferences.copy(selectedModelId = modelId, downloadOverWifiOnly = wifiOnly))
+    }
+
+    suspend fun searchInternetGear(query: String, isOnline: Boolean = true): PriceComparisonReport {
+        val snapshot = (storage.load() as? AiLoadResult.Success)?.snapshot ?: AiSnapshot()
+        val context = gateway.read(snapshot.preferences, AiLaunchContext(), requested = AiModule.GEAR)
+        return internetSearchEngine.searchProducts(query, isOnline, context.records)
     }
 
     fun createConversation(context: AiLaunchContext = AiLaunchContext()): AiWriteResult = storage.update { snapshot ->
@@ -165,20 +186,112 @@ class AiRepository(
         val context = try { gateway.read(preferences, conversation.context, requested, analyzeAll = mode == AiMode.DATA, relatedModules = relatedModulesFor(requested ?: conversation.context.module)) }
         catch (error: Exception) { AiContextRead(emptyList(), listOf(error.message ?: "Не удалось прочитать разрешённые источники."), emptySet()) }
         val previous = conversation.messages.filter { it.role == AiMessageRole.USER && it.createdAt >= (conversation.contextResetAt ?: 0L) }.takeLast(5).map { it.text }
-        val answer = engine.answer(
-            question = question,
-            selectedMode = mode,
-            launch = conversation.context,
-            context = context,
-            previousUserTurns = previous,
-            userProfile = preferences.userProfile,
-            feedbackProfile = preferences.feedbackProfile
-        )
+
+        // 1. Internet Product & Gear Search detection
+        val isGearPriceSearch = listOf("найди", "купить", "цена", "цены", "дешевле", "эхолот", "катушк", "палатк", "комплект").any { question.contains(it, true) } &&
+            (question.contains("руб", true) || question.contains("купить", true) || question.contains("дешев", true) || question.contains("эхолот", true) || question.contains("катушк", true))
+        val productReport = if (isGearPriceSearch) {
+            internetSearchEngine.searchProducts(question, isOnline = true, context.records)
+        } else null
+
+        val productTextPrefix = if (productReport != null && productReport.items.isNotEmpty()) {
+            buildString {
+                append("🛒 **Результаты поиска снаряжения в интернет-магазинах:**\n")
+                append(productReport.comparisonSummary).append("\n\n")
+                productReport.items.forEach { item ->
+                    append("• **${item.title}** — ${item.formattedPrice()}\n")
+                    append("  Магазин: ${item.storeName}\n")
+                    if (item.specifications.isNotEmpty()) {
+                        append("  Характеристики: ${item.specifications.entries.joinToString { "${it.key}: ${it.value}" }}\n")
+                    }
+                }
+                if (productReport.existingGearMatches.isNotEmpty()) {
+                    append("\n🎒 **Совпадения с вашим каталогом DIKORA GEAR:**\n")
+                    productReport.existingGearMatches.forEach { append("• $it\n") }
+                }
+                append("\nℹ️ ").append(productReport.disclaimers.joinToString(" ")).append("\n\n---\n\n")
+            }
+        } else ""
+
+        // 2. Provider resolution: Local Neural (Qwen) -> Cloud (BYOK) -> Local Core 3.0 Fallback
+        var answer = if (localLlmProvider != null) {
+            val fallbackController = AiFallbackController(localLlmProvider, cloudProvider, engine)
+            val (resolvedAnswer, providerType) = fallbackController.resolveAnswer(
+                question = question,
+                selectedMode = mode,
+                launch = conversation.context,
+                context = context,
+                previousTurns = previous,
+                preferences = preferences,
+                userApiKey = preferences.userCloudApiKey
+            )
+            resolvedAnswer.copy(providerAttribution = providerType, productReport = productReport)
+        } else if (preferences.providerMode == AiProviderMode.ONLY_CLOUD ||
+            (preferences.providerMode == AiProviderMode.AUTO && preferences.userCloudApiKey.isNotBlank() && preferences.isCloudConsentGranted)) {
+            val cloudKnowledgeContext = context.records
+                .filter { it.module == AiModule.KNOWLEDGE }
+                .take(4)
+                .joinToString("\n") { "${it.title}: ${it.body.take(200)}" }
+            val cloudRes = cloudProvider.answerWithKey(
+                prompt = question,
+                context = cloudKnowledgeContext,
+                userApiKey = preferences.userCloudApiKey,
+                isConsentGranted = preferences.isCloudConsentGranted
+            )
+            if (cloudRes.isSuccess) {
+                AiAnswer(
+                    text = cloudRes.getOrThrow(),
+                    sources = context.records.take(4).map(AiLocalRecord::citation),
+                    evidenceSummary = "Ответ предоставлен облачной моделью (OpenRouter BYOK).",
+                    nextActions = listOf("Сохранить в заметки", "Собрать план"),
+                    mode = mode,
+                    providerAttribution = AiProviderType.CLOUD_LLM,
+                    productReport = productReport
+                )
+            } else {
+                val fallbackCore = engine.answer(
+                    question = question,
+                    selectedMode = mode,
+                    launch = conversation.context,
+                    context = context,
+                    previousUserTurns = previous,
+                    userProfile = preferences.userProfile,
+                    feedbackProfile = preferences.feedbackProfile
+                )
+                fallbackCore.copy(
+                    evidenceSummary = "Облачный сервис недоступен (${cloudRes.exceptionOrNull()?.message ?: "ошибка сети"}). Автоматический возврат к локальному эксперту Core 3.0.",
+                    providerAttribution = AiProviderType.DETERMINISTIC_CORE,
+                    productReport = productReport
+                )
+            }
+        } else {
+            val localCore = engine.answer(
+                question = question,
+                selectedMode = mode,
+                launch = conversation.context,
+                context = context,
+                previousUserTurns = previous,
+                userProfile = preferences.userProfile,
+                feedbackProfile = preferences.feedbackProfile
+            )
+            localCore.copy(
+                providerAttribution = AiProviderType.DETERMINISTIC_CORE,
+                productReport = productReport
+            )
+        }
+
+        val fullAnswerText = productTextPrefix + answer.text
         val now = maxOf(System.currentTimeMillis(), conversation.contextResetAt ?: 0L)
         val user = AiMessage(role = AiMessageRole.USER, text = question, createdAt = now)
-        val answerText = answer.text + if (answer.insufficientData) "\n\nОграничение: данных мало или результат неполный; не делай уверенный вывод." else ""
-        val response = AiMessage(role = AiMessageRole.ASSISTANT, text = sanitizeAiText(answerText, AiStorage.MAX_MESSAGE_LENGTH), createdAt = now + 1,
-            sources = answer.sources.take(AiStorage.MAX_SOURCES), evidenceSummary = sanitizeAiText(answer.evidenceSummary, 500), actionDraft = answer.actionDraft)
+        val answerTextWithLimit = fullAnswerText + if (answer.insufficientData) "\n\nОграничение: данных мало или результат неполный; не делай уверенный вывод." else ""
+        val response = AiMessage(
+            role = AiMessageRole.ASSISTANT,
+            text = sanitizeAiText(answerTextWithLimit, AiStorage.MAX_MESSAGE_LENGTH),
+            createdAt = now + 1,
+            sources = answer.sources.take(AiStorage.MAX_SOURCES),
+            evidenceSummary = sanitizeAiText(answer.evidenceSummary, 500),
+            actionDraft = answer.actionDraft
+        )
         return storage.update { latest ->
             val current = latest.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог удалён до сохранения ответа.")
             require(current.messages == conversation.messages) { "Диалог изменился во время поиска. Перечитай его перед следующим запросом." }
