@@ -76,6 +76,20 @@ sealed interface AiActionDraft {
         override val type: String = "JOURNAL_NOTE"
     }
 
+    data class TripPlanDraft(
+        override val id: String = UUID.randomUUID().toString(),
+        override val title: String,
+        val tripType: String = "FISHING",
+        val durationMinutes: Int = 1440,
+        val goals: String = "",
+        val notes: String = "",
+        val checklistItems: List<String> = emptyList(),
+        val gearKitNames: List<String> = emptyList(),
+        override val status: ActionDraftStatus = ActionDraftStatus.PENDING
+    ) : AiActionDraft {
+        override val type: String = "TRIP_PLAN"
+    }
+
     fun toJson(): JSONObject {
         val json = JSONObject()
         json.put("id", id)
@@ -100,6 +114,14 @@ sealed interface AiActionDraft {
             is JournalDraft -> {
                 json.put("notes", notes)
                 json.put("tags", JSONArray(tags))
+            }
+            is TripPlanDraft -> {
+                json.put("tripType", tripType)
+                json.put("durationMinutes", durationMinutes)
+                json.put("goals", goals)
+                json.put("notes", notes)
+                json.put("checklistItems", JSONArray(checklistItems))
+                json.put("gearKitNames", JSONArray(gearKitNames))
             }
         }
         return json
@@ -135,6 +157,23 @@ sealed interface AiActionDraft {
                         val tags = (0 until tagsArr.length()).map { tagsArr.getString(it) }
                         JournalDraft(id, title, json.optString("notes", ""), tags, status)
                     }
+                    "TRIP_PLAN" -> {
+                        val checkArr = json.optJSONArray("checklistItems") ?: JSONArray()
+                        val checklist = (0 until checkArr.length()).map { checkArr.getString(it) }
+                        val gearArr = json.optJSONArray("gearKitNames") ?: JSONArray()
+                        val gearKits = (0 until gearArr.length()).map { gearArr.getString(it) }
+                        TripPlanDraft(
+                            id = id,
+                            title = title,
+                            tripType = json.optString("tripType", "FISHING"),
+                            durationMinutes = json.optInt("durationMinutes", 1440),
+                            goals = json.optString("goals", ""),
+                            notes = json.optString("notes", ""),
+                            checklistItems = checklist,
+                            gearKitNames = gearKits,
+                            status = status
+                        )
+                    }
                     else -> null
                 }
             } catch (_: Exception) {
@@ -169,9 +208,48 @@ class AiActionEngine(
                 is AiActionDraft.Checklist -> applyChecklist(draft)
                 is AiActionDraft.MapPlaceDraft -> applyMapPlace(draft)
                 is AiActionDraft.JournalDraft -> applyJournalDraft(draft)
+                is AiActionDraft.TripPlanDraft -> applyTripPlan(draft)
             }
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    private suspend fun applyTripPlan(draft: AiActionDraft.TripPlanDraft): Result<String> {
+        val repo = plannerRepository ?: return Result.failure(IllegalStateException("Репозиторий планера недоступен"))
+        if (draft.title.isBlank()) {
+            return Result.failure(IllegalArgumentException("Название плана не может быть пустым."))
+        }
+        val type = when (draft.tripType.lowercase()) {
+            "охота", "hunting" -> PlannerTripType.HUNTING
+            "рыбалка", "fishing" -> PlannerTripType.FISHING
+            else -> PlannerTripType.REST
+        }
+        val planDraft = PlannerPlanDraft(
+            id = null,
+            title = draft.title.trim(),
+            type = type,
+            startsAt = System.currentTimeMillis() + 86400000L,
+            durationMinutes = draft.durationMinutes,
+            placeId = null,
+            goals = draft.goals.ifBlank { "План сформирован AI ассистентом Dikora" },
+            notes = draft.notes,
+            status = PlannerStatus.PLANNED,
+            gearKitIds = emptySet(),
+            checklist = draft.checklistItems.map {
+                PlannerChecklistEntry(
+                    id = UUID.randomUUID().toString(),
+                    title = it.trim(),
+                    kind = PlannerChecklistKind.TASK,
+                    isCompleted = false
+                )
+            }
+        )
+        val saveResult = repo.save(planDraft)
+        return if (saveResult.isSuccess) {
+            Result.success("Создан новый план поездки '${draft.title}' с ${draft.checklistItems.size} пунктами чеклиста.")
+        } else {
+            Result.failure(saveResult.exceptionOrNull() ?: IllegalStateException("Не удалось создать план."))
         }
     }
 

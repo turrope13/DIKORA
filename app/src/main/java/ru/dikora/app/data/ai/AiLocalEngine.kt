@@ -9,9 +9,18 @@ import java.util.Locale
 
 /** Deterministic local rules/search. It is deliberately not presented as a generative language model. */
 class AiLocalEngine(
-    private val dialogueEngine: AiDialogueEngine = AiDialogueEngine()
+    private val dialogueEngine: AiDialogueEngine = AiDialogueEngine(),
+    private val analyticsEngine: CrossDomainAnalyticsEngine = CrossDomainAnalyticsEngine()
 ) {
-    fun answer(question: String, selectedMode: AiMode, launch: AiLaunchContext, context: AiContextRead, previousUserTurns: List<String> = emptyList()): AiAnswer {
+    fun answer(
+        question: String,
+        selectedMode: AiMode,
+        launch: AiLaunchContext,
+        context: AiContextRead,
+        previousUserTurns: List<String> = emptyList(),
+        userProfile: AiUserProfile? = null,
+        feedbackProfile: AiFeedbackProfile? = null
+    ): AiAnswer {
         val clean = sanitizeAiText(question, 1_500).trim()
         if (clean.isBlank()) return unsupported(selectedMode, "Напиши вопрос, чтобы я мог выполнить локальный поиск.")
         val expanded = if (clean.length < 48 && previousUserTurns.isNotEmpty() && hasFollowUp(clean)) {
@@ -21,6 +30,59 @@ class AiLocalEngine(
             listOf("взят", "собрат", "нужн", "снаряж", "экипир", "снаст", "подготов", "экипировк").any { clean.contains(it, true) }
         if (isFishingPrep) {
             return answerFishingPreparation(clean, context, selectedMode)
+        }
+
+        val isAnalyticsQuery = (clean.contains("аналитик", true) || clean.contains("статистик", true) || clean.contains("сравни", true) || clean.contains("паттерн", true) || (clean.contains("погод", true) && clean.contains("клев", true))) &&
+            context.isPersonalDataEnabled && AiModule.JOURNAL in context.usedModules
+        if (isAnalyticsQuery) {
+            val report = analyticsEngine.generateReport(context.records, userProfile)
+            val outings = context.records.filter { it.module == AiModule.JOURNAL && it.kind == "outing" }
+            if (clean.contains("сравни", true) && outings.size >= 2) {
+                val comp = analyticsEngine.compareOutings(outings[0].id, outings[1].id, context.records)
+                if (comp != null) {
+                    val sb = StringBuilder()
+                    sb.append("📊 **Сравнение выездов:**\n")
+                    sb.append("«${comp.outing1.title}» vs «${comp.outing2.title}»\n\n")
+                    comp.comparisonPoints.forEach { sb.append("• $it\n") }
+                    if (comp.hypotheses.isNotEmpty()) {
+                        sb.append("\n💡 **Гипотезы и наблюдения:**\n")
+                        comp.hypotheses.forEach { sb.append("• $it\n") }
+                    }
+                    sb.append("\n${report.weatherCorrelation.correlationDisclaimer}")
+                    return AiAnswer(
+                        text = sb.toString(),
+                        sources = listOfNotNull(context.records.firstOrNull { it.id == outings[0].id }?.citation(), context.records.firstOrNull { it.id == outings[1].id }?.citation()),
+                        evidenceSummary = "Сравнение 2 выездов из журнала с перекрёстным анализом снаряжения и погоды.",
+                        nextActions = listOf("Открыть журнал", "Аналитика дневника"),
+                        mode = selectedMode,
+                        epistemicBreakdown = report.epistemicStatements
+                    )
+                }
+            }
+
+            val sb = StringBuilder()
+            sb.append("📊 **Перекрёстная аналитика данных (JOURNAL + GEAR + WEATHER):**\n\n")
+            sb.append("• Всего выездов: ${report.totalOutings}, зафиксировано уловов: ${report.totalCatches}\n")
+            if (report.speciesStats.isNotEmpty()) {
+                sb.append("• Топ видов: ${report.speciesStats.take(3).joinToString { "${it.species} (${it.totalCount} шт.)" }}\n")
+            }
+            if (report.gearAnalytics.effectiveGear.isNotEmpty()) {
+                sb.append("• Результативное снаряжение: ${report.gearAnalytics.effectiveGear.take(3).joinToString { "${it.first} (${it.second} выездов)" }}\n")
+            }
+            if (report.weatherCorrelation.insights.isNotEmpty()) {
+                sb.append("• Метеонаблюдения: ${report.weatherCorrelation.insights.joinToString("; ")}\n")
+            }
+            sb.append("\n${report.weatherCorrelation.correlationDisclaimer}\n")
+
+            return AiAnswer(
+                text = sb.toString(),
+                sources = context.records.filter { it.module == AiModule.JOURNAL && it.kind == "outing" }.take(4).map(AiLocalRecord::citation),
+                evidenceSummary = "Сформировано на основе ${report.totalOutings} выездов с контролем размера выборки.",
+                nextActions = listOf("Собрать чеклист следующего выезда", "Проверить снаряжение"),
+                mode = selectedMode,
+                insufficientData = !report.weatherCorrelation.isSampleSufficient,
+                epistemicBreakdown = report.epistemicStatements
+            )
         }
 
         val chosen = selectModule(expanded, selectedMode, launch, context.records)
@@ -52,7 +114,9 @@ class AiLocalEngine(
                 recentMessages = previousUserTurns.map { AiMessage(role = AiMessageRole.USER, text = it) },
                 contextRecords = context.records,
                 isPersonalDataEnabled = context.isPersonalDataEnabled,
-                activeMode = selectedMode
+                activeMode = selectedMode,
+                userProfile = userProfile,
+                feedbackProfile = feedbackProfile
             )
         }
         val rows = context.records.filter { it.module == chosen }
@@ -63,7 +127,9 @@ class AiLocalEngine(
                 recentMessages = previousUserTurns.map { AiMessage(role = AiMessageRole.USER, text = it) },
                 contextRecords = context.records,
                 isPersonalDataEnabled = context.isPersonalDataEnabled,
-                activeMode = selectedMode
+                activeMode = selectedMode,
+                userProfile = userProfile,
+                feedbackProfile = feedbackProfile
             ).let { res ->
                 res.copy(
                     text = "${res.text}\n\n(В модуле ${chosen.label} локальных записей нет.$suffix)",

@@ -20,7 +20,8 @@ data class SpecialistEvaluation(
     val warnings: List<String> = emptyList(),
     val actionDraft: AiActionDraft? = null,
     val suggestedPrompts: List<String> = emptyList(),
-    val confidence: Float = 1.0f
+    val confidence: Float = 1.0f,
+    val epistemicBreakdown: List<EpistemicStatement> = emptyList()
 )
 
 /**
@@ -108,13 +109,38 @@ object AiDomainSpecialists {
             )
         }
 
+        val epistemicBreakdown = mutableListOf<EpistemicStatement>()
+        epistemicBreakdown += EpistemicStatement(
+            EpistemicCategory.VERIFIED_KNOWLEDGE,
+            "Правила рыболовства: соблюдайте региональные нерестовые запреты, нормы вылова и минимальные размеры рыбы.",
+            "Правила рыболовства РФ"
+        )
+        if (speciesMentions.isNotEmpty() && isPersonalDataEnabled) {
+            epistemicBreakdown += EpistemicStatement(
+                EpistemicCategory.USER_RECORD,
+                "В вашем дневнике найдено ${speciesMentions.size} записей с поимками целевого вида.",
+                "Дневник выездов"
+            )
+        }
+        epistemicBreakdown += EpistemicStatement(
+            EpistemicCategory.PRACTICAL_HEURISTIC,
+            "Эвристика проводки: при пассивном клёве увеличивайте паузы приманки на дне до 3–5 секунд.",
+            "Рыболовная практика"
+        )
+        epistemicBreakdown += EpistemicStatement(
+            EpistemicCategory.STATISTICAL_HYPOTHESIS,
+            "Тенденция: перепады давления и смена ветра создают вероятностные условия активности, но не гарантируют клёв.",
+            "Метео-анализ"
+        )
+
         return SpecialistEvaluation(
             domain = AiExpertDomain.FISHING,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
             actionDraft = actionDraft,
-            suggestedPrompts = listOf("Собрать рыболовный комплект", "Какая тактика при высоком давлении?", "Чеклист подготовки снастей")
+            suggestedPrompts = listOf("Собрать рыболовный комплект", "Какая тактика при высоком давлении?", "Чеклист подготовки снастей"),
+            epistemicBreakdown = epistemicBreakdown
         )
     }
 
@@ -171,13 +197,27 @@ object AiDomainSpecialists {
             )
         } else null
 
+        val epistemicBreakdown = listOf(
+            EpistemicStatement(
+                EpistemicCategory.VERIFIED_KNOWLEDGE,
+                "Правила охоты: запрещена стрельба на шорох или по неясно видимой цели; транспортировка оружия только в чехле.",
+                "Правила охоты РФ"
+            ),
+            EpistemicStatement(
+                EpistemicCategory.PRACTICAL_HEURISTIC,
+                "Эвристика маскировки: закрывайте лицо и кисти рук, так как светлая открытая кожа первой выдает охотника птице.",
+                "Охотничий опыт"
+            )
+        )
+
         return SpecialistEvaluation(
             domain = AiExpertDomain.HUNTING,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
             actionDraft = actionDraft,
-            suggestedPrompts = listOf("Чеклист для охоты", "Правила безопасности на охоте", "Уход за ружьем после дождя")
+            suggestedPrompts = listOf("Чеклист для охоты", "Правила безопасности на охоте", "Уход за ружьем после дождя"),
+            epistemicBreakdown = epistemicBreakdown
         )
     }
 
@@ -215,30 +255,58 @@ object AiDomainSpecialists {
             recommendations += "Имейте минимум два независимых источника розжига огня (огниво, водоветрозащитные спички)."
         }
 
-        val actionDraft = AiActionDraft.Checklist(
-            title = if (isWinterTrip) "Чеклист зимнего похода" else "Чеклист снаряжения лагеря",
-            category = "Поездка",
-            items = if (isWinterTrip) {
-                listOf(
-                    "Палатка с ветроустойчивым каркасом и юбкой",
-                    "Зимний спальник с температурой комфорта -15°C",
-                    "Теплый коврик (R-value > 4.0)",
-                    "Мультитопливная или зимняя газовая горелка",
-                    "Термос металлический 1-1.5 л",
-                    "Комплект запасного сухого термобелья в гермомешке",
-                    "Индивидуальная аптечка и грелки химические"
-                )
-            } else {
-                listOf(
-                    "Палатка и защитный тент",
-                    "Спальный мешок и коврик",
-                    "Горелка, ветрозащитный экран и газ",
-                    "Котелок, кружка, ложка, нож",
-                    "Фильтр для воды или обеззараживающие таблетки",
-                    "Фонарь налобный + запасные элементы питания",
-                    "Ремонтный набор (армированный скотч, заплатки, клей)"
-                )
-            }
+        val actionDraft = if (q.contains("план") || q.contains("поездк") || q.contains("спланируй")) {
+            AiActionDraft.TripPlanDraft(
+                title = if (isWinterTrip) "Зимний автономный выезд" else "Полевой выезд на природу",
+                tripType = if (q.contains("охот")) "HUNTING" else if (q.contains("рыб")) "FISHING" else "REST",
+                durationMinutes = if (isAutonomous) 2880 else 1440,
+                goals = "Отработка маршрута, организация базового лагеря",
+                notes = "Подготовлено по рекомендациям ассистента Dikora",
+                checklistItems = if (isWinterTrip) {
+                    listOf("Палатка зимняя с юбкой", "Спальник -15°C", "Коврик R-value > 4.0", "Зимняя горелка и газ", "Термос 1.5л", "Запасное термобелье", "Аптечка и грелки")
+                } else {
+                    listOf("Палатка и тент", "Спальник и коврик", "Горелка и ветрозащита", "Посуда и нож", "Фильтр для воды", "Налобный фонарь", "Ремкомплект")
+                }
+            )
+        } else {
+            AiActionDraft.Checklist(
+                title = if (isWinterTrip) "Чеклист зимнего похода" else "Чеклист снаряжения лагеря",
+                category = "Поездка",
+                items = if (isWinterTrip) {
+                    listOf(
+                        "Палатка с ветроустойчивым каркасом и юбкой",
+                        "Зимний спальник с температурой комфорта -15°C",
+                        "Теплый коврик (R-value > 4.0)",
+                        "Мультитопливная или зимняя газовая горелка",
+                        "Термос металлический 1-1.5 л",
+                        "Комплект запасного сухого термобелья в гермомешке",
+                        "Индивидуальная аптечка и грелки химические"
+                    )
+                } else {
+                    listOf(
+                        "Палатка и защитный тент",
+                        "Спальный мешок и коврик",
+                        "Горелка, ветрозащитный экран и газ",
+                        "Котелок, кружка, ложка, нож",
+                        "Фильтр для воды или обеззараживающие таблетки",
+                        "Фонарь налобный + запасные элементы питания",
+                        "Ремонтный набор (армированный скотч, заплатки, клей)"
+                    )
+                }
+            )
+        }
+
+        val epistemicBreakdown = listOf(
+            EpistemicStatement(
+                EpistemicCategory.VERIFIED_KNOWLEDGE,
+                "Регламент безопасности: обязательное уведомление доверенного лица или регистрация в МЧС при сложных маршрутах.",
+                "Нормы безопасности туризма"
+            ),
+            EpistemicStatement(
+                EpistemicCategory.PRACTICAL_HEURISTIC,
+                "Эвристика распределения веса: тяжёлые вещи укладываются ближе к спине на уровне лопаток.",
+                "Экспедиционный опыт"
+            )
         )
 
         return SpecialistEvaluation(
@@ -247,7 +315,8 @@ object AiDomainSpecialists {
             recommendations = recommendations,
             warnings = warnings,
             actionDraft = actionDraft,
-            suggestedPrompts = listOf("Создать чеклист похода", "Снаряжение для автономного лагеря", "План безопасности маршрута")
+            suggestedPrompts = listOf("Создать чеклист похода", "Снаряжение для автономного лагеря", "План безопасности маршрута"),
+            epistemicBreakdown = epistemicBreakdown
         )
     }
 
@@ -299,13 +368,27 @@ object AiDomainSpecialists {
             notes = "Компактный аварийный ремкомплект для рюкзака"
         )
 
+        val epistemicBreakdown = listOf(
+            EpistemicStatement(
+                EpistemicCategory.VERIFIED_KNOWLEDGE,
+                "Технический регламент: хранение катушек с ослабленным фрикционом продлевает срок службы фрикционных шайб.",
+                "Регламент обслуживания"
+            ),
+            EpistemicStatement(
+                EpistemicCategory.PRACTICAL_HEURISTIC,
+                "Эвристика: обрезка первых 3-5 метров плетёного шнура после нескольких интенсивных выездов защищает от потери приманки.",
+                "Практика рыболовов"
+            )
+        )
+
         return SpecialistEvaluation(
             domain = AiExpertDomain.GEAR,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
             actionDraft = actionDraft,
-            suggestedPrompts = listOf("Как обслужить безынерционную катушку?", "Правила стирки мембраны Gore-Tex", "Собрать ремнабор")
+            suggestedPrompts = listOf("Как обслужить безынерционную катушку?", "Правила стирки мембраны Gore-Tex", "Собрать ремнабор"),
+            epistemicBreakdown = epistemicBreakdown
         )
     }
 
@@ -380,12 +463,26 @@ object AiDomainSpecialists {
             recommendations += "Всего поймано экземпляров: $totalFishCount. Наибольшая активность зафиксирована в утренние часы."
         }
 
+        val epistemicBreakdown = listOf(
+            EpistemicStatement(
+                EpistemicCategory.USER_RECORD,
+                "Статистика сформирована на основе $outingCount выездов и $eventCount событий дневника.",
+                "Журнал выездов"
+            ),
+            EpistemicStatement(
+                EpistemicCategory.STATISTICAL_HYPOTHESIS,
+                "Корреляция не означает причинность: статистические совпадения в выборке носят вероятностный характер.",
+                "Аналитика Dikora"
+            )
+        )
+
         return SpecialistEvaluation(
             domain = AiExpertDomain.JOURNAL_ANALYTICS,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
-            confidence = if (outingCount >= 3) 0.95f else 0.6f
+            confidence = if (outingCount >= 3) 0.95f else 0.6f,
+            epistemicBreakdown = epistemicBreakdown
         )
     }
 
@@ -412,12 +509,26 @@ object AiDomainSpecialists {
             warnings += "На открытой лодке при усилении ветра свыше 10-12 м/с немедленно следуйте к подветренному берегу."
         }
 
+        val epistemicBreakdown = listOf(
+            EpistemicStatement(
+                EpistemicCategory.VERIFIED_KNOWLEDGE,
+                "Метеобезопасность: углепластиковые удилища электропроводны; гроза на открытой воде смертельно опасна.",
+                "Правила электробезопасности"
+            ),
+            EpistemicStatement(
+                EpistemicCategory.STATISTICAL_HYPOTHESIS,
+                "Статистическая гипотеза: атмосферное давление задает тенденцию стоянки рыбы, но результат зависит от совокупности факторов.",
+                "Гидрометеорология"
+            )
+        )
+
         return SpecialistEvaluation(
             domain = AiExpertDomain.WEATHER_ANALYSIS,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
-            suggestedPrompts = listOf("Как давление влияет на клёв?", "Опасность грозы на рыбалке", "Ловля рыбы при северном ветре")
+            suggestedPrompts = listOf("Как давление влияет на клёв?", "Опасность грозы на рыбалке", "Ловля рыбы при северном ветре"),
+            epistemicBreakdown = epistemicBreakdown
         )
     }
 
@@ -440,12 +551,26 @@ object AiDomainSpecialists {
         recommendations += "Базовая аптечка выживания: турникет/гемостатический бинт, сорбент, антигистаминное (от аллергии), обезболивающее, пластыри и эластичный бинт."
         recommendations += "Всегда храните спички и растопку в герметичном водонепроницаемом боксе."
 
+        val epistemicBreakdown = listOf(
+            EpistemicStatement(
+                EpistemicCategory.VERIFIED_KNOWLEDGE,
+                "Медицинский протокол первой помощи: наложение жгута при укусе змей семейства гадюковых строго противопоказано.",
+                "Минздрав РФ"
+            ),
+            EpistemicStatement(
+                EpistemicCategory.PRACTICAL_HEURISTIC,
+                "Эвристика выживания: создание звукового шума при движении по густому подлеску предотвращает внезапный контакт с медведем.",
+                "Таёжный опыт"
+            )
+        )
+
         return SpecialistEvaluation(
             domain = AiExpertDomain.SAFETY,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
-            suggestedPrompts = listOf("Что делать при встрече с медведем?", "Первая помощь при укусе змеи", "Состав полевой аптечки")
+            suggestedPrompts = listOf("Что делать при встрече с медведем?", "Первая помощь при укусе змеи", "Состав полевой аптечки"),
+            epistemicBreakdown = epistemicBreakdown
         )
     }
 }

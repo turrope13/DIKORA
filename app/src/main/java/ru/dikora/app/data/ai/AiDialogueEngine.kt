@@ -141,7 +141,7 @@ object AiIntentRecognizer {
 class DialogueContextManager {
     fun enrichQueryWithContext(query: String, recentMessages: List<AiMessage>): String {
         val lower = query.lowercase(Locale.ROOT).trim()
-        val hasPronoun = lower.contains("нее") || lower.contains("неё") || lower.contains("него") || lower.contains("них") || lower.contains("туда") || lower.contains("этом")
+        val hasPronoun = lower.contains("нее") || lower.contains("неё") || lower.contains("него") || lower.contains("них") || lower.contains("туда") || lower.contains("этом") || lower.contains("там") || lower.contains("тогда")
 
         if (!hasPronoun && query.split(" ").size > 3) {
             return query
@@ -156,6 +156,9 @@ class DialogueContextManager {
             resolved.append(" [тема: ").append(entities.species.first()).append("]")
         } else if (entities.gearTypes.isNotEmpty()) {
             resolved.append(" [снаряжение: ").append(entities.gearTypes.first()).append("]")
+        }
+        if (entities.season != null && !lower.contains("зим") && !lower.contains("лет") && !lower.contains("осен") && !lower.contains("весен")) {
+            resolved.append(" [сезон: ").append(entities.season).append("]")
         }
 
         return resolved.toString()
@@ -207,6 +210,15 @@ object ResponseComposer {
             sb.append("\n")
         }
 
+        if (specialistEvaluation.epistemicBreakdown.isNotEmpty()) {
+            sb.append("🏷️ **Категории источников и достоверность:**\n")
+            specialistEvaluation.epistemicBreakdown.forEach { stmt ->
+                val ref = stmt.sourceReference?.let { " ($it)" } ?: ""
+                sb.append("• ${stmt.category.badge} ${stmt.statement}$ref\n")
+            }
+            sb.append("\n")
+        }
+
         if (topSearchResults.isNotEmpty()) {
             sb.append("📚 **Связанные материалы и записи:**\n")
             topSearchResults.forEach { res ->
@@ -235,13 +247,14 @@ object ResponseComposer {
             mode = activeMode,
             insufficientData = hasUnverified || specialistEvaluation.confidence < 0.7f,
             insightKey = null,
-            actionDraft = specialistEvaluation.actionDraft
+            actionDraft = specialistEvaluation.actionDraft,
+            epistemicBreakdown = specialistEvaluation.epistemicBreakdown
         )
     }
 }
 
 /**
- * Central Intelligence 2.0 Dialogue Engine.
+ * Central Intelligence 3.0 Dialogue Engine.
  */
 class AiDialogueEngine(
     private val searchEngine: MultiDomainSearchEngine = MultiDomainSearchEngine(),
@@ -254,21 +267,25 @@ class AiDialogueEngine(
         recentMessages: List<AiMessage>,
         contextRecords: List<AiLocalRecord>,
         isPersonalDataEnabled: Boolean,
-        activeMode: AiMode
+        activeMode: AiMode,
+        userProfile: AiUserProfile? = null,
+        feedbackProfile: AiFeedbackProfile? = null
     ): AiAnswer {
         val enrichedQuery = contextManager.enrichQueryWithContext(rawQuery, recentMessages)
         val (intent, _) = AiIntentRecognizer.recognize(enrichedQuery, recentMessages)
         val entities = AiEntityExtractor.extract(enrichedQuery)
 
-        // 1. Multi-domain search
+        // 1. Multi-domain search with profile and feedback weighting
         val searchResults = searchEngine.search(
             query = enrichedQuery,
             records = contextRecords,
-            seasonConstraint = entities.season
+            seasonConstraint = entities.season,
+            userProfile = userProfile,
+            feedbackProfile = feedbackProfile
         )
 
         // 2. Delegate to Domain Specialist based on intent
-        val specialistEvaluation = when (intent) {
+        var specialistEvaluation = when (intent) {
             AiIntent.FISHING_ADVICE -> AiDomainSpecialists.evaluateFishing(enrichedQuery, contextRecords, isPersonalDataEnabled)
             AiIntent.HUNTING_ADVICE -> AiDomainSpecialists.evaluateHunting(enrichedQuery, contextRecords)
             AiIntent.TRIP_PLANNING -> AiDomainSpecialists.evaluateTripPlanning(enrichedQuery, contextRecords)
@@ -277,7 +294,6 @@ class AiDialogueEngine(
             AiIntent.WEATHER_ANALYSIS -> AiDomainSpecialists.evaluateWeather(enrichedQuery, contextRecords)
             AiIntent.SAFETY_ADVICE -> AiDomainSpecialists.evaluateSafety(enrichedQuery)
             else -> {
-                // If query is about specific domain even in general mode, pick closest
                 if (entities.species.isNotEmpty()) {
                     AiDomainSpecialists.evaluateFishing(enrichedQuery, contextRecords, isPersonalDataEnabled)
                 } else if (entities.gearTypes.isNotEmpty()) {
@@ -285,15 +301,34 @@ class AiDialogueEngine(
                 } else {
                     SpecialistEvaluation(
                         domain = AiExpertDomain.FISHING,
-                        summary = "Локальный интеллектуальный ассистент Dikora 2.0 готов к консультации.",
+                        summary = "Локальный интеллектуальный ассистент Dikora 3.0 готов к консультации.",
                         recommendations = listOf(
                             "Спросите о тактике ловли (щука, судак, окунь), подготовке к охоте, погоде или выживании в лесу.",
-                            "Вы можете запросить формирование чеклиста или комплекта снаряжения для быстрого сохранения."
+                            "Вы можете запросить формирование плана поездки, чеклиста или комплекта снаряжения для быстрого сохранения."
                         ),
-                        suggestedPrompts = listOf("Как подготовиться к рыбалке на щуку?", "Чеклист лагеря на 2 дня", "Что делать при падении давления?")
+                        suggestedPrompts = listOf("Как подготовиться к рыбалке на щуку?", "Чеклист лагеря на 2 дня", "Что делать при падении давления?"),
+                        epistemicBreakdown = listOf(
+                            EpistemicStatement(EpistemicCategory.VERIFIED_KNOWLEDGE, "Все данные обрабатываются исключительно локально на устройстве.", "Dikora Core")
+                        )
                     )
                 }
             }
+        }
+
+        // Cross-domain enrichment: if query asks for trip/planning along with species/gear
+        val isTripWithSpecies = (entities.species.isNotEmpty() || entities.gearTypes.isNotEmpty()) &&
+            (enrichedQuery.contains("поездк") || enrichedQuery.contains("план") || enrichedQuery.contains("спланируй"))
+        if (isTripWithSpecies && specialistEvaluation.actionDraft == null) {
+            val primarySpecies = entities.species.firstOrNull() ?: "рыбалку"
+            val tripPlan = AiActionDraft.TripPlanDraft(
+                title = "Выезд: ловля $primarySpecies",
+                tripType = if (intent == AiIntent.HUNTING_ADVICE) "HUNTING" else "FISHING",
+                durationMinutes = 1440,
+                goals = "Выезд на целевой водоем/угодья за $primarySpecies",
+                notes = "Сформировано на основе диалога",
+                checklistItems = listOf("Проверить снасти на $primarySpecies", "Собрать экипировку по сезону", "Зарядить навигатор", "Уведомить доверенное лицо")
+            )
+            specialistEvaluation = specialistEvaluation.copy(actionDraft = tripPlan)
         }
 
         // 3. Compose response using ResponseComposer

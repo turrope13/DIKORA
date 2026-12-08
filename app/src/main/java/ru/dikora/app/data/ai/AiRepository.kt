@@ -46,11 +46,28 @@ class AiRepository(
         snapshot.copy(preferences = snapshot.preferences.copy(hiddenInsightKeys = changed))
     }
 
-    fun rateAnswer(conversationId: String, messageId: String, rating: AiAnswerRating): AiWriteResult = storage.update { snapshot ->
+    fun updateUserProfile(transform: (AiUserProfile) -> AiUserProfile): AiWriteResult = storage.update { snapshot ->
+        val updatedProfile = transform(snapshot.preferences.userProfile)
+        snapshot.copy(preferences = snapshot.preferences.copy(userProfile = updatedProfile))
+    }
+
+    fun resetUserProfile(): AiWriteResult = storage.update { snapshot ->
+        snapshot.copy(preferences = snapshot.preferences.copy(userProfile = AiUserProfile()))
+    }
+
+    fun rateAnswer(conversationId: String, messageId: String, rating: AiAnswerRating, topic: String? = null): AiWriteResult = storage.update { snapshot ->
         val conversation = snapshot.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог не найден.")
         require(conversation.messages.count { it.id == messageId && it.role == AiMessageRole.ASSISTANT } == 1) { "Ответ AI не найден." }
         val changed = conversation.copy(messages = conversation.messages.map { if (it.id == messageId) it.copy(rating = rating) else it }, updatedAt = System.currentTimeMillis())
-        snapshot.copy(conversations = snapshot.conversations.map { if (it.id == conversationId) changed else it })
+        val updatedFeedback = if (topic != null) {
+            snapshot.preferences.feedbackProfile.withRating(topic, rating)
+        } else {
+            snapshot.preferences.feedbackProfile
+        }
+        snapshot.copy(
+            preferences = snapshot.preferences.copy(feedbackProfile = updatedFeedback),
+            conversations = snapshot.conversations.map { if (it.id == conversationId) changed else it }
+        )
     }
 
     suspend fun applyActionDraft(conversationId: String, messageId: String): Result<String> {
@@ -77,15 +94,20 @@ class AiRepository(
                 is AiActionDraft.Checklist -> draft.copy(status = ActionDraftStatus.APPLIED)
                 is AiActionDraft.MapPlaceDraft -> draft.copy(status = ActionDraftStatus.APPLIED)
                 is AiActionDraft.JournalDraft -> draft.copy(status = ActionDraftStatus.APPLIED)
+                is AiActionDraft.TripPlanDraft -> draft.copy(status = ActionDraftStatus.APPLIED)
             }
             storage.update { latest ->
                 val current = latest.conversations.singleOrNull { it.id == conversationId } ?: return@update latest
                 val updatedMessages = current.messages.map {
                     if (it.id == messageId) it.copy(actionDraft = updatedDraft) else it
                 }
-                latest.copy(conversations = latest.conversations.map {
-                    if (it.id == conversationId) current.copy(messages = updatedMessages) else it
-                })
+                val updatedFp = latest.preferences.feedbackProfile.withAction(draft.type, applied = true)
+                latest.copy(
+                    preferences = latest.preferences.copy(feedbackProfile = updatedFp),
+                    conversations = latest.conversations.map {
+                        if (it.id == conversationId) current.copy(messages = updatedMessages) else it
+                    }
+                )
             }
         }
         return result
@@ -108,20 +130,25 @@ class AiRepository(
         storage.update { latest ->
             val current = latest.conversations.singleOrNull { it.id == conversationId } ?: return@update latest
             val updatedMessages = current.messages.map { msg ->
-                val draft = msg.actionDraft
-                if (msg.id == messageId && draft != null) {
-                    val dismissedDraft = when (draft) {
-                        is AiActionDraft.GearKit -> draft.copy(status = ActionDraftStatus.DISMISSED)
-                        is AiActionDraft.Checklist -> draft.copy(status = ActionDraftStatus.DISMISSED)
-                        is AiActionDraft.MapPlaceDraft -> draft.copy(status = ActionDraftStatus.DISMISSED)
-                        is AiActionDraft.JournalDraft -> draft.copy(status = ActionDraftStatus.DISMISSED)
+                val d = msg.actionDraft
+                if (msg.id == messageId && d != null) {
+                    val dismissedDraft = when (d) {
+                        is AiActionDraft.GearKit -> d.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.Checklist -> d.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.MapPlaceDraft -> d.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.JournalDraft -> d.copy(status = ActionDraftStatus.DISMISSED)
+                        is AiActionDraft.TripPlanDraft -> d.copy(status = ActionDraftStatus.DISMISSED)
                     }
                     msg.copy(actionDraft = dismissedDraft)
                 } else msg
             }
-            latest.copy(conversations = latest.conversations.map {
-                if (it.id == conversationId) current.copy(messages = updatedMessages) else it
-            })
+            val updatedFp = latest.preferences.feedbackProfile.withAction(draft.type, applied = false)
+            latest.copy(
+                preferences = latest.preferences.copy(feedbackProfile = updatedFp),
+                conversations = latest.conversations.map {
+                    if (it.id == conversationId) current.copy(messages = updatedMessages) else it
+                }
+            )
         }
         return Result.success(Unit)
     }
@@ -138,7 +165,35 @@ class AiRepository(
         val context = try { gateway.read(preferences, conversation.context, requested, analyzeAll = mode == AiMode.DATA, relatedModules = relatedModulesFor(requested ?: conversation.context.module)) }
         catch (error: Exception) { AiContextRead(emptyList(), listOf(error.message ?: "Не удалось прочитать разрешённые источники."), emptySet()) }
         val previous = conversation.messages.filter { it.role == AiMessageRole.USER && it.createdAt >= (conversation.contextResetAt ?: 0L) }.takeLast(5).map { it.text }
-        val answer = engine.answer(question, mode, conversation.context, context, previous)
+        val answer = engine.answer(
+            question = question,
+            selectedMode = mode,
+            launch = conversation.context,
+            context = context,
+            previousUserTurns = previous,
+            userProfile = preferences.userProfile,
+            feedbackProfile = preferences.feedbackProfile
+        )
+        val now = maxOf(System.currentTimeMillis(), conversation.contextResetAt ?: 0L)
+        val user = AiMessage(role = AiMessageRole.USER, text = question, createdAt = now)
+        val answerText = answer.text + if (answer.insufficientData) "\n\nОграничение: данных мало или результат неполный; не делай уверенный вывод." else ""
+        val response = AiMessage(role = AiMessageRole.ASSISTANT, text = sanitizeAiText(answerText, AiStorage.MAX_MESSAGE_LENGTH), createdAt = now + 1,
+            sources = answer.sources.take(AiStorage.MAX_SOURCES), evidenceSummary = sanitizeAiText(answer.evidenceSummary, 500), actionDraft = answer.actionDraft)
+        return storage.update { latest ->
+            val current = latest.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог удалён до сохранения ответа.")
+            require(current.messages == conversation.messages) { "Диалог изменился во время поиска. Перечитай его перед следующим запросом." }
+            val title = if (current.messages.isEmpty()) question.take(72).ifBlank { "Диалог AI" } else current.title
+            val updated = current.copy(title = title, updatedAt = maxOf(now + 1, current.updatedAt + 1L), context = current.context, messages = current.messages + user + response)
+            latest.copy(preferences = latest.preferences.copy(mode = mode), conversations = (latest.conversations.map { if (it.id == conversationId) updated else it }).sortedByDescending { it.updatedAt })
+        }
+    }
+
+    suspend fun runCrossAnalytics(): CrossAnalyticsReport {
+        val snapshot = (storage.load() as? AiLoadResult.Success)?.snapshot ?: AiSnapshot()
+        val context = gateway.read(snapshot.preferences, AiLaunchContext(), requested = null, analyzeAll = true)
+        val analytics = CrossDomainAnalyticsEngine()
+        return analytics.generateReport(context.records, snapshot.preferences.userProfile)
+    }
         val now = maxOf(System.currentTimeMillis(), conversation.contextResetAt ?: 0L)
         val user = AiMessage(role = AiMessageRole.USER, text = question, createdAt = now)
         val answerText = answer.text + if (answer.insufficientData) "\n\nОграничение: данных мало или результат неполный; не делай уверенный вывод." else ""

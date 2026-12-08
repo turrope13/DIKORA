@@ -63,7 +63,22 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
             .put("enabledModules", JSONArray().apply { preferences.enabledModules.sortedBy { it.ordinal }.forEach { put(it.name) } })
             .put("mode", preferences.mode.name)
             .put("maxConversations", preferences.maxConversations)
-            .put("hiddenInsightKeys", JSONArray().apply { preferences.hiddenInsightKeys.sorted().forEach { put(it) } }))
+            .put("hiddenInsightKeys", JSONArray().apply { preferences.hiddenInsightKeys.sorted().forEach { put(it) } })
+            .put("userProfile", JSONObject()
+                .put("isProfileEnabled", preferences.userProfile.isProfileEnabled)
+                .put("activities", JSONArray().apply { preferences.userProfile.activities.sortedBy { it.ordinal }.forEach { put(it.name) } })
+                .put("seasons", JSONArray().apply { preferences.userProfile.seasons.sortedBy { it.ordinal }.forEach { put(it.name) } })
+                .put("favoriteSpecies", JSONArray().apply { preferences.userProfile.favoriteSpecies.forEach { put(it) } })
+                .put("preferredGearCategories", JSONArray().apply { preferences.userProfile.preferredGearCategories.forEach { put(it) } })
+                .put("preferredWaterTypes", JSONArray().apply { preferences.userProfile.preferredWaterTypes.forEach { put(it) } })
+                .put("experienceLevel", preferences.userProfile.experienceLevel.name)
+                .put("generalizedLocations", JSONArray().apply { preferences.userProfile.generalizedLocations.forEach { put(it) } })
+                .put("customNotes", sanitizeAiText(preferences.userProfile.customNotes, 500)))
+            .put("feedbackProfile", JSONObject()
+                .put("helpfulTopics", JSONObject().apply { preferences.feedbackProfile.helpfulTopics.forEach { (k, v) -> put(k, v) } })
+                .put("unhelpfulTopics", JSONObject().apply { preferences.feedbackProfile.unhelpfulTopics.forEach { (k, v) -> put(k, v) } })
+                .put("appliedActionTypes", JSONObject().apply { preferences.feedbackProfile.appliedActionTypes.forEach { (k, v) -> put(k, v) } })
+                .put("dismissedActionTypes", JSONObject().apply { preferences.feedbackProfile.dismissedActionTypes.forEach { (k, v) -> put(k, v) } })))
         .put("conversations", JSONArray().apply { conversations.forEach { put(it.toJson()) } })
 
     private fun AiConversation.toJson() = JSONObject()
@@ -86,10 +101,76 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
         val p = optJSONObject("preferences") ?: throw JSONException("Настройки AI повреждены.")
         val rows = optJSONArray("conversations") ?: throw JSONException("История диалогов AI повреждена.")
         val modules = p.stringArray("enabledModules").map { enumValue<AiModule>(it) }.toSet()
+
+        val upJson = p.optJSONObject("userProfile")
+        val userProfile = if (upJson == null) {
+            AiUserProfile()
+        } else {
+            val activities = upJson.optJSONArray("activities")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx ->
+                    runCatching { enumValue<AiActivityKind>(arr.getString(idx)) }.getOrNull()
+                }.toSet()
+            } ?: emptySet()
+            val seasons = upJson.optJSONArray("seasons")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx ->
+                    runCatching { enumValue<AiSeason>(arr.getString(idx)) }.getOrNull()
+                }.toSet()
+            } ?: emptySet()
+            val favSpecies = upJson.optJSONArray("favoriteSpecies")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            } ?: emptyList()
+            val gearCats = upJson.optJSONArray("preferredGearCategories")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            } ?: emptyList()
+            val waterTypes = upJson.optJSONArray("preferredWaterTypes")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            } ?: emptyList()
+            val expLevelStr = upJson.optString("experienceLevel", AiExperienceLevel.INTERMEDIATE.name)
+            val expLevel = runCatching { enumValue<AiExperienceLevel>(expLevelStr) }.getOrDefault(AiExperienceLevel.INTERMEDIATE)
+            val locations = upJson.optJSONArray("generalizedLocations")?.let { arr ->
+                (0 until arr.length()).mapNotNull { idx -> arr.optString(idx).takeIf { it.isNotBlank() } }
+            } ?: emptyList()
+            val notes = upJson.optString("customNotes", "")
+            AiUserProfile(
+                isProfileEnabled = upJson.optBoolean("isProfileEnabled", true),
+                activities = activities,
+                seasons = seasons,
+                favoriteSpecies = favSpecies,
+                preferredGearCategories = gearCats,
+                preferredWaterTypes = waterTypes,
+                experienceLevel = expLevel,
+                generalizedLocations = locations,
+                customNotes = notes
+            )
+        }
+
+        val fpJson = p.optJSONObject("feedbackProfile")
+        val feedbackProfile = if (fpJson == null) {
+            AiFeedbackProfile()
+        } else {
+            fun parseMap(obj: JSONObject?): Map<String, Int> {
+                if (obj == null) return emptyMap()
+                val map = mutableMapOf<String, Int>()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    map[k] = obj.optInt(k, 0)
+                }
+                return map
+            }
+            AiFeedbackProfile(
+                helpfulTopics = parseMap(fpJson.optJSONObject("helpfulTopics")),
+                unhelpfulTopics = parseMap(fpJson.optJSONObject("unhelpfulTopics")),
+                appliedActionTypes = parseMap(fpJson.optJSONObject("appliedActionTypes")),
+                dismissedActionTypes = parseMap(fpJson.optJSONObject("dismissedActionTypes"))
+            )
+        }
+
         return AiSnapshot(
             preferences = AiPreferences(
                 usePersonalData = p.requiredBoolean("usePersonalData"), enabledModules = modules,
-                mode = enumValue(p.requiredString("mode")), maxConversations = p.requiredInt("maxConversations"), hiddenInsightKeys = p.stringArray("hiddenInsightKeys").toSet()
+                mode = enumValue(p.requiredString("mode")), maxConversations = p.requiredInt("maxConversations"), hiddenInsightKeys = p.stringArray("hiddenInsightKeys").toSet(),
+                userProfile = userProfile, feedbackProfile = feedbackProfile
             ),
             conversations = buildList { for (i in 0 until rows.length()) add(rows.optJSONObject(i)?.toConversation() ?: throw JSONException("Диалог AI №${i + 1} повреждён.")) }
         )
@@ -125,6 +206,8 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
     private fun validate(snapshot: AiSnapshot) {
         require(snapshot.preferences.maxConversations in 5..MAX_CONVERSATIONS) { "Лимит истории должен быть от 5 до $MAX_CONVERSATIONS диалогов." }
         require(snapshot.preferences.hiddenInsightKeys.size <= MAX_HIDDEN_INSIGHTS && snapshot.preferences.hiddenInsightKeys.all { it.length in 1..80 }) { "Список скрытых выводов AI повреждён или превышает лимит." }
+        require(snapshot.preferences.userProfile.customNotes.length <= 1_000) { "Заметки профиля AI превышают допустимый размер." }
+        require(snapshot.preferences.userProfile.favoriteSpecies.size <= 50) { "Список избранных видов рыб/дичи превышает лимит." }
         require(snapshot.conversations.size <= snapshot.preferences.maxConversations) { "Локальная история превышает установленный лимит." }
         require(snapshot.conversations.map { it.id }.distinct().size == snapshot.conversations.size) { "В истории AI повторяются ID диалогов." }
         var totalChars = 0L

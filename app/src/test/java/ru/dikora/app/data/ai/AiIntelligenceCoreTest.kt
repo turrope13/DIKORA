@@ -1,5 +1,7 @@
 package ru.dikora.app.data.ai
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -261,5 +263,420 @@ class AiIntelligenceCoreTest {
         val restored = AiActionDraft.fromJson(malformedJson)
         // Must safely return null without throwing exception
         assertEquals(null, restored)
+    }
+
+    @Test
+    fun testUserProfileDefaultsAndExplicitManagement() {
+        val profile = AiUserProfile(
+            isProfileEnabled = true,
+            activities = setOf(AiActivityKind.FISHING, AiActivityKind.CAMPING),
+            seasons = setOf(AiSeason.AUTUMN, AiSeason.SUMMER),
+            favoriteSpecies = listOf("щука", "судак"),
+            preferredGearCategories = listOf("спиннинг", "джиг"),
+            preferredWaterTypes = listOf("река", "озеро"),
+            experienceLevel = AiExperienceLevel.ADVANCED,
+            generalizedLocations = listOf("Ладога", "Карелия"),
+            customNotes = "Предпочитаю береговую ловлю на рассвете"
+        )
+
+        assertTrue(profile.isProfileEnabled)
+        assertTrue(profile.activities.contains(AiActivityKind.FISHING))
+        assertTrue(profile.seasons.contains(AiSeason.AUTUMN))
+        assertEquals(2, profile.favoriteSpecies.size)
+        assertEquals(AiExperienceLevel.ADVANCED, profile.experienceLevel)
+
+        // Test disabled profile state
+        val disabled = profile.copy(isProfileEnabled = false)
+        assertFalse(disabled.isProfileEnabled)
+    }
+
+    @Test
+    fun testFeedbackProfileAdaptiveRankingAndActions() {
+        var fb = AiFeedbackProfile()
+
+        // Initial multiplier is neutral 1.0f
+        assertEquals(1.0f, fb.topicMultiplier("щука"), 0.001f)
+
+        // Positive feedback increases topic weight
+        fb = fb.withRating("щука", AiAnswerRating.USEFUL)
+        fb = fb.withRating("щука", AiAnswerRating.USEFUL)
+        assertTrue(fb.topicMultiplier("щука") > 1.0f)
+
+        // Negative feedback decreases topic weight
+        fb = fb.withRating("судак", AiAnswerRating.NOT_USEFUL)
+        assertTrue(fb.topicMultiplier("судак") < 1.0f)
+
+        // Action recording
+        fb = fb.withAction("TRIP_PLAN", applied = true)
+        fb = fb.withAction("GEAR_KIT", applied = false)
+        assertEquals(1, fb.appliedActionTypes["TRIP_PLAN"])
+        assertEquals(1, fb.dismissedActionTypes["GEAR_KIT"])
+
+        // Integration with MultiDomainSearchEngine
+        val engine = MultiDomainSearchEngine()
+        val records = listOf(
+            AiLocalRecord(
+                module = AiModule.KNOWLEDGE,
+                id = "art-pike",
+                title = "Осенняя щука на джиг",
+                body = "Тактика ловли щуки на крупных реках."
+            ),
+            AiLocalRecord(
+                module = AiModule.KNOWLEDGE,
+                id = "art-zander",
+                title = "Осенний судак на джиг",
+                body = "Тактика ловли судака на свалах."
+            )
+        )
+
+        val results = engine.search(
+            query = "джиг осенью",
+            records = records,
+            feedbackProfile = fb
+        )
+
+        // Article about pike should rank higher due to positive feedback boost
+        assertEquals("art-pike", results.first().record.id)
+        assertTrue(results.first().score > results.last().score)
+    }
+
+    @Test
+    fun testTripPlanDraftExecutionAndProtection() = kotlinx.coroutines.runBlocking {
+        val draft = AiActionDraft.TripPlanDraft(
+            title = "Осенняя экспедиция на Ладогу",
+            tripType = "FISHING",
+            durationMinutes = 2880,
+            goals = "Поиск трофейной щуки на каменистых грядах",
+            notes = "Подготовлено по рекомендациям ассистента Dikora",
+            checklistItems = listOf("Проверить мотор", "Собрать снасти на щуку", "Запасное термобелье"),
+            gearKitNames = listOf("Трофейный спиннинг")
+        )
+
+        // JSON serialization / deserialization roundtrip
+        val json = draft.toJson()
+        val restored = AiActionDraft.fromJson(json)
+
+        assertNotNull(restored)
+        assertTrue(restored is AiActionDraft.TripPlanDraft)
+        val restoredPlan = restored as AiActionDraft.TripPlanDraft
+        assertEquals("Осенняя экспедиция на Ладогу", restoredPlan.title)
+        assertEquals("FISHING", restoredPlan.tripType)
+        assertEquals(2880, restoredPlan.durationMinutes)
+        assertEquals(3, restoredPlan.checklistItems.size)
+        assertEquals(ActionDraftStatus.PENDING, restoredPlan.status)
+
+        // Protection against double execution
+        val engine = AiActionEngine()
+        val applied = restoredPlan.copy(status = ActionDraftStatus.APPLIED)
+        val appliedRes = engine.applyDraft(applied)
+        assertTrue(appliedRes.isFailure)
+        assertTrue(appliedRes.exceptionOrNull()?.message?.contains("уже было применено") == true)
+
+        val dismissed = restoredPlan.copy(status = ActionDraftStatus.DISMISSED)
+        val dismissedRes = engine.applyDraft(dismissed)
+        assertTrue(dismissedRes.isFailure)
+        assertTrue(dismissedRes.exceptionOrNull()?.message?.contains("Отклонённое действие") == true)
+    }
+
+    @Test
+    fun testCrossDomainAnalyticsSampleSizeHonestyAndDisclaimer() {
+        val analytics = CrossDomainAnalyticsEngine()
+
+        // 1. Small sample: 2 outings (insufficient)
+        val smallOutings = listOf(
+            OutingSummary(
+                id = "out-1",
+                title = "Выезд на реку",
+                kind = "FISHING",
+                startedAt = 1000000L,
+                completedAt = 1003600L,
+                catchCount = 2,
+                species = listOf("щука"),
+                gearItems = listOf("Спиннинг"),
+                gearKits = emptyList(),
+                weatherPressure = 1015f,
+                weatherTemp = 18f,
+                weatherWind = 3f,
+                placeId = null
+            ),
+            OutingSummary(
+                id = "out-2",
+                title = "Выезд на озеро",
+                kind = "FISHING",
+                startedAt = 2000000L,
+                completedAt = 2003600L,
+                catchCount = 0,
+                species = emptyList(),
+                gearItems = listOf("Спиннинг"),
+                gearKits = emptyList(),
+                weatherPressure = 998f,
+                weatherTemp = 12f,
+                weatherWind = 8f,
+                placeId = null
+            )
+        )
+
+        val smallResult = analytics.analyzeWeatherCorrelation(smallOutings)
+        assertFalse(smallResult.isSampleSufficient)
+        assertEquals(2, smallResult.sampleSize)
+        assertTrue(smallResult.warnings.any { it.contains("Выборка выездов мала") || it.contains("2 < 5") })
+        assertTrue(smallResult.correlationDisclaimer.contains("Недостаточный размер выборки"))
+        assertTrue(smallResult.correlationDisclaimer.contains("не означает причинно-следственную связь"))
+
+        // 2. Large sample: 6 outings (sufficient)
+        val largeOutings = smallOutings + (3..6).map { idx ->
+            OutingSummary(
+                id = "out-$idx",
+                title = "Выезд $idx",
+                kind = "FISHING",
+                startedAt = 1000000L * idx,
+                completedAt = 1000000L * idx + 3600L,
+                catchCount = 1,
+                species = listOf("окунь"),
+                gearItems = listOf("Спиннинг"),
+                gearKits = emptyList(),
+                weatherPressure = 1012f + idx,
+                weatherTemp = 15f + idx,
+                weatherWind = 2f,
+                placeId = null
+            )
+        }
+
+        val largeResult = analytics.analyzeWeatherCorrelation(largeOutings)
+        assertTrue(largeResult.isSampleSufficient)
+        assertEquals(6, largeResult.sampleSize)
+        assertTrue(largeResult.correlationDisclaimer.contains("не означает причинно-следственную связь"))
+    }
+
+    @Test
+    fun testCrossDomainAnalyticsOutingComparison() {
+        val analytics = CrossDomainAnalyticsEngine()
+        val records = listOf(
+            AiLocalRecord(
+                module = AiModule.JOURNAL,
+                id = "out-1",
+                title = "Удачная рыбалка на Ладоге",
+                body = "FISHING · Активный клев щуки",
+                kind = "outing",
+                date = 1700000000000L,
+                fields = mapOf("kind" to "FISHING", "gear" to "Спиннинг Fast; Воблер 110мм")
+            ),
+            AiLocalRecord(
+                module = AiModule.JOURNAL,
+                id = "out-1",
+                title = "Поимка щуки",
+                body = "щука 3 шт",
+                kind = "event",
+                fields = mapOf("outingId" to "out-1", "fishSpecies" to "щука", "fishCount" to "3")
+            ),
+            AiLocalRecord(
+                module = AiModule.WEATHER,
+                id = "w-1",
+                title = "Погода Ладога",
+                body = "15 °C · давление 1015 hPa",
+                kind = "observation",
+                fields = mapOf("outingId" to "out-1", "pressureHpa" to "1015", "temperatureC" to "15")
+            ),
+            AiLocalRecord(
+                module = AiModule.JOURNAL,
+                id = "out-2",
+                title = "Трудовой выезд на Ладогу",
+                body = "FISHING · Холодная вода",
+                kind = "outing",
+                date = 1700100000000L,
+                fields = mapOf("kind" to "FISHING", "gear" to "Спиннинг Fast; Джиг 20г")
+            ),
+            AiLocalRecord(
+                module = AiModule.WEATHER,
+                id = "w-2",
+                title = "Погода Ладога шторм",
+                body = "8 °C · давление 995 hPa",
+                kind = "observation",
+                fields = mapOf("outingId" to "out-2", "pressureHpa" to "995", "temperatureC" to "8")
+            )
+        )
+
+        val comparison = analytics.compareOutings("out-1", "out-2", records)
+        assertNotNull(comparison)
+        val comp = comparison!!
+        assertEquals("Удачная рыбалка на Ладоге", comp.outing1.title)
+        assertEquals("Трудовой выезд на Ладогу", comp.outing2.title)
+        assertTrue(comp.comparisonPoints.any { it.contains("Давление") })
+        assertTrue(comp.comparisonPoints.any { it.contains("Общее снаряжение") })
+        assertTrue(comp.hypotheses.any { it.contains("различие атмосферного давления") || it.contains("результативном выезде") })
+    }
+
+    @Test
+    fun testEpistemicAttributionBreakdown() {
+        val eval = AiDomainSpecialists.evaluateFishing(
+            query = "как поймать щуку на спиннинг",
+            contextRecords = emptyList(),
+            isPersonalDataEnabled = false
+        )
+
+        assertFalse(eval.epistemicBreakdown.isEmpty())
+        assertTrue(eval.epistemicBreakdown.any { it.category == EpistemicCategory.VERIFIED_KNOWLEDGE })
+        assertTrue(eval.epistemicBreakdown.any { it.category == EpistemicCategory.PRACTICAL_HEURISTIC })
+
+        val answer = ResponseComposer.compose(
+            specialistEvaluation = eval,
+            searchResults = emptyList(),
+            activeMode = AiMode.LOCAL
+        )
+
+        assertFalse(answer.epistemicBreakdown.isEmpty())
+        assertTrue(answer.text.contains("[✓ Проверенные знания]") || answer.text.contains("Проверенные знания"))
+        assertTrue(answer.text.contains("[💡 Экспертная эвристика]") || answer.text.contains("Экспертная эвристика"))
+    }
+
+    @Test
+    fun testMultiStepCrossDomainDialogueEnrichment() {
+        val manager = DialogueContextManager()
+        val history = listOf(
+            AiMessage(role = AiMessageRole.USER, text = "Хочу поехать на Ладогу за щукой осенью."),
+            AiMessage(role = AiMessageRole.ASSISTANT, text = "Ладожская щука осенью активно питается на глубинах от 3 до 6 метров.")
+        )
+
+        val query = "Какая экипировка нужна для неё и составь план поездки"
+        val enriched = manager.enrichQueryWithContext(query, history)
+
+        assertTrue(enriched.contains("тема: щук") || enriched.contains("щук"))
+        assertTrue(enriched.contains("сезон: осень") || enriched.contains("осен"))
+
+        val dialogueEngine = AiDialogueEngine()
+        val answer = dialogueEngine.processQuery(
+            rawQuery = query,
+            recentMessages = history,
+            contextRecords = emptyList(),
+            isPersonalDataEnabled = false,
+            activeMode = AiMode.TRIP
+        )
+
+        assertNotNull(answer.actionDraft)
+        assertTrue(answer.actionDraft is AiActionDraft.TripPlanDraft || answer.actionDraft is AiActionDraft.Checklist)
+    }
+
+    @Test
+    fun testSharedPreferencesAiStorageWithUserProfileAndFeedback() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = SharedPreferencesAiStorage(context)
+        storage.clearHistory()
+
+        val profile = AiUserProfile(
+            isProfileEnabled = true,
+            activities = setOf(AiActivityKind.FISHING, AiActivityKind.HUNTING),
+            seasons = setOf(AiSeason.AUTUMN),
+            favoriteSpecies = listOf("щука", "утка"),
+            preferredGearCategories = listOf("спиннинг"),
+            experienceLevel = AiExperienceLevel.EXPERT,
+            generalizedLocations = listOf("Карелия"),
+            customNotes = "Тестовые заметки профиля"
+        )
+        val feedback = AiFeedbackProfile(
+            helpfulTopics = mapOf("щука" to 5),
+            unhelpfulTopics = mapOf("сом" to 2),
+            appliedActionTypes = mapOf("TRIP_PLAN" to 2),
+            dismissedActionTypes = mapOf("GEAR_KIT" to 1)
+        )
+
+        val writeResult = storage.update { snapshot ->
+            snapshot.copy(
+                preferences = snapshot.preferences.copy(
+                    userProfile = profile,
+                    feedbackProfile = feedback
+                )
+            )
+        }
+        assertTrue(writeResult is AiWriteResult.Saved)
+
+        val loadResult = storage.load()
+        assertTrue(loadResult is AiLoadResult.Success)
+        val loadedSnapshot = (loadResult as AiLoadResult.Success).snapshot
+
+        assertEquals(profile.isProfileEnabled, loadedSnapshot.preferences.userProfile.isProfileEnabled)
+        assertEquals(profile.activities, loadedSnapshot.preferences.userProfile.activities)
+        assertEquals(profile.seasons, loadedSnapshot.preferences.userProfile.seasons)
+        assertEquals(profile.favoriteSpecies, loadedSnapshot.preferences.userProfile.favoriteSpecies)
+        assertEquals(profile.experienceLevel, loadedSnapshot.preferences.userProfile.experienceLevel)
+        assertEquals(profile.customNotes, loadedSnapshot.preferences.userProfile.customNotes)
+
+        assertEquals(5, loadedSnapshot.preferences.feedbackProfile.helpfulTopics["щука"])
+        assertEquals(2, loadedSnapshot.preferences.feedbackProfile.unhelpfulTopics["сом"])
+        assertEquals(2, loadedSnapshot.preferences.feedbackProfile.appliedActionTypes["TRIP_PLAN"])
+        assertEquals(1, loadedSnapshot.preferences.feedbackProfile.dismissedActionTypes["GEAR_KIT"])
+    }
+
+    @Test
+    fun testAiLocalEngineAnalyticsIntegration() {
+        val engine = AiLocalEngine()
+        val outings = listOf(
+            AiLocalRecord(
+                module = AiModule.JOURNAL,
+                id = "out-1",
+                title = "Выезд 1",
+                body = "FISHING · Улов",
+                kind = "outing",
+                fields = mapOf("kind" to "FISHING", "gear" to "Спиннинг")
+            )
+        )
+        val context = AiContextRead(
+            records = outings,
+            warnings = emptyList(),
+            usedModules = setOf(AiModule.JOURNAL),
+            isPersonalDataEnabled = true
+        )
+
+        val answer = engine.answer(
+            question = "аналитика выездов и статистика",
+            selectedMode = AiMode.DATA,
+            launch = AiLaunchContext(),
+            context = context
+        )
+
+        assertTrue(answer.text.contains("Перекрёстная аналитика данных"))
+        assertTrue(answer.text.contains("не означает причинно-следственную связь"))
+        assertFalse(answer.epistemicBreakdown.isEmpty())
+    }
+
+    @Test
+    fun testAiLocalEngineOutingComparison() {
+        val engine = AiLocalEngine()
+        val records = listOf(
+            AiLocalRecord(
+                module = AiModule.JOURNAL,
+                id = "out-1",
+                title = "Рыбалка 1",
+                body = "FISHING",
+                kind = "outing",
+                date = 1000000L,
+                fields = mapOf("kind" to "FISHING", "gear" to "Спиннинг; Воблер")
+            ),
+            AiLocalRecord(
+                module = AiModule.JOURNAL,
+                id = "out-2",
+                title = "Рыбалка 2",
+                body = "FISHING",
+                kind = "outing",
+                date = 2000000L,
+                fields = mapOf("kind" to "FISHING", "gear" to "Спиннинг; Джиг")
+            )
+        )
+        val context = AiContextRead(
+            records = records,
+            warnings = emptyList(),
+            usedModules = setOf(AiModule.JOURNAL),
+            isPersonalDataEnabled = true
+        )
+
+        val answer = engine.answer(
+            question = "сравни выезды",
+            selectedMode = AiMode.DATA,
+            launch = AiLaunchContext(),
+            context = context
+        )
+
+        assertTrue(answer.text.contains("Сравнение выездов"))
+        assertTrue(answer.text.contains("Рыбалка 1") && answer.text.contains("Рыбалка 2"))
+        assertTrue(answer.text.contains("не означает причинно-следственную связь"))
     }
 }

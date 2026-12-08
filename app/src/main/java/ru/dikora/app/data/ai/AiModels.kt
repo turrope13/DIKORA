@@ -30,6 +30,86 @@ data class AiMessage(
 enum class AiMessageRole { USER, ASSISTANT }
 enum class AiAnswerRating { USEFUL, NOT_USEFUL }
 
+enum class AiActivityKind(val label: String) {
+    FISHING("Рыбалка"),
+    HUNTING("Охота"),
+    HIKING("Походы"),
+    CAMPING("Кемпинг / Стоянка"),
+    BUSHCRAFT("Выживание / Бушкрафт"),
+    WINTER_EXPEDITIONS("Зимние выезды")
+}
+
+enum class AiSeason(val label: String) {
+    SPRING("Весна"),
+    SUMMER("Лето"),
+    AUTUMN("Осень"),
+    WINTER("Зима")
+}
+
+enum class AiExperienceLevel(val label: String) {
+    BEGINNER("Начинающий"),
+    INTERMEDIATE("Любитель"),
+    ADVANCED("Опытный"),
+    EXPERT("Профессионал")
+}
+
+data class AiUserProfile(
+    val isProfileEnabled: Boolean = true,
+    val activities: Set<AiActivityKind> = emptySet(),
+    val seasons: Set<AiSeason> = emptySet(),
+    val favoriteSpecies: List<String> = emptyList(),
+    val preferredGearCategories: List<String> = emptyList(),
+    val preferredWaterTypes: List<String> = emptyList(),
+    val experienceLevel: AiExperienceLevel = AiExperienceLevel.INTERMEDIATE,
+    val generalizedLocations: List<String> = emptyList(),
+    val customNotes: String = ""
+)
+
+data class AiFeedbackProfile(
+    val helpfulTopics: Map<String, Int> = emptyMap(),
+    val unhelpfulTopics: Map<String, Int> = emptyMap(),
+    val appliedActionTypes: Map<String, Int> = emptyMap(),
+    val dismissedActionTypes: Map<String, Int> = emptyMap()
+) {
+    fun topicMultiplier(topic: String): Float {
+        val helpful = helpfulTopics[topic] ?: 0
+        val unhelpful = unhelpfulTopics[topic] ?: 0
+        val total = helpful + unhelpful
+        if (total == 0) return 1.0f
+        val ratio = (helpful - unhelpful).toFloat() / total.toFloat()
+        return (1.0f + ratio * 0.4f).coerceIn(0.6f, 1.5f)
+    }
+
+    fun withRating(topic: String, rating: AiAnswerRating): AiFeedbackProfile {
+        return if (rating == AiAnswerRating.USEFUL) {
+            copy(helpfulTopics = helpfulTopics + (topic to (helpfulTopics[topic] ?: 0) + 1))
+        } else {
+            copy(unhelpfulTopics = unhelpfulTopics + (topic to (unhelpfulTopics[topic] ?: 0) + 1))
+        }
+    }
+
+    fun withAction(actionType: String, applied: Boolean): AiFeedbackProfile {
+        return if (applied) {
+            copy(appliedActionTypes = appliedActionTypes + (actionType to (appliedActionTypes[actionType] ?: 0) + 1))
+        } else {
+            copy(dismissedActionTypes = dismissedActionTypes + (actionType to (dismissedActionTypes[actionType] ?: 0) + 1))
+        }
+    }
+}
+
+enum class EpistemicCategory(val label: String, val badge: String) {
+    VERIFIED_KNOWLEDGE("Проверенные знания", "[✓ Проверенные знания]"),
+    USER_RECORD("Данные пользователя", "[📓 Данные пользователя]"),
+    PRACTICAL_HEURISTIC("Практическая эвристика", "[💡 Экспертная эвристика]"),
+    STATISTICAL_HYPOTHESIS("Статистическая гипотеза", "[📊 Статистическая гипотеза]")
+}
+
+data class EpistemicStatement(
+    val category: EpistemicCategory,
+    val statement: String,
+    val sourceReference: String? = null
+)
+
 data class AiConversation(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "Новый диалог",
@@ -45,7 +125,9 @@ data class AiPreferences(
     val enabledModules: Set<AiModule> = emptySet(),
     val mode: AiMode = AiMode.LOCAL,
     val maxConversations: Int = 30,
-    val hiddenInsightKeys: Set<String> = emptySet()
+    val hiddenInsightKeys: Set<String> = emptySet(),
+    val userProfile: AiUserProfile = AiUserProfile(),
+    val feedbackProfile: AiFeedbackProfile = AiFeedbackProfile()
 )
 
 data class AiSnapshot(val conversations: List<AiConversation> = emptyList(), val preferences: AiPreferences = AiPreferences())
@@ -68,7 +150,8 @@ data class AiAnswer(
     val mode: AiMode,
     val insufficientData: Boolean = false,
     val insightKey: String? = null,
-    val actionDraft: AiActionDraft? = null
+    val actionDraft: AiActionDraft? = null,
+    val epistemicBreakdown: List<EpistemicStatement> = emptyList()
 )
 
 /** No cloud implementation exists. Implementations must require a separate, explicit consent path. */

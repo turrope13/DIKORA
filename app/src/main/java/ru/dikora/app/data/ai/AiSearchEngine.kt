@@ -104,7 +104,9 @@ class MultiDomainSearchEngine {
         records: List<AiLocalRecord>,
         seasonConstraint: String? = null,
         regionConstraint: String? = null,
-        minScoreThreshold: Float = 1.0f
+        minScoreThreshold: Float = 1.0f,
+        userProfile: AiUserProfile? = null,
+        feedbackProfile: AiFeedbackProfile? = null
     ): List<ScoredRecord> {
         val cleanQuery = query.lowercase(Locale.ROOT).replace('ё', 'е').trim()
         val tokens = cleanQuery.split(Regex("[^\\p{L}\\p{N}]+"))
@@ -210,6 +212,43 @@ class MultiDomainSearchEngine {
             if (record.fields["favorite"] == "true") {
                 score += 2.0f
                 reasons += "В избранном"
+            }
+
+            // 9. Personal Profile Match Boost
+            if (userProfile != null && userProfile.isProfileEnabled) {
+                userProfile.favoriteSpecies.forEach { fav ->
+                    val normFav = fav.lowercase(Locale.ROOT).replace('ё', 'е').trim()
+                    if (normFav.isNotBlank() && (normTitle.contains(normFav) || normBody.contains(normFav))) {
+                        score += 3.5f
+                        reasons += "Избранный вид профиля: $fav"
+                    }
+                }
+                userProfile.preferredGearCategories.forEach { pgc ->
+                    val normPgc = pgc.lowercase(Locale.ROOT).replace('ё', 'е').trim()
+                    if (normPgc.isNotBlank() && (normTitle.contains(normPgc) || normBody.contains(normPgc))) {
+                        score += 2.5f
+                        reasons += "Предпочитаемое снаряжение: $pgc"
+                    }
+                }
+            }
+
+            // 10. Adaptive Feedback Multiplier
+            if (feedbackProfile != null) {
+                var maxMultiplier = 1.0f
+                tokens.forEach { tok ->
+                    val m = feedbackProfile.topicMultiplier(tok)
+                    if (Math.abs(m - 1.0f) > Math.abs(maxMultiplier - 1.0f)) {
+                        maxMultiplier = m
+                    }
+                }
+                if (maxMultiplier != 1.0f) {
+                    score *= maxMultiplier
+                    if (maxMultiplier > 1.0f) {
+                        reasons += "Повышено на основе ваших оценок (+${((maxMultiplier - 1.0f) * 100).toInt()}%)"
+                    } else if (maxMultiplier < 1.0f) {
+                        reasons += "Понижено на основе ваших оценок"
+                    }
+                }
             }
 
             if (score >= minScoreThreshold) {
