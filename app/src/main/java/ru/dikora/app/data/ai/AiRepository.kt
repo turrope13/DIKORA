@@ -194,19 +194,6 @@ class AiRepository(
         val analytics = CrossDomainAnalyticsEngine()
         return analytics.generateReport(context.records, snapshot.preferences.userProfile)
     }
-        val now = maxOf(System.currentTimeMillis(), conversation.contextResetAt ?: 0L)
-        val user = AiMessage(role = AiMessageRole.USER, text = question, createdAt = now)
-        val answerText = answer.text + if (answer.insufficientData) "\n\nОграничение: данных мало или результат неполный; не делай уверенный вывод." else ""
-        val response = AiMessage(role = AiMessageRole.ASSISTANT, text = sanitizeAiText(answerText, AiStorage.MAX_MESSAGE_LENGTH), createdAt = now + 1,
-            sources = answer.sources.take(AiStorage.MAX_SOURCES), evidenceSummary = sanitizeAiText(answer.evidenceSummary, 500), actionDraft = answer.actionDraft)
-        return storage.update { latest ->
-            val current = latest.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог удалён до сохранения ответа.")
-            require(current.messages == conversation.messages) { "Диалог изменился во время поиска. Перечитай его перед следующим запросом." }
-            val title = if (current.messages.isEmpty()) question.take(72).ifBlank { "Диалог AI" } else current.title
-            val updated = current.copy(title = title, updatedAt = maxOf(now + 1, current.updatedAt + 1L), context = current.context, messages = current.messages + user + response)
-            latest.copy(preferences = latest.preferences.copy(mode = mode), conversations = (latest.conversations.map { if (it.id == conversationId) updated else it }).sortedByDescending { it.updatedAt })
-        }
-    }
 
     suspend fun loadInsights(): Pair<List<AiAnswer>, List<String>> {
         val snapshot = (storage.load() as? AiLoadResult.Success)?.snapshot ?: return emptyList<AiAnswer>() to listOf("Не удалось прочитать настройки AI.")
