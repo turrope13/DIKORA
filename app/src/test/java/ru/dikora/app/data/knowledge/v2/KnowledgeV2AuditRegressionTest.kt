@@ -189,7 +189,7 @@ class KnowledgeV2AuditRegressionTest {
         val articleForEvidence = withCurrentNoSeasonEvidence(originalArticle.copy(regionScopes = listOf(noEndScope)))
         val evidence = noEndEditorialEvidence(articleForEvidence, noEndScope, source.id, "editor-1")
         val article = articleForEvidence.copy(
-            editorialScopeReview = originalArticle.editorialScopeReview?.copy(noEndDateEvidence = listOf(evidence))
+            editorialScopeReview = articleForEvidence.editorialScopeReview?.copy(noEndDateEvidence = listOf(evidence))
         )
         val approved = base.copy(articles = listOf(article), sources = listOf(source))
         assertEquals(

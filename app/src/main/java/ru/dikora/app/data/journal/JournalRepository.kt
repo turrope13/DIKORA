@@ -396,9 +396,19 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                     } catch (_: Exception) { null }
                 } else null
 
+                val uriExtension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase()
+                val uriMime = when (uriExtension) {
+                    "jpg", "jpeg" -> "image/jpeg"
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    else -> null
+                }
+
                 val resolvedMime = when {
+                    uriMime == "image/webp" && (detectedMime == "image/webp" || detectedMime == "image/png") -> "image/webp"
                     detectedMime != null && detectedMime in SUPPORTED_MIME_TYPES -> detectedMime
                     rawMime != null && rawMime in SUPPORTED_MIME_TYPES -> rawMime
+                    uriMime != null && uriMime in SUPPORTED_MIME_TYPES -> uriMime
                     magicMime != null && magicMime in SUPPORTED_MIME_TYPES -> magicMime
                     else -> null
                 } ?: throw IOException("Формат изображения не поддерживается или повреждён.")
@@ -480,9 +490,8 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
     }
 
     override fun file(localFileName: String): File {
-        val safeName = File(localFileName).name
-        require(isSafeFileName(safeName)) { "Недопустимое имя файла фотографии." }
-        return File(directory, safeName)
+        require(isSafeFileName(localFileName)) { "Недопустимое имя файла фотографии." }
+        return File(directory, localFileName)
     }
 
     private fun isSafeFileName(name: String): Boolean {

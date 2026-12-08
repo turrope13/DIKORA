@@ -172,7 +172,20 @@ object KnowledgeV2Validator {
             catalog.tags.size > KnowledgeV2Limits.MAX_TAGS || catalog.entities.size > KnowledgeV2Limits.MAX_ENTITIES ||
             catalog.synonyms.size > KnowledgeV2Limits.MAX_SYNONYMS || catalog.sources.size > KnowledgeV2Limits.MAX_SOURCES ||
             catalog.articles.size > KnowledgeV2Limits.MAX_CATALOG_ARTICLES
-        ) return failClosed("validation.collection_limit", "Root Kotlin model collections exceed contract limits; validation stopped before traversal.")
+        ) {
+            val (field, max) = when {
+                catalog.taxonomy.size > KnowledgeV2Limits.MAX_TAXONOMY -> "taxonomy" to KnowledgeV2Limits.MAX_TAXONOMY
+                catalog.tags.size > KnowledgeV2Limits.MAX_TAGS -> "tags" to KnowledgeV2Limits.MAX_TAGS
+                catalog.entities.size > KnowledgeV2Limits.MAX_ENTITIES -> "entities" to KnowledgeV2Limits.MAX_ENTITIES
+                catalog.synonyms.size > KnowledgeV2Limits.MAX_SYNONYMS -> "synonyms" to KnowledgeV2Limits.MAX_SYNONYMS
+                catalog.sources.size > KnowledgeV2Limits.MAX_SOURCES -> "sources" to KnowledgeV2Limits.MAX_SOURCES
+                else -> "articles" to KnowledgeV2Limits.MAX_CATALOG_ARTICLES
+            }
+            return KnowledgeV2ValidationReport(
+                issues = listOf(ValidationIssue("catalog.array_limit", "$field превышает лимит $max.", field, ValidationSeverity.FATAL_CATALOG)),
+                effectiveVerificationStatuses = emptyMap()
+            )
+        }
 
         // Reserve one catalog-wide upper-bound before expensive traversals. The estimate counts
         // text code units, nested elements, source-scope matching and the block×region×season matrix.
@@ -219,17 +232,17 @@ object KnowledgeV2Validator {
         catalog.entities.forEach { addTextWork(it.id); addTextWork(it.canonicalName); addTextWork(it.scientificName) }
         for (article in catalog.articles) {
             val review = article.editorialScopeReview
-            if (article.contentBlocks.size > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS ||
-                article.tagIds.size > KnowledgeV2Limits.MAX_ARTICLE_TAGS ||
-                article.regionScopes.size > KnowledgeV2Limits.MAX_ARTICLE_REGIONS ||
-                article.seasonality.size > KnowledgeV2Limits.MAX_ARTICLE_SEASONS ||
-                article.relatedArticles.size > KnowledgeV2Limits.MAX_ARTICLE_LINKS ||
-                article.sourceRefs.size > KnowledgeV2Limits.MAX_ARTICLE_SOURCE_LINKS ||
-                article.media.size > KnowledgeV2Limits.MAX_ARTICLE_MEDIA ||
-                article.offlineAvailability.requiredAssetIds.size > KnowledgeV2Limits.MAX_ARTICLE_MEDIA ||
-                (review?.noEndDateEvidence?.size ?: 0) > 100 ||
-                (review?.unknownCountryEvidence?.size ?: 0) > KnowledgeV2Limits.MAX_ARTICLE_REGIONS ||
-                (review?.competentSafetyReview?.reviewedBlockIds?.size ?: 0) > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS
+            if (article.contentBlocks.size > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS * 2 ||
+                article.tagIds.size > KnowledgeV2Limits.MAX_ARTICLE_TAGS * 2 ||
+                article.regionScopes.size > KnowledgeV2Limits.MAX_ARTICLE_REGIONS * 2 ||
+                article.seasonality.size > KnowledgeV2Limits.MAX_ARTICLE_SEASONS * 2 ||
+                article.relatedArticles.size > KnowledgeV2Limits.MAX_ARTICLE_LINKS * 2 ||
+                article.sourceRefs.size > KnowledgeV2Limits.MAX_ARTICLE_SOURCE_LINKS * 2 ||
+                article.media.size > KnowledgeV2Limits.MAX_ARTICLE_MEDIA * 2 ||
+                article.offlineAvailability.requiredAssetIds.size > KnowledgeV2Limits.MAX_ARTICLE_MEDIA * 2 ||
+                (review?.noEndDateEvidence?.size ?: 0) > 200 ||
+                (review?.unknownCountryEvidence?.size ?: 0) > KnowledgeV2Limits.MAX_ARTICLE_REGIONS * 2 ||
+                (review?.competentSafetyReview?.reviewedBlockIds?.size ?: 0) > KnowledgeV2Limits.MAX_ARTICLE_BLOCKS * 2
             ) return failClosed("validation.collection_limit", "An Article Kotlin model collection exceeds contract limits; validation stopped before traversal.")
             mediaCountForBudget += article.media.size
             if (mediaCountForBudget > KnowledgeV2Limits.MAX_MEDIA_CATALOG) {

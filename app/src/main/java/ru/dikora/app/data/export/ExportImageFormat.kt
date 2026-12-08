@@ -92,6 +92,10 @@ object ExportImageVerifier {
             source.open().buffered(MAX_FTYP_BOX_BYTES).use { detectFormat(it, length) }
         } catch (error: UnsupportedExportImageException) {
             throw error
+        } catch (error: EmptyExportPhotoException) {
+            throw error
+        } catch (error: MissingExportFileException) {
+            throw error
         } catch (error: IOException) {
             throw ExportSourceReadException("Не удалось прочитать структуру фотографии.", error)
         }

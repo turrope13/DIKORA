@@ -113,15 +113,27 @@ internal fun minimalV2Json(
     verificationStatus: String = "UNVERIFIED",
     blockJson: String = "{\"id\":\"b-main\",\"type\":\"paragraph\",\"text\":\"Example content.\"}",
     articleFields: String = ""
-): String = """
+): String {
+    val (directionId, subcatSlug, allowedTypes) = when (articleType) {
+        "SPECIES_PROFILE" -> Triple("direction:fauna", "fish", listOf("SPECIES_PROFILE", "IDENTIFICATION_GUIDE", "COMPARISON"))
+        "GEAR_GUIDE" -> Triple("direction:gear", "clothing", listOf("GEAR_GUIDE", "CHECKLIST", "COMPARISON"))
+        "SAFETY_GUIDE" -> Triple("direction:safety", "prevention", listOf("SAFETY_GUIDE", "CHECKLIST"))
+        "REGULATORY_GUIDE" -> Triple("direction:regulations", "fishing", listOf("REGULATORY_GUIDE", "CHECKLIST"))
+        "SEASONAL_OVERVIEW" -> Triple("direction:seasonal", "phenology", listOf("SEASONAL_OVERVIEW", "CHECKLIST"))
+        "COMPARISON" -> Triple("direction:flora", "identification", listOf("SPECIES_PROFILE", "IDENTIFICATION_GUIDE", "COMPARISON"))
+        else -> Triple("direction:methods", "checklists", listOf("PRACTICAL_GUIDE", "IDENTIFICATION_GUIDE", "CHECKLIST"))
+    }
+    val subcatId = "subcategory:${directionId.removePrefix("direction:")}.$subcatSlug"
+    val allowedTypesJson = allowedTypes.joinToString(",") { "\"$it\"" }
+    return """
     {
       "schemaVersion": 2,
       "revision": 1,
       "taxonomy": [{
-        "id": "direction:methods",
+        "id": "$directionId",
         "label": "Methods",
-        "subcategories": [{"id":"subcategory:methods.checklists","label":"Checklists"}],
-        "allowedArticleTypes": ["PRACTICAL_GUIDE", "IDENTIFICATION_GUIDE", "CHECKLIST"]
+        "subcategories": [{"id":"$subcatId","label":"Checklists"}],
+        "allowedArticleTypes": [$allowedTypesJson]
       }],
       "tags": [{"id":"tag:example","label":"Example"}],
       "entities": [{"id":"concept:example","entityType":"CONCEPT","canonicalName":"Example concept","scientificName":null}],
@@ -133,8 +145,8 @@ internal fun minimalV2Json(
         "title":"Example guide",
         "summary":"A short example summary.",
         "contentBlocks":[$blockJson],
-        "primaryCategoryId":"direction:methods",
-        "subcategoryId":"subcategory:methods.checklists",
+        "primaryCategoryId":"$directionId",
+        "subcategoryId":"$subcatId",
         "tagIds":["tag:example"],
         "canonicalEntityId":"concept:example",
         "regionScopes":[],
@@ -152,6 +164,7 @@ internal fun minimalV2Json(
       }]
     }
 """.trimIndent()
+}
 
 internal fun editorialConfirmation(
     article: Article,

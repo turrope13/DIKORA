@@ -156,11 +156,11 @@ class KnowledgeCollectionRepositoryTest {
         val first = repository.createCollection("Удаляемая").valueOrThrow()
         val other = repository.createCollection("Остаётся").valueOrThrow()
         repository.addArticle(first.id, "article").valueOrThrow()
-        repository.addArticle(other.id, "unresolved-id").valueOrThrow()
+        val otherUpdated = repository.addArticle(other.id, "unresolved-id").valueOrThrow()
 
         repository.deleteCollection(first.id).valueOrThrow()
 
-        assertEquals(listOf(other), repository.getAllCollections().valueOrThrow())
+        assertEquals(listOf(otherUpdated), repository.getAllCollections().valueOrThrow())
         assertEquals(personalJson, personalPreferences.getString("personal_v1", null))
     }
 

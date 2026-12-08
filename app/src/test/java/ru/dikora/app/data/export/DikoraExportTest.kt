@@ -173,7 +173,9 @@ class DikoraExportTest {
     @Test fun rejectsAttachmentSetThatDoesNotMatchRecordJsonAndManifest() {
         val temp = Files.createTempFile("dikora-path-mismatch", ".jpg").toFile().apply { writeBytes(jpegBytes()) }
         try {
-            val mismatched = record(listOf(attachment(temp, "photos/0002.jpg")))
+            val mismatched = record(listOf(attachment(temp, "photos/0002.jpg"))).copy(
+                json = "{\"name\":\"Пример\",\"photos\":[{\"path\":\"photos/0001.jpg\",\"mimeType\":\"image/jpeg\"}]}"
+            )
             runCatching { DikoraExportFormat.preflight(mismatched) }
                 .onSuccess { throw AssertionError("expected record/manifest path mismatch") }
         } finally { temp.delete() }
