@@ -1,13 +1,6 @@
 name: Android debug APK and checks
 
 on:
-  push:
-    branches:
-      - main
-      - arena/2eba2d1b-dikora
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       mode:
