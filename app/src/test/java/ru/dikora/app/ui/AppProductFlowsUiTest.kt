@@ -347,8 +347,8 @@ class AppProductFlowsUiTest {
         assertEquals(2, snapshot.items.size)
         // 4 built-in preset kits + 1 custom multiKit = 5 kits total
         assertEquals(5, snapshot.kits.size)
-        assertEquals(1, snapshot.kits.count { !it.isPreset })
-        assertEquals(multiKit.id, snapshot.kits.first { !it.isPreset }.id)
+        assertEquals(1, snapshot.kits.count { !it.isBuiltIn })
+        assertEquals(multiKit.id, snapshot.kits.first { !it.isBuiltIn }.id)
     }
 
     @Test
