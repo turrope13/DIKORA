@@ -44,23 +44,16 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Set up Android SDK, NDK and CMake
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install Android Platform 35, Build Tools, NDK and CMake
         run: |
           set -e
-          echo "=== Verifying Android SDK ==="
-          if [ -z "$ANDROID_SDK_ROOT" ]; then
-            export ANDROID_SDK_ROOT="/usr/local/lib/android/sdk"
-          fi
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH"
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> $GITHUB_PATH
-          echo "$ANDROID_SDK_ROOT/platform-tools" >> $GITHUB_PATH
-
-          echo "=== Accepting SDK licenses ==="
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-
           echo "=== Installing required SDK platforms, build-tools, cmake and NDK ==="
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;26.3.11579264"
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;26.3.11579264"
 
           TARGET_NDK="$ANDROID_SDK_ROOT/ndk/26.3.11579264"
           if [ ! -d "$TARGET_NDK" ]; then
@@ -68,9 +61,6 @@ jobs:
             exit 1
           fi
           echo "ANDROID_NDK_ROOT=$TARGET_NDK" >> $GITHUB_ENV
-
-          echo "=== Setting up local.properties ==="
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           echo "ndk.dir=$TARGET_NDK" >> local.properties
           cat local.properties
 
@@ -85,12 +75,29 @@ jobs:
 
       - name: Execute Build Pipeline (Unit Tests -> Lint -> Assemble Debug APK)
         run: |
-          set -e
-          echo "=== Running Single Gradle Invocation ==="
+          mkdir -p "$RUNNER_TEMP"
+          set +e
           ./gradlew --no-daemon --stacktrace --console=plain \
             :app:testDebugUnitTest \
             :app:lintDebug \
-            :app:assembleDebug
+            :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
+          BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+
+          if [ "$BUILD_EXIT" -ne 0 ]; then
+            echo "::error title=Gradle Build Failed::Gradle returned exit code $BUILD_EXIT"
+            grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/gradle-build.log" | tail -n 35 | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/}
+              line=${line//$'\n'/'%0A'}
+              echo "::error title=Gradle Diagnostics::$line"
+            done
+            echo "### Gradle Build Log Tail" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            tail -n 80 "$RUNNER_TEMP/gradle-build.log" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            exit "$BUILD_EXIT"
+          fi
 
       - name: Verify APK Integrity, JNI, Signature and Metadata
         run: |
