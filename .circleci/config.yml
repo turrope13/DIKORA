@@ -1,0 +1,217 @@
+version: 2.1
+
+jobs:
+  build-android-debug:
+    docker:
+      - image: cimg/android:2024.12
+    resource_class: large
+    working_directory: ~/repo
+    environment:
+      JVM_OPTS: -Xmx2048m
+      GRADLE_OPTS: -Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.jvmargs="-Xmx2048m -XX:+HeapDumpOnOutOfMemoryError"
+      PACKAGE_NAME: ru.dikora.app
+    steps:
+      - checkout
+
+      - run:
+          name: Verify System Environment and Toolchains
+          command: |
+            echo "=== Checking OS and Host Architecture ==="
+            uname -a
+            java -version
+            cmake --version || true
+
+      - run:
+          name: Setup and Verify Android SDK, NDK and CMake
+          command: |
+            set -e
+            echo "=== Setting up Android SDK Environment ==="
+            if [ -z "$ANDROID_SDK_ROOT" ]; then
+              if [ -d "$HOME/android-sdk" ]; then
+                export ANDROID_SDK_ROOT="$HOME/android-sdk"
+              elif [ -d "/home/circleci/android-sdk" ]; then
+                export ANDROID_SDK_ROOT="/home/circleci/android-sdk"
+              elif [ -d "/opt/android-sdk" ]; then
+                export ANDROID_SDK_ROOT="/opt/android-sdk"
+              fi
+            fi
+            echo "Using ANDROID_SDK_ROOT: $ANDROID_SDK_ROOT"
+            export ANDROID_HOME="$ANDROID_SDK_ROOT"
+
+            echo "=== Accepting Android SDK Licenses ==="
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+            echo "=== Verifying / Installing Android Platform 35 ==="
+            if [ ! -d "$ANDROID_SDK_ROOT/platforms/android-35" ]; then
+              sdkmanager "platforms;android-35"
+            fi
+            echo "VERIFIED: Android Platform 35 is present."
+
+            echo "=== Verifying / Installing Build Tools 35.0.0 ==="
+            if [ ! -d "$ANDROID_SDK_ROOT/build-tools/35.0.0" ]; then
+              sdkmanager "build-tools;35.0.0"
+            fi
+            echo "VERIFIED: Build Tools 35.0.0 is present."
+
+            echo "=== Verifying / Installing CMake 3.22.1 ==="
+            if [ ! -d "$ANDROID_SDK_ROOT/cmake/3.22.1" ]; then
+              sdkmanager "cmake;3.22.1"
+            fi
+            echo "VERIFIED: CMake 3.22.1 is present."
+
+            echo "=== Verifying / Installing NDK 26.3.11579264 ==="
+            TARGET_NDK_DIR="$ANDROID_SDK_ROOT/ndk/26.3.11579264"
+            if [ ! -d "$TARGET_NDK_DIR" ]; then
+              echo "Installing NDK 26.3.11579264..."
+              sdkmanager "ndk;26.3.11579264"
+            fi
+            if [ ! -d "$TARGET_NDK_DIR" ]; then
+              echo "ERROR: NDK 26.3.11579264 was not found at $TARGET_NDK_DIR"
+              exit 1
+            fi
+            echo "VERIFIED: NDK 26.3.11579264 is present."
+
+            echo "=== Writing local.properties ==="
+            echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+            echo "ndk.dir=$TARGET_NDK_DIR" >> local.properties
+            cat local.properties
+
+      - restore_cache:
+          name: Restore Gradle Cache
+          keys:
+            - gradle-v1-{{ checksum "build.gradle.kts" }}-{{ checksum "app/build.gradle.kts" }}-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}
+            - gradle-v1-{{ checksum "build.gradle.kts" }}-{{ checksum "app/build.gradle.kts" }}-
+            - gradle-v1-
+
+      - run:
+          name: Verify Official Gradle Wrapper 8.9
+          command: |
+            set -e
+            echo "=== Verifying Gradle Wrapper Files ==="
+            if [ ! -f "./gradlew" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.jar" ] || [ ! -f "./gradle/wrapper/gradle-wrapper.properties" ]; then
+              echo "ERROR: Official Gradle Wrapper files are missing!"
+              exit 1
+            fi
+            chmod +x ./gradlew
+            ./gradlew --version
+
+      - run:
+          name: Run Unit Tests, Android Lint and Assemble Debug APK
+          command: |
+            set -e
+            echo "=== Running Full Build Pipeline (:app:testDebugUnitTest :app:lintDebug :app:assembleDebug) ==="
+            ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --stacktrace --console=plain
+
+      - save_cache:
+          name: Save Gradle Cache
+          paths:
+            - ~/.gradle/caches
+            - ~/.gradle/wrapper
+          key: gradle-v1-{{ checksum "build.gradle.kts" }}-{{ checksum "app/build.gradle.kts" }}-{{ checksum "gradle/wrapper/gradle-wrapper.properties" }}
+
+      - run:
+          name: Deep APK Integrity, JNI and Package Verification
+          command: |
+            set -e
+            echo "=== Verifying APK Artifact ==="
+            APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
+            if [ ! -f "$APK_FILE" ]; then
+              echo "ERROR: APK not found at $APK_FILE"
+              exit 1
+            fi
+
+            FILE_SIZE=$(wc -c < "$APK_FILE" | tr -d ' ')
+            FILE_SIZE_MB=$(echo "scale=2; $FILE_SIZE / 1048576" | bc 2>/dev/null || echo "$((FILE_SIZE / 1048576))")
+            echo "APK Size: $FILE_SIZE bytes (~$FILE_SIZE_MB MB)"
+
+            if [ "$FILE_SIZE" -lt 1000000 ]; then
+              echo "ERROR: APK size ($FILE_SIZE bytes) is suspiciously small (< 1 MB)!"
+              exit 1
+            fi
+
+            echo "=== Calculating SHA-256 Checksum ==="
+            sha256sum "$APK_FILE" | tee apk-sha256.txt
+
+            echo "=== Verifying ZIP container structure ==="
+            if ! unzip -t "$APK_FILE" >/dev/null 2>&1; then
+              echo "ERROR: APK ZIP container corrupted!"
+              exit 1
+            fi
+            echo "APK archive structure: VALID"
+
+            echo "=== Inspecting JNI shared libraries in APK ==="
+            unzip -l "$APK_FILE" | grep -E "lib/.*\.so" || true
+            if ! unzip -l "$APK_FILE" | grep -q "lib/arm64-v8a/libdikora_llama_jni.so"; then
+              echo "ERROR: lib/arm64-v8a/libdikora_llama_jni.so was not found in APK package!"
+              exit 1
+            fi
+            echo "VERIFIED: lib/arm64-v8a/libdikora_llama_jni.so is present!"
+
+            echo "=== Verifying APK Signature ==="
+            APKSIGNER_BIN=$(find "$ANDROID_SDK_ROOT/build-tools" -name "apksigner" 2>/dev/null | sort -r | head -n 1)
+            if [ -n "$APKSIGNER_BIN" ] && [ -x "$APKSIGNER_BIN" ]; then
+              echo "Using apksigner: $APKSIGNER_BIN"
+              "$APKSIGNER_BIN" verify --verbose "$APK_FILE"
+            fi
+
+            echo "=== Inspecting Package Manifest and Versions ==="
+            AAPT_BIN=$(find "$ANDROID_SDK_ROOT/build-tools" -name "aapt" 2>/dev/null | sort -r | head -n 1)
+            if [ -n "$AAPT_BIN" ] && [ -x "$AAPT_BIN" ]; then
+              echo "Using AAPT: $AAPT_BIN"
+              "$AAPT_BIN" dump badging "$APK_FILE" | grep -E "package: name=|versionCode=|versionName=|sdkVersion:|targetSdkVersion:" || true
+            fi
+
+            echo "=== Creating Release Copy ==="
+            cp "$APK_FILE" "app/build/outputs/apk/debug/DIKORA-1.1.0-debug.apk"
+
+      - run:
+          name: Deliver APK to Dropbox
+          command: |
+            echo "=== Autonomous Dropbox Delivery ==="
+            RELEASE_APK="app/build/outputs/apk/debug/DIKORA-1.1.0-debug.apk"
+            if [ -n "$DROPBOX_ACCESS_TOKEN" ]; then
+              echo "Uploading $RELEASE_APK to Dropbox path: /DIKORA/releases/1.1.0/DIKORA-1.1.0-debug.apk..."
+              HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST https://content.dropboxapi.com/2/files/upload \
+                --header "Authorization: Bearer $DROPBOX_ACCESS_TOKEN" \
+                --header "Dropbox-API-Arg: {\"path\": \"/DIKORA/releases/1.1.0/DIKORA-1.1.0-debug.apk\", \"mode\": \"overwrite\", \"autorename\": false, \"mute\": false}" \
+                --header "Content-Type: application/octet-stream" \
+                --data-binary @"$RELEASE_APK")
+
+              if [ "$HTTP_CODE" -eq 200 ]; then
+                echo "SUCCESS: DIKORA-1.1.0-debug.apk delivered to Dropbox!"
+              else
+                echo "WARNING: Dropbox upload returned HTTP status $HTTP_CODE"
+              fi
+            else
+              echo "NOTICE: DROPBOX_ACCESS_TOKEN is not configured in CircleCI Project Settings."
+              echo "APK is securely preserved in CircleCI Build Artifacts and available for immediate download."
+            fi
+
+      - store_test_results:
+          path: app/build/test-results
+
+      - store_artifacts:
+          path: app/build/outputs/apk/debug/DIKORA-1.1.0-debug.apk
+          destination: DIKORA-1.1.0-debug.apk
+
+      - store_artifacts:
+          path: app/build/outputs/apk/debug/app-debug.apk
+          destination: app-debug.apk
+
+      - store_artifacts:
+          path: apk-sha256.txt
+          destination: apk-sha256.txt
+
+      - store_artifacts:
+          path: app/build/reports
+          destination: reports
+
+workflows:
+  version: 2
+  dikora-android-pipeline:
+    jobs:
+      - build-android-debug:
+          filters:
+            branches:
+              only:
+                - arena/2eba2d1b-dikora
