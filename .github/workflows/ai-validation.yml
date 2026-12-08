@@ -1,0 +1,218 @@
+name: Android AI Validation — Tests and Lint (No APK)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dikora-ai-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-ai-tests-and-lint:
+    name: Run Unit Tests and Android Lint (No APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install Android Platform, Build Tools, Pinned NDK and CMake
+        run: |
+          echo "=== Installing Android SDK platform-35, build-tools 35.0.0, NDK 26.3.11579264 and CMake 3.22.1 ==="
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+
+      - name: Prepare Gradle launcher
+        shell: bash
+        run: |
+          printf '%s\n' '#!/usr/bin/env sh' 'exec gradle "$@"' > ./gradlew
+          chmod +x ./gradlew
+
+      - name: Verify Gradle task graph (ensure NO assemble or APK task is invoked)
+        shell: bash
+        run: |
+          echo "=== Verifying Gradle tasks to ensure NO APK is packaged ==="
+          if ./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug | grep -iE '(:app:assemble|:app:bundle|:app:package(Debug|Release))'; then
+            echo "::error::Assemble, bundle or package task detected in task graph!"
+            exit 1
+          else
+            echo "CONFIRMED: Task graph contains only unit test and lint verification. Zero APK/AAB tasks."
+          fi
+
+      - name: Run Unit Tests (:app:testDebugUnitTest)
+        id: unit_tests
+        shell: bash
+        run: |
+          echo "=== Executing :app:testDebugUnitTest ==="
+          mkdir -p "$RUNNER_TEMP/logs"
+          set +e
+          ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace --console=plain > "$RUNNER_TEMP/logs/testDebugUnitTest.log" 2>&1
+          test_exit=$?
+          set -e
+          echo "TEST_EXIT_CODE=$test_exit" >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/logs/testDebugUnitTest.log" | tail -n 100
+
+      - name: Parse and Report Unit Test Results
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import glob
+          import xml.etree.ElementTree as ET
+
+          xml_files = glob.glob("app/build/test-results/testDebugUnitTest/*.xml")
+          total_tests = 0
+          total_failures = 0
+          total_errors = 0
+          total_skipped = 0
+          failed_cases = []
+
+          for f in xml_files:
+              try:
+                  tree = ET.parse(f)
+                  root = tree.getroot()
+                  total_tests += int(root.attrib.get('tests', 0))
+                  total_failures += int(root.attrib.get('failures', 0))
+                  total_errors += int(root.attrib.get('errors', 0))
+                  total_skipped += int(root.attrib.get('skipped', 0))
+                  for testcase in root.findall('testcase'):
+                      failure = testcase.find('failure')
+                      error = testcase.find('error')
+                      if failure is not None or error is not None:
+                          classname = testcase.attrib.get('classname', 'unknown')
+                          name = testcase.attrib.get('name', 'unknown')
+                          msg = (failure.attrib.get('message') if failure is not None else error.attrib.get('message', ''))
+                          failed_cases.append(f"{classname}#{name}: {msg}")
+              except Exception as e:
+                  print(f"Error parsing {f}: {e}")
+
+          passed = total_tests - (total_failures + total_errors + total_skipped)
+          print(f"==================================================")
+          print(f"UNIT TEST SUMMARY:")
+          print(f"Total tests:   {total_tests}")
+          print(f"Passed tests:  {passed}")
+          print(f"Failed tests:  {total_failures + total_errors}")
+          print(f"Skipped tests: {total_skipped}")
+          print(f"==================================================")
+          if failed_cases:
+              print("FAILED TEST CASES:")
+              for fc in failed_cases:
+                  print(f"  - {fc}")
+              print(f"==================================================")
+          PY
+
+      - name: Run Android Lint (:app:lintDebug)
+        id: android_lint
+        shell: bash
+        run: |
+          echo "=== Executing :app:lintDebug ==="
+          set +e
+          ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain > "$RUNNER_TEMP/logs/lintDebug.log" 2>&1
+          lint_exit=$?
+          set -e
+          echo "LINT_EXIT_CODE=$lint_exit" >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/logs/lintDebug.log" | tail -n 100
+
+      - name: Parse and Report Android Lint Results
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          lint_xml = "app/build/reports/lint-results-debug.xml"
+          if os.path.exists(lint_xml):
+              try:
+                  tree = ET.parse(lint_xml)
+                  root = tree.getroot()
+                  issues = root.findall('issue')
+                  errors = [i for i in issues if i.attrib.get('severity') in ('Error', 'Fatal')]
+                  warnings = [i for i in issues if i.attrib.get('severity') == 'Warning']
+                  print(f"==================================================")
+                  print(f"LINT SUMMARY:")
+                  print(f"Total issues:   {len(issues)}")
+                  print(f"Errors/Fatal:   {len(errors)}")
+                  print(f"Warnings:       {len(warnings)}")
+                  print(f"==================================================")
+                  if errors:
+                      print("LINT ERRORS:")
+                      for err in errors[:20]:
+                          print(f"  [{err.attrib.get('id')}] {err.attrib.get('message')} at {err.find('location').attrib.get('file', '') if err.find('location') is not None else ''}")
+                  if warnings:
+                      print("LINT TOP WARNINGS:")
+                      for w in warnings[:10]:
+                          print(f"  [{w.attrib.get('id')}] {w.attrib.get('message')}")
+                  print(f"==================================================")
+              except Exception as e:
+                  print(f"Error parsing lint XML: {e}")
+          else:
+              print(f"Lint XML report not found at {lint_xml}")
+          PY
+
+      - name: Confirm ZERO APK or AAB files created
+        shell: bash
+        run: |
+          echo "=== Verifying that NO APK or AAB was packaged ==="
+          if [ -d "app/build/outputs" ]; then
+            APKS=$(find app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \) || true)
+            if [ -n "$APKS" ]; then
+              echo "::error::CRITICAL VIOLATION: APK or AAB was created!"
+              echo "$APKS"
+              exit 1
+            fi
+          fi
+          echo "CONFIRMED: Zero APK or AAB binaries exist in app/build/outputs."
+
+      - name: Package Diagnostics and Reports
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p artifacts/reports
+          if [ -d "app/build/reports" ]; then
+            cp -r app/build/reports/* artifacts/reports/ 2>/dev/null || true
+          fi
+          if [ -d "$RUNNER_TEMP/logs" ]; then
+            mkdir -p artifacts/logs
+            cp -r "$RUNNER_TEMP/logs"/* artifacts/logs/ 2>/dev/null || true
+          fi
+
+      - name: Upload Test and Lint Diagnostics Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dikora-ai-validation-reports
+          path: artifacts/
+          retention-days: 14
+
+      - name: Verify Final Step Status
+        shell: bash
+        run: |
+          if [ "$TEST_EXIT_CODE" != "0" ]; then
+            echo "::error::Unit tests failed with exit code $TEST_EXIT_CODE"
+            exit "$TEST_EXIT_CODE"
+          fi
+          if [ "$LINT_EXIT_CODE" != "0" ]; then
+            echo "::error::Android Lint failed with exit code $LINT_EXIT_CODE"
+            exit "$LINT_EXIT_CODE"
+          fi
+          echo "SUCCESS: All Unit Tests and Android Lint checks passed cleanly!"
