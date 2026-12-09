@@ -1455,43 +1455,45 @@ private fun KnowledgeArticleCard(
     onOpen: () -> Unit,
     onFavorite: (Boolean) -> Unit
 ) {
-    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column {
-            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 5.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    onClick = onOpen,
-                    shape = DikoraTokens.controlRadius,
-                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f)
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = DikoraTokens.cardRadius,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(shape = DikoraTokens.controlRadius, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Icon(categoryIcon(entry.article.category), null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(12.dp).size(24.dp))
+                }
+                Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
+                    Text(entry.article.category.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(entry.article.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                IconButton(
+                    enabled = personalWritable,
+                    onClick = { onFavorite(!entry.personal.isFavorite) },
+                    modifier = Modifier.semantics { contentDescription = if (entry.personal.isFavorite) "Удалить из избранного" else "Добавить в избранное" }
                 ) {
-                    Icon(categoryIcon(entry.article.category), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(10.dp).size(22.dp))
+                    Text(if (entry.personal.isFavorite) "★" else "☆", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                 }
-                Column(Modifier.weight(1f).clickable(onClick = onOpen).padding(horizontal = 11.dp)) {
-                    Text("${entry.article.category.materialType().label.uppercase(Locale("ru"))} · ${entry.article.category.label.uppercase(Locale("ru"))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(entry.article.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(entry.article.summary, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        entry.article.sourceStatus.userFacingLabel(),
-                        modifier = Modifier.padding(top = 5.dp),
+            }
+            Column(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(entry.article.summary, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                val verified = entry.article.sourceStatus == KnowledgeSourceStatus.VERIFIED
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (verified) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(entry.article.sourceStatus.userFacingLabel(), modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (entry.article.sourceStatus == KnowledgeSourceStatus.VERIFIED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        entry.article.verifiedAt?.let { "Дата последней проверки: ${formatKnowledgeDate(it)}" } ?: "Дата проверки не указана",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (entry.article.regionalNotes.isNotBlank()) {
-                        Text("Регион: ${entry.article.regionalNotes}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (entry.article.seasonalNotes.isNotBlank()) {
-                        Text("Сезон: ${entry.article.seasonalNotes}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (entry.article.isArchived) Text("Архивная версия", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        color = if (verified) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(enabled = personalWritable, onClick = { onFavorite(!entry.personal.isFavorite) }) {
-                    Text(if (entry.personal.isFavorite) "★" else "☆", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                }
+                if (entry.article.isArchived) Text("Архивная версия", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+                if (entry.article.isOfflineAvailable) Text("Доступно офлайн", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.End)) {
+                Text("Читать статью")
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
             }
             LocalExportButton(
                 request = ru.dikora.app.data.export.LocalExportRequest("KNOWLEDGE", "PERSONAL_RECORD", entry.article.id, "KNOWLEDGE-${entry.article.id}")
