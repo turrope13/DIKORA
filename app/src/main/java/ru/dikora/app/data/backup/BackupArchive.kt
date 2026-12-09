@@ -841,7 +841,7 @@ class BackupArchiveManager(private val context: Context) {
                 val rawPlacesStr = mapObj.optJSONObject("stores")?.optJSONObject("dikora_local")
                     ?.optJSONObject("saved_places")?.optString("value")?.takeIf(String::isNotBlank)
                     ?: mapObj.optJSONObject("stores")?.optString("dikora_local")
-                        ?.let { runCatching { JSONObject(it).optString("saved_places") }.getOrNull() }
+                        ?.let { runCatching { JSONObject(it).optString("saved_places") }.getOrNull() }?.takeIf(String::isNotBlank)
                 val rawPlaces = if (rawPlacesStr != null) {
                     JSONArray(rawPlacesStr)
                 } else {
@@ -917,7 +917,7 @@ class BackupArchiveManager(private val context: Context) {
                 val snapshotStr = gearObj.optJSONObject("stores")?.optJSONObject("dikora_gear")
                     ?.optJSONObject("snapshot_v1")?.optString("value")?.takeIf(String::isNotBlank)
                     ?: gearObj.optJSONObject("stores")?.optString("dikora_gear")
-                        ?.let { runCatching { JSONObject(it).optString("snapshot_v1") }.getOrNull() }
+                        ?.let { runCatching { JSONObject(it).optString("snapshot_v1") }.getOrNull() }?.takeIf(String::isNotBlank)
                     ?: gearObj.optJSONObject("snapshot")?.toString()
                 if (snapshotStr != null && snapshotStr.isNotBlank()) {
                     val snapObj = JSONObject(snapshotStr)
@@ -1025,7 +1025,7 @@ class BackupArchiveManager(private val context: Context) {
                 val rawPlansStr = planObj.optJSONObject("stores")?.optJSONObject("dikora_planner")
                     ?.optJSONObject("plans_v1")?.optString("value")?.takeIf(String::isNotBlank)
                     ?: planObj.optJSONObject("stores")?.optString("dikora_planner")
-                        ?.let { runCatching { JSONObject(it).optString("plans_v1") }.getOrNull() }
+                        ?.let { runCatching { JSONObject(it).optString("plans_v1") }.getOrNull() }?.takeIf(String::isNotBlank)
                     ?: planObj.optJSONArray("plans")?.toString()
                 if (rawPlansStr != null && rawPlansStr.isNotBlank()) {
                     val plansArr = JSONArray(rawPlansStr)
@@ -1253,7 +1253,7 @@ class BackupArchiveManager(private val context: Context) {
                 val rawWeatherStr = wObj.optJSONObject("stores")?.optJSONObject("dikora_weather")
                     ?.optJSONObject("weather_v1")?.optString("value")?.takeIf(String::isNotBlank)
                     ?: wObj.optJSONObject("stores")?.optString("dikora_weather")
-                        ?.let { runCatching { JSONObject(it).optString("weather_v1") }.getOrNull() }
+                        ?.let { runCatching { JSONObject(it).optString("weather_v1") }.getOrNull() }?.takeIf(String::isNotBlank)
                 if (rawWeatherStr != null && rawWeatherStr.isNotBlank()) {
                     val weatherStorage = SharedPreferencesWeatherStorage(context)
                     val incomingJson = JSONObject(rawWeatherStr)
@@ -1325,7 +1325,7 @@ class BackupArchiveManager(private val context: Context) {
                 val rawSafetyStr = sObj.optJSONObject("stores")?.optJSONObject("dikora_safety")
                     ?.optJSONObject("safety_v1")?.optString("value")?.takeIf(String::isNotBlank)
                     ?: sObj.optJSONObject("stores")?.optString("dikora_safety")
-                        ?.let { runCatching { JSONObject(it).optString("safety_v1") }.getOrNull() }
+                        ?.let { runCatching { JSONObject(it).optString("safety_v1") }.getOrNull() }?.takeIf(String::isNotBlank)
                 if (rawSafetyStr != null && rawSafetyStr.isNotBlank()) {
                     val safetyStorage = SharedPreferencesSafetyStorage(context)
                     val incomingJson = JSONObject(rawSafetyStr)
@@ -1402,7 +1402,7 @@ class BackupArchiveManager(private val context: Context) {
                 val rawCommunityStr = cObj.optJSONObject("stores")?.optJSONObject("dikora_community")
                     ?.optJSONObject("community_v1")?.optString("value")?.takeIf(String::isNotBlank)
                     ?: cObj.optJSONObject("stores")?.optString("dikora_community")
-                        ?.let { runCatching { JSONObject(it).optString("community_v1") }.getOrNull() }
+                        ?.let { runCatching { JSONObject(it).optString("community_v1") }.getOrNull() }?.takeIf(String::isNotBlank)
                 if (rawCommunityStr != null && rawCommunityStr.isNotBlank()) {
                     val communityStorage = SharedPreferencesCommunityStorage(context)
                     val incomingJson = JSONObject(rawCommunityStr)
@@ -1476,7 +1476,7 @@ class BackupArchiveManager(private val context: Context) {
                 val rawAiStr = aiObj.optJSONObject("stores")?.optJSONObject("dikora_ai")
                     ?.optJSONObject("ai_snapshot_v1")?.optString("value")?.takeIf(String::isNotBlank)
                     ?: aiObj.optJSONObject("stores")?.optString("dikora_ai")
-                        ?.let { runCatching { JSONObject(it).optString("ai_snapshot_v1") }.getOrNull() }
+                        ?.let { runCatching { JSONObject(it).optString("ai_snapshot_v1") }.getOrNull() }?.takeIf(String::isNotBlank)
                 if (rawAiStr != null && rawAiStr.isNotBlank()) {
                     val aiStorage = SharedPreferencesAiStorage(context)
                     val incomingJson = JSONObject(rawAiStr)
@@ -1524,7 +1524,7 @@ class BackupArchiveManager(private val context: Context) {
                 val rawPersonalStr = kObj.optJSONObject("stores")?.optJSONObject("dikora_knowledge_personal")
                     ?.optJSONObject("personal_v1")?.optString("value")?.takeIf(String::isNotBlank)
                     ?: kObj.optJSONObject("stores")?.optString("dikora_knowledge_personal")
-                        ?.let { runCatching { JSONObject(it).optString("personal_v1") }.getOrNull() }
+                        ?.let { runCatching { JSONObject(it).optString("personal_v1") }.getOrNull() }?.takeIf(String::isNotBlank)
                 if (rawPersonalStr != null && rawPersonalStr.isNotBlank()) {
                     val pArr = JSONArray(rawPersonalStr)
                     val incomingRecords = mutableListOf<KnowledgePersonalRecord>()
@@ -1644,7 +1644,7 @@ class BackupArchiveManager(private val context: Context) {
         }
 
         return BackupRestoreOutcome(
-            isSuccess = warnings.isEmpty(),
+            isSuccess = true,
             mode = mode,
             preRestoreBackupPath = safetyBackupPath,
             placesRestored = placesCount,
