@@ -32,8 +32,12 @@ import ru.dikora.app.data.gear.GearLoadResult
 import ru.dikora.app.data.gear.GearSnapshot
 import ru.dikora.app.data.gear.SharedPreferencesGearStorage
 import ru.dikora.app.data.journal.JournalDatabase
-import ru.dikora.app.data.journal.PlaceVisitLoadResult
-import ru.dikora.app.data.journal.PlaceVisitStore
+import ru.dikora.app.data.PlaceVisitLoadResult
+import ru.dikora.app.data.PlaceVisitStore
+import ru.dikora.app.data.weather.WeatherLoadResult
+import ru.dikora.app.data.safety.SafetyLoadResult
+import ru.dikora.app.data.community.CommunityLoadResult
+import ru.dikora.app.data.ai.AiLoadResult
 import ru.dikora.app.data.knowledge.KnowledgePersonalRecord
 import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgePersonalStorage
 import ru.dikora.app.data.planner.PlannerLoadResult
@@ -1178,22 +1182,22 @@ class BackupArchiveTest {
         assertTrue(tripLinks.getString("trip_links_v1", "").orEmpty().contains("outing-1"))
 
         // Verify WEATHER
-        val weatherSnapshot = SharedPreferencesWeatherStorage(context).load()
+        val weatherSnapshot = SharedPreferencesWeatherStorage(context).load() as WeatherLoadResult.Success
         assertTrue(weatherSnapshot.locations.any { it.id == "loc-1" })
         assertTrue(weatherSnapshot.observations.any { it.id == "obs-1" })
 
         // Verify SAFETY
-        val safetySnapshot = SharedPreferencesSafetyStorage(context).load()
+        val safetySnapshot = (SharedPreferencesSafetyStorage(context).load() as SafetyLoadResult.Success).snapshot
         assertTrue(safetySnapshot.plans.any { it.id == "safe-plan-1" })
         assertTrue(safetySnapshot.contacts.any { it.id == "contact-1" })
 
         // Verify COMMUNITY
-        val communitySnapshot = SharedPreferencesCommunityStorage(context).load()
+        val communitySnapshot = (SharedPreferencesCommunityStorage(context).load() as CommunityLoadResult.Success).snapshot
         assertTrue(communitySnapshot.drafts.any { it.id == "draft-1" })
         assertEquals("Рыбак", communitySnapshot.profile.displayName)
 
         // Verify INTELLIGENCE
-        val aiSnapshot = SharedPreferencesAiStorage(context).load()
+        val aiSnapshot = (SharedPreferencesAiStorage(context).load() as AiLoadResult.Success).snapshot
         assertTrue(aiSnapshot.conversations.any { it.id == "conv-1" && it.messages.size == 1 })
 
         // Verify KNOWLEDGE & Preferences
@@ -1266,22 +1270,22 @@ class BackupArchiveTest {
         assertTrue(plans.any { it.id == "plan-1" })
 
         // Verify WEATHER has both
-        val weather = weatherStorage.load()
+        val weather = weatherStorage.load() as WeatherLoadResult.Success
         assertTrue(weather.locations.any { it.id == "existing-loc" })
         assertTrue(weather.locations.any { it.id == "loc-1" })
 
         // Verify SAFETY has both
-        val safety = safetyStorage.load()
+        val safety = (safetyStorage.load() as SafetyLoadResult.Success).snapshot
         assertTrue(safety.plans.any { it.id == "existing-safe" })
         assertTrue(safety.plans.any { it.id == "safe-plan-1" })
 
         // Verify COMMUNITY has both drafts
-        val community = communityStorage.load()
+        val community = (communityStorage.load() as CommunityLoadResult.Success).snapshot
         assertTrue(community.drafts.any { it.id == "existing-draft" })
         assertTrue(community.drafts.any { it.id == "draft-1" })
 
         // Verify INTELLIGENCE has both
-        val ai = aiStorage.load()
+        val ai = (aiStorage.load() as AiLoadResult.Success).snapshot
         assertTrue(ai.conversations.any { it.id == "existing-conv" })
         assertTrue(ai.conversations.any { it.id == "conv-1" })
 
