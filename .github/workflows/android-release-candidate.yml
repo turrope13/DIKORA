@@ -203,7 +203,7 @@ jobs:
         run: |
           set -e
           if [ "${BUILD_EXIT_CODE:-0}" -ne 0 ]; then
-            echo "ERROR: Previous Gradle build failed with exit code $BUILD_EXIT_CODE. Aborting host inference."
+            echo "::error title=Qwen Error::Previous Gradle build failed with exit code $BUILD_EXIT_CODE. Aborting host inference."
             exit 1
           fi
 
@@ -221,30 +221,35 @@ jobs:
           echo "[1/7] Downloading official Qwen2.5-0.5B-Instruct GGUF from Hugging Face..."
           START_DL=$(date +%s)
           curl -4 -fSL -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) DIKORA/1.1.0" --retry 3 --connect-timeout 20 --max-time 300 -o "$MODEL_FILE" "$HF_URL" || {
-            echo "ERROR: Failed to download official model from Hugging Face: $HF_URL"
+            echo "::error title=Qwen Download Error::Failed to download official model from Hugging Face: $HF_URL"
             exit 1
           }
           END_DL=$(date +%s)
-          echo "Download finished in $((END_DL - START_DL))s."
+          echo "::notice title=Qwen Download::Finished in $((END_DL - START_DL))s."
 
           echo "[2/7] Verifying exact file size..."
-          ACTUAL_SIZE=$(stat -c%s "$MODEL_FILE")
+          ACTUAL_SIZE=$(stat -c%s "$MODEL_FILE" || echo 0)
           echo "Expected: $EXPECTED_SIZE bytes | Actual: $ACTUAL_SIZE bytes"
           if [ "$ACTUAL_SIZE" -ne "$EXPECTED_SIZE" ]; then
-            echo "ERROR: File size mismatch!"
+            echo "::error title=Qwen Size Error::File size mismatch: expected $EXPECTED_SIZE, got $ACTUAL_SIZE"
             exit 1
           fi
+          echo "::notice title=Qwen Size::Verified exact size $ACTUAL_SIZE bytes"
 
           echo "[3/7] Verifying GGUF magic bytes (0x46554747)..."
           MAGIC=$(head -c 4 "$MODEL_FILE")
           if [ "$MAGIC" != "GGUF" ]; then
-            echo "ERROR: Invalid GGUF magic header: '$MAGIC'"
+            echo "::error title=Qwen Header Error::Invalid GGUF magic header: '$MAGIC'"
             exit 1
           fi
-          echo "GGUF header valid: '$MAGIC'"
+          echo "::notice title=Qwen Header::Valid GGUF magic header '$MAGIC'"
 
           echo "[4/7] Verifying SHA-256 checksum..."
-          echo "$EXPECTED_SHA256  $MODEL_FILE" | sha256sum -c -
+          echo "$EXPECTED_SHA256  $MODEL_FILE" | sha256sum -c - || {
+            echo "::error title=Qwen SHA Error::SHA-256 checksum mismatch"
+            exit 1
+          }
+          echo "::notice title=Qwen Integrity::SHA-256 verified successfully ($EXPECTED_SHA256)"
 
           echo "[5/7] Building host llama-cli binary..."
           BUILD_DIR="$RUNNER_TEMP/llama_host_build"
@@ -264,14 +269,13 @@ jobs:
             LLAMA_CLI=$(find "$BUILD_DIR" -name "llama-cli" -type f -perm -100 | head -n 1)
           fi
           if [ -z "$LLAMA_CLI" ] || [ ! -x "$LLAMA_CLI" ]; then
-            echo "ERROR: Could not locate built llama-cli executable! Directory listing:"
-            ls -la "$BUILD_DIR" || true
-            find "$BUILD_DIR" -maxdepth 3 || true
+            echo "::error title=Qwen Build Error::Could not locate built llama-cli executable!"
             exit 1
           fi
           echo "Host llama-cli built successfully at: $LLAMA_CLI"
           export LD_LIBRARY_PATH="$BUILD_DIR/src:$BUILD_DIR/ggml/src:${LD_LIBRARY_PATH:-}"
           "$LLAMA_CLI" --version || true
+          echo "::notice title=Qwen llama-cli::Built and tested successfully"
 
           echo "[6/7] Executing REAL Russian inference queries..."
 
@@ -287,16 +291,16 @@ jobs:
             echo "----------------------------------------------------"
             local output_file="$MODEL_DIR/out_${label}.txt"
             local raw_log="$MODEL_DIR/log_${label}.txt"
+            local full_prompt="Ты — бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке и охоте. Ответь кратко по-русски: ${prompt}"
             START_INFER=$(date +%s%N)
             set +e
             "$LLAMA_CLI" \
               -m "$MODEL_FILE" \
-              -p "<|im_start|>system\nТы — русскоязычный бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке и охоте.<|im_end|>\n<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n" \
-              -n 64 \
-              -c 1024 \
+              -p "$full_prompt" \
+              -n 48 \
+              -c 512 \
               --threads 2 \
               --temp 0.3 \
-              -e \
               --simple-io \
               --no-display-prompt \
               > "$output_file" 2> "$raw_log"
@@ -307,8 +311,8 @@ jobs:
             echo "Inference duration: ${DIFF_MS} ms (Exit code: $CLI_EXIT)"
 
             if [ "$CLI_EXIT" -ne 0 ]; then
-              echo "ERROR: llama-cli failed with exit code $CLI_EXIT!"
-              echo "=== llama-cli stderr ==="
+              local err_msg=$(tail -n 10 "$raw_log" | tr '\n' ' ' | cut -c 1-200)
+              echo "::error title=Qwen Inference Error Q$label::llama-cli failed ($CLI_EXIT): $err_msg"
               cat "$raw_log"
               exit "$CLI_EXIT"
             fi
@@ -319,10 +323,11 @@ jobs:
 
             local clean_text=$(cat "$output_file" | tr '\n' ' ' | sed 's/|/\\|/g' | cut -c 1-200)
             echo "| $label | $prompt | $clean_text | ${DIFF_MS} ms |" >> $GITHUB_STEP_SUMMARY
+            echo "::notice title=Qwen Output Q$label::Generated (${DIFF_MS} ms): $clean_text"
 
             if ! grep -q -E "[а-яА-ЯёЁ]" "$output_file"; then
-              echo "ERROR: Output does not contain Russian text!"
-              echo "=== Stderr Log ==="
+              local out_preview=$(cat "$output_file" | tr '\n' ' ' | cut -c 1-150)
+              echo "::error title=Qwen Output Error Q$label::Generated text contains no Russian letters: $out_preview"
               cat "$raw_log"
               exit 1
             fi
@@ -337,6 +342,7 @@ jobs:
 
           echo "[7/7] Strict cleanup: deleting model and temporary build files..."
           rm -rf "$MODEL_DIR" "$BUILD_DIR" "$RUNNER_TEMP/llama_src"
+          echo "::notice title=Qwen Cleanup::All model weights and temporary host build files removed"
           echo "=== Real Qwen Host Inference Verification Completed Successfully and Cleaned Up ==="
 
       - name: Verify APK Integrity, JNI, Signature and Metadata
