@@ -7,7 +7,8 @@ class KnowledgeRepository(
     private val personalStorage: KnowledgePersonalStorage,
     private val catalogProvider: KnowledgeCatalogProvider
 ) {
-    fun load(): KnowledgeLoadResult = try {
+    fun load(): KnowledgeLoadResult {
+        return try {
         val storedCatalogState = catalogStorage.load()
         val catalog = when (val synced = syncBundledCatalog()) {
             is KnowledgeCatalogLoadResult.Success -> synced.catalog
@@ -26,6 +27,8 @@ class KnowledgeRepository(
         )
     } catch (error: Exception) {
         KnowledgeLoadResult.Failure("Не удалось загрузить библиотеку: ${error.message ?: "непредвиденная ошибка чтения каталога."}")
+    }
+
     }
 
     /** Reads raw personal rows independently of the catalogue, preserving retired article IDs. */
@@ -71,13 +74,16 @@ class KnowledgeRepository(
         updatePersonal(articleId) { it.copy(isSavedOffline = saved) }
 
     /** Replaces catalogue content by stable ID while retaining retired content as archived entries. */
-    fun updateCatalog(incoming: KnowledgeCatalog): Result<Unit> {
+    fun updateCatalog(incoming: KnowledgeCatalog): Result<Unit> = synchronized(catalogUpdateLock) {
         val current = when (val loaded = catalogStorage.load()) {
             is KnowledgeCatalogLoadResult.Success -> loaded.catalog
             is KnowledgeCatalogLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
         }
         if (current != null && incoming.revision <= current.revision) {
             return Result.failure(IllegalArgumentException("Новая версия каталога должна быть выше текущей."))
+        }
+        if (incoming.revision <= 0 || incoming.articles.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Новая версия каталога должна содержать материалы."))
         }
         val incomingIds = incoming.articles.mapTo(mutableSetOf()) { it.id }
         if (incomingIds.size != incoming.articles.size || incomingIds.any { it.isBlank() }) {
@@ -93,7 +99,7 @@ class KnowledgeRepository(
         }
     }
 
-    private fun syncBundledCatalog(): KnowledgeCatalogLoadResult {
+    private fun syncBundledCatalog(): KnowledgeCatalogLoadResult = synchronized(catalogUpdateLock) {
         val current = catalogStorage.load()
         val bundledResult = catalogProvider.load()
         if (current is KnowledgeCatalogLoadResult.Failure) {
@@ -124,6 +130,10 @@ class KnowledgeRepository(
             // Preserve readable offline data when an app-bundled catalogue upgrade cannot be committed.
             KnowledgeCatalogLoadResult.Success(existing)
         }
+    }
+
+    private companion object {
+        val catalogUpdateLock = Any()
     }
 
     private fun updatePersonal(articleId: String, transform: (KnowledgePersonalRecord) -> KnowledgePersonalRecord): Result<KnowledgePersonalRecord> {
