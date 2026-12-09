@@ -211,14 +211,20 @@ fun HomeScreen(
 
     LaunchedEffect(refreshKey, communityRepository) {
         communityResult = withContext(Dispatchers.IO) {
-            runCatching { communityRepository.load() }.getOrElse {
-                CommunityLoadResult.Failure(it.message ?: "Не удалось прочитать материалы COMMUNITY.")
+            try { communityRepository.load() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                CommunityLoadResult.Failure(error.message ?: "Не удалось прочитать материалы COMMUNITY.")
             }
         }
     }
     LaunchedEffect(refreshKey, aiRepository) {
         intelligenceLoaded = false
-        val result = withContext(Dispatchers.IO) { runCatching { aiRepository.loadInsights() } }
+        val result = withContext(Dispatchers.IO) {
+            try { Result.success(aiRepository.loadInsights()) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { Result.failure(error) }
+        }
         result.onSuccess { (answers, warnings) ->
             intelligenceAnswers = answers
             intelligenceWarnings = warnings
