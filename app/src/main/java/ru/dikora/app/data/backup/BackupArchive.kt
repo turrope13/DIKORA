@@ -1338,7 +1338,7 @@ class BackupArchiveManager(private val context: Context) {
                         val po = plansArr.optJSONObject(i) ?: continue
                         val id = po.optString("id").takeIf(String::isNotBlank) ?: continue
                         val title = po.optString("title")
-                        val type = runCatching { SafetyTripType.valueOf(po.optString("type")) }.getOrDefault(SafetyTripType.SOLO)
+                        val type = runCatching { SafetyTripType.valueOf(po.optString("type")) }.getOrDefault(SafetyTripType.FISHING)
                         val place = po.optString("place")
                         val returnAt = if (po.has("returnAt") && !po.isNull("returnAt")) po.optLong("returnAt") else null
                         val parts = po.optString("participants")

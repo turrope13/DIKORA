@@ -1028,7 +1028,7 @@ class BackupArchiveTest {
             "stores": {
                 "dikora_safety": {
                     "safety_v1": {
-                        "value": "{\"plans\":[{\"id\":\"safe-plan-1\",\"title\":\"План похода\",\"type\":\"SOLO\",\"status\":\"ACTIVE\",\"createdAt\":1700000000000,\"updatedAt\":1700000000000}],\"contacts\":[{\"id\":\"contact-1\",\"name\":\"Иван\",\"phone\":\"+79991112233\",\"relationship\":\"Брат\"}],\"checklists\":[{\"kind\":\"BEFORE_DEPARTURE\",\"items\":[{\"id\":\"c1\",\"title\":\"Связь\",\"checked\":true}]}]}"
+                        "value": "{\"plans\":[{\"id\":\"safe-plan-1\",\"title\":\"План похода\",\"type\":\"FISHING\",\"status\":\"ACTIVE\",\"createdAt\":1700000000000,\"updatedAt\":1700000000000}],\"contacts\":[{\"id\":\"contact-1\",\"name\":\"Иван\",\"phone\":\"+79991112233\",\"relationship\":\"Брат\"}],\"checklists\":[{\"kind\":\"BEFORE_DEPARTURE\",\"items\":[{\"id\":\"c1\",\"title\":\"Связь\",\"checked\":true}]}]}"
                     }
                 }
             }
@@ -1234,7 +1234,7 @@ class BackupArchiveTest {
         weatherStorage.update { ru.dikora.app.data.weather.WeatherSnapshot(locations = listOf(WeatherLocation("existing-loc", "Старая локация", null, null, null, false, System.currentTimeMillis())), observations = emptyList(), forecasts = emptyList()) }
 
         val safetyStorage = SharedPreferencesSafetyStorage(context)
-        safetyStorage.update { ru.dikora.app.data.safety.SafetySnapshot(plans = listOf(SafetyPlan("existing-safe", "Старый план", ru.dikora.app.data.safety.SafetyTripType.SOLO, "", null, "", "", "", ru.dikora.app.data.safety.SafetyPlanStatus.ACTIVE, System.currentTimeMillis(), System.currentTimeMillis())), contacts = emptyList(), checklists = emptyList()) }
+        safetyStorage.update { ru.dikora.app.data.safety.SafetySnapshot(plans = listOf(SafetyPlan("existing-safe", "Старый план", ru.dikora.app.data.safety.SafetyTripType.FISHING, "", null, "", "", "", ru.dikora.app.data.safety.SafetyPlanStatus.ACTIVE, System.currentTimeMillis(), System.currentTimeMillis())), contacts = emptyList(), checklists = emptyList()) }
 
         val communityStorage = SharedPreferencesCommunityStorage(context)
         communityStorage.update { ru.dikora.app.data.community.CommunitySnapshot(profile = ru.dikora.app.data.community.CommunityProfile("prof-orig", "Оригинал", null, "", emptyList(), "", System.currentTimeMillis(), ru.dikora.app.data.community.CommunityVisibility.PERSONAL), drafts = listOf(CommunityDraft("existing-draft", "Старый черновик", "Текст", ru.dikora.app.data.community.CommunityPostType.USEFUL_NOTE, emptyList(), emptyList(), System.currentTimeMillis(), null, null, null, null, null, null, "", ru.dikora.app.data.community.CommunityPlaceDisclosure.HIDDEN, ru.dikora.app.data.community.CommunityVisibility.PERSONAL, ru.dikora.app.data.community.CommunityDraftStatus.DRAFT, true, true, null, System.currentTimeMillis(), System.currentTimeMillis())), settings = ru.dikora.app.data.community.CommunitySettings()) }
