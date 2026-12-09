@@ -141,7 +141,10 @@ object AiIntentRecognizer {
 class DialogueContextManager {
     fun enrichQueryWithContext(query: String, recentMessages: List<AiMessage>): String {
         val lower = query.lowercase(Locale.ROOT).trim()
-        val hasPronoun = lower.contains("нее") || lower.contains("неё") || lower.contains("него") || lower.contains("них") || lower.contains("туда") || lower.contains("этом") || lower.contains("там") || lower.contains("тогда")
+        val hasPronoun = lower.contains("нее") || lower.contains("неё") || lower.contains("него") || lower.contains("них") ||
+            lower.contains("туда") || lower.contains("этом") || lower.contains("там") || lower.contains("тогда") ||
+            lower.contains("ее") || lower.contains("её") || lower.contains("его") || lower.contains("их") ||
+            lower.contains("ней") || lower.contains("нем")
 
         if (!hasPronoun && query.split(" ").size > 3) {
             return query

@@ -129,28 +129,28 @@ class AiFullInferenceAndDialogueEngineTest {
 
         // 4. Trip Planning Expert (3 Scenarios)
         val tripExpedition = AiDomainSpecialists.evaluateTripPlanning("собери чеклист экспедиции на 3 дня", emptyList())
-        assertEquals(AiExpertDomain.EXPEDITION, tripExpedition.domain)
+        assertEquals(AiExpertDomain.TRIP_PLANNING, tripExpedition.domain)
         assertNotNull(tripExpedition.actionDraft)
 
         val tripIceFishing = AiDomainSpecialists.evaluateTripPlanning("план выезда на зимнюю рыбалку на 1 день", emptyList())
-        assertEquals(AiExpertDomain.EXPEDITION, tripIceFishing.domain)
+        assertEquals(AiExpertDomain.TRIP_PLANNING, tripIceFishing.domain)
         assertTrue(tripIceFishing.recommendations.isNotEmpty() || tripIceFishing.actionDraft != null)
 
         val tripCamp = AiDomainSpecialists.evaluateTripPlanning("составить список вещей для стоянки у озера", emptyList())
-        assertEquals(AiExpertDomain.EXPEDITION, tripCamp.domain)
+        assertEquals(AiExpertDomain.TRIP_PLANNING, tripCamp.domain)
         assertNotNull(tripCamp.summary)
 
         // 5. Weather Expert (3 Scenarios)
         val weatherPressure = AiDomainSpecialists.evaluateWeather("резкое падение давления перед грозой", emptyList())
-        assertEquals(AiExpertDomain.WEATHER, weatherPressure.domain)
+        assertEquals(AiExpertDomain.WEATHER_ANALYSIS, weatherPressure.domain)
         assertTrue(weatherPressure.summary.contains("давлен"))
 
         val weatherWind = AiDomainSpecialists.evaluateWeather("северный ветер влияние на клев", emptyList())
-        assertEquals(AiExpertDomain.WEATHER, weatherWind.domain)
+        assertEquals(AiExpertDomain.WEATHER_ANALYSIS, weatherWind.domain)
         assertTrue(weatherWind.recommendations.isNotEmpty() || weatherWind.summary.isNotBlank())
 
         val weatherStorm = AiDomainSpecialists.evaluateWeather("штормовое предупреждение на открытой воде", emptyList())
-        assertEquals(AiExpertDomain.WEATHER, weatherStorm.domain)
+        assertEquals(AiExpertDomain.WEATHER_ANALYSIS, weatherStorm.domain)
         assertTrue(weatherStorm.warnings.isNotEmpty() || weatherStorm.summary.isNotBlank())
 
         // 6. Safety Expert (3 Scenarios)

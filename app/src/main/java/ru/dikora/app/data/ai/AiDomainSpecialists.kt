@@ -313,7 +313,7 @@ object AiDomainSpecialists {
         )
 
         return SpecialistEvaluation(
-            domain = AiExpertDomain.EXPEDITION,
+            domain = AiExpertDomain.TRIP_PLANNING,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
@@ -526,7 +526,7 @@ object AiDomainSpecialists {
         )
 
         return SpecialistEvaluation(
-            domain = AiExpertDomain.WEATHER,
+            domain = AiExpertDomain.WEATHER_ANALYSIS,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
