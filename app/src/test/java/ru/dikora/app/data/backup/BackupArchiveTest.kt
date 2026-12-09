@@ -95,6 +95,32 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun rollbackVerificationDistinguishesWarningsFromIntegrityFailures() {
+        val manager = BackupArchiveManager(context)
+        val report = BackupValidationReport(
+            status = BackupValidationStatus.VALID_WITH_WARNINGS,
+            archiveCompleteness = PortableDataStatus.COMPLETE,
+            coverage = PortableDataStatus.COMPLETE,
+            consistency = BackupConsistencyStatus.BEST_EFFORT,
+            formatCompatibility = BackupFormatCompatibility.SUPPORTED,
+            archiveStructure = BackupVerificationStatus.VALID,
+            crcIntegrity = BackupVerificationStatus.VALID,
+            sha256Integrity = BackupVerificationStatus.VALID,
+            mediaValidation = BackupVerificationStatus.VALID,
+            dataContract = BackupVerificationStatus.VALID,
+            relationshipValidation = BackupVerificationStatus.VALID,
+            relationshipIntegrity = BackupRelationshipIntegrity.VALID,
+            resourceLimits = BackupVerificationStatus.VALID
+        )
+        assertTrue(manager.isRollbackSnapshotVerified(report))
+        assertFalse(manager.isRollbackSnapshotVerified(report.copy(sha256Integrity = BackupVerificationStatus.INVALID)))
+        assertFalse(manager.isRollbackSnapshotVerified(report.copy(coverage = PortableDataStatus.PARTIAL)))
+        assertFalse(manager.isRollbackSnapshotVerified(report.copy(consistency = BackupConsistencyStatus.CHANGED_DURING_EXPORT)))
+        assertFalse(manager.isRollbackSnapshotVerified(report.copy(mediaValidation = BackupVerificationStatus.NOT_VERIFIED)))
+        assertFalse(manager.isRollbackSnapshotVerified(report.copy(formatCompatibility = BackupFormatCompatibility.PARTIALLY_SUPPORTED)))
+    }
+
+    @Test
     fun rollbackRejectsIncompleteArchiveBeforeChangingPlaces() = runBlocking {
         val store = LocalStore(context)
         val original = PlaceEntry("rollback-guard", "До отката", "Заметка", System.currentTimeMillis())
