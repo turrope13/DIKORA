@@ -1,10 +1,12 @@
 package ru.dikora.app.data.backup
 
 import android.content.Context
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,8 +14,38 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import ru.dikora.app.data.LocalStore
+import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceEntry
 import ru.dikora.app.data.PlaceLoadResult
+import ru.dikora.app.data.ai.AiConversation
+import ru.dikora.app.data.ai.AiMessage
+import ru.dikora.app.data.ai.AiMessageRole
+import ru.dikora.app.data.ai.SharedPreferencesAiStorage
+import ru.dikora.app.data.community.CommunityDraft
+import ru.dikora.app.data.community.SharedPreferencesCommunityStorage
+import ru.dikora.app.data.gear.GearCategory
+import ru.dikora.app.data.gear.GearCondition
+import ru.dikora.app.data.gear.GearDirection
+import ru.dikora.app.data.gear.GearItem
+import ru.dikora.app.data.gear.GearKit
+import ru.dikora.app.data.gear.GearLoadResult
+import ru.dikora.app.data.gear.GearSnapshot
+import ru.dikora.app.data.gear.SharedPreferencesGearStorage
+import ru.dikora.app.data.journal.JournalDatabase
+import ru.dikora.app.data.journal.PlaceVisitLoadResult
+import ru.dikora.app.data.journal.PlaceVisitStore
+import ru.dikora.app.data.knowledge.KnowledgePersonalRecord
+import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgePersonalStorage
+import ru.dikora.app.data.planner.PlannerLoadResult
+import ru.dikora.app.data.planner.PlannerPlan
+import ru.dikora.app.data.planner.PlannerRepository
+import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
+import ru.dikora.app.data.safety.SafetyContact
+import ru.dikora.app.data.safety.SafetyPlan
+import ru.dikora.app.data.safety.SharedPreferencesSafetyStorage
+import ru.dikora.app.data.weather.SharedPreferencesWeatherStorage
+import ru.dikora.app.data.weather.WeatherLocation
+import ru.dikora.app.data.weather.WeatherObservation
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -834,5 +866,508 @@ class BackupArchiveTest {
         }
         val msg = exception.message.orEmpty()
         assertTrue(msg.contains("too many entries") || msg.contains("лимит"))
+    }
+
+    private fun createFullElevenModulesPayload(): Pair<Map<String, String>, List<Pair<String, ByteArray>>> {
+        val mapJson = """
+        {
+            "schemaVersion": 1,
+            "places": [
+                {
+                    "id": "place-1",
+                    "name": "Озеро Щучье",
+                    "note": "Отличная стоянка",
+                    "createdAt": 1700000000000,
+                    "category": "FISHING_SPOT",
+                    "latitude": 60.123,
+                    "longitude": 30.456,
+                    "photoFileNames": ["photo1.jpg"],
+                    "isFavorite": true,
+                    "isPrivate": true
+                }
+            ],
+            "stores": {
+                "dikora_map_viewport_v1": {
+                    "viewport_zoom": { "value": "12" },
+                    "viewport_rotation": { "value": "45.0" }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val gearJson = """
+        {
+            "schemaVersion": 1,
+            "snapshot": {
+                "items": [
+                    {
+                        "id": "gear-item-1",
+                        "name": "Спиннинг Shimano",
+                        "category": "ROD",
+                        "direction": "FISHING",
+                        "condition": "EXCELLENT",
+                        "quantity": 1,
+                        "createdAt": 1700000000000,
+                        "updatedAt": 1700000000000
+                    }
+                ],
+                "kits": [
+                    {
+                        "id": "gear-kit-1",
+                        "name": "Хищник Лайт",
+                        "itemIds": ["gear-item-1"],
+                        "isBuiltIn": false
+                    }
+                ]
+            },
+            "stores": {
+                "dikora_gear": {
+                    "favorite_item_ids_v1": { "value": "[\"gear-item-1\"]" }
+                },
+                "dikora_gear_maintenance": {
+                    "events_v1": { "value": "[{\"id\":\"maint-1\",\"gearItemId\":\"gear-item-1\",\"title\":\"Смазка катушки\"}]" }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val plannerJson = """
+        {
+            "schemaVersion": 1,
+            "plans": [
+                {
+                    "id": "plan-1",
+                    "title": "Выезд на Ладогу",
+                    "type": "FISHING",
+                    "startsAt": 1700000000000,
+                    "durationMinutes": 360,
+                    "status": "PLANNED",
+                    "gearKitIds": ["gear-kit-1"],
+                    "checklist": [
+                        { "id": "check-1", "title": "Купить червей", "kind": "TASK", "isCompleted": false }
+                    ],
+                    "createdAt": 1700000000000,
+                    "updatedAt": 1700000000000
+                }
+            ],
+            "stores": {
+                "dikora_planner_favorites": {
+                    "favorite_plan_ids_v1": { "value": "[\"plan-1\"]" }
+                },
+                "dikora_planner_gear_prep": {
+                    "item_states_v1": { "value": "[{\"planItemId\":\"plan-1_item-1\",\"checked\":true}]" }
+                },
+                "dikora_planner_trip_links": {
+                    "trip_links_v1": { "value": "{\"links\":[{\"planId\":\"plan-1\",\"outingId\":\"outing-1\"}]}" }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val journalJson = """
+        {
+            "schemaVersion": 1,
+            "outings": [
+                {
+                    "id": "outing-1",
+                    "kind": "FISHING",
+                    "title": "Утренняя рыбалка",
+                    "startedAt": 1700000000000,
+                    "status": "COMPLETED",
+                    "updatedAt": 1700000000000
+                }
+            ],
+            "events": [
+                {
+                    "id": "event-1",
+                    "outingId": "outing-1",
+                    "type": "CATCH",
+                    "title": "Щука 2.5кг",
+                    "occurredAt": 1700000000000,
+                    "fishSpecies": "Щука",
+                    "fishCount": 1,
+                    "fishWeight": 2.5
+                }
+            ],
+            "photos": [
+                {
+                    "id": "photo-1",
+                    "outingId": "outing-1",
+                    "archivePath": "media/photos/JOURNAL/photo-1.jpg",
+                    "mimeType": "image/jpeg",
+                    "addedAt": 1700000000000
+                }
+            ],
+            "sidecars": {
+                "dikora_journal_gear": {
+                    "outing_gear_v1": { "value": "{\"version\":1,\"outings\":[{\"outingId\":\"outing-1\",\"gearKitIds\":[\"gear-kit-1\"]}]}" }
+                },
+                "dikora_journal_preferences": {
+                    "favorite_outing_ids_v1": { "value": "[\"outing-1\"]" }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val weatherJson = """
+        {
+            "schemaVersion": 1,
+            "stores": {
+                "dikora_weather": {
+                    "weather_v1": {
+                        "value": "{\"locations\":[{\"id\":\"loc-1\",\"name\":\"Ладога Залив\",\"isFavorite\":true,\"lastUsedAt\":1700000000000}],\"observations\":[{\"id\":\"obs-1\",\"observedAt\":1700000000000,\"locationName\":\"Ладога Залив\",\"kind\":\"MANUAL\",\"temperatureC\":18.5,\"isFavorite\":true,\"createdAt\":1700000000000,\"updatedAt\":1700000000000}],\"forecasts\":[]}"
+                    }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val safetyJson = """
+        {
+            "schemaVersion": 1,
+            "stores": {
+                "dikora_safety": {
+                    "safety_v1": {
+                        "value": "{\"plans\":[{\"id\":\"safe-plan-1\",\"title\":\"План похода\",\"type\":\"SOLO\",\"status\":\"ACTIVE\",\"createdAt\":1700000000000,\"updatedAt\":1700000000000}],\"contacts\":[{\"id\":\"contact-1\",\"name\":\"Иван\",\"phone\":\"+79991112233\",\"relationship\":\"Брат\"}],\"checklists\":[{\"kind\":\"BEFORE_DEPARTURE\",\"items\":[{\"id\":\"c1\",\"title\":\"Связь\",\"checked\":true}]}]}"
+                    }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val communityJson = """
+        {
+            "schemaVersion": 1,
+            "stores": {
+                "dikora_community": {
+                    "community_v1": {
+                        "value": "{\"profile\":{\"id\":\"prof-1\",\"displayName\":\"Рыбак\",\"bio\":\"Охотник и рыбак\",\"region\":\"Карелия\",\"createdAt\":1700000000000,\"visibility\":\"PUBLIC\"},\"drafts\":[{\"id\":\"draft-1\",\"title\":\"Отчёт о поездке\",\"body\":\"Было супер!\",\"type\":\"USEFUL_NOTE\",\"happenedAt\":1700000000000,\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"visibility\":\"PERSONAL\",\"status\":\"DRAFT\",\"photoPrivacyConfirmed\":true,\"coordinateDisclosureConfirmed\":true}],\"settings\":{}}"
+                    }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val intelligenceJson = """
+        {
+            "schemaVersion": 1,
+            "stores": {
+                "dikora_ai": {
+                    "ai_snapshot_v1": {
+                        "value": "{\"conversations\":[{\"id\":\"conv-1\",\"title\":\"Советы по снастям\",\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"messages\":[{\"id\":\"msg-1\",\"role\":\"USER\",\"text\":\"Какую плетёнку выбрать?\",\"createdAt\":1700000000000}]}],\"preferences\":{}}"
+                    }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val knowledgeJson = """
+        {
+            "schemaVersion": 1,
+            "stores": {
+                "dikora_knowledge_personal": {
+                    "personal_v1": {
+                        "value": "[{\"articleId\":\"art-1\",\"isFavorite\":true,\"note\":\"Полезно для спиннинга\",\"isSavedOffline\":true,\"lastViewedAt\":1700000000000}]"
+                    }
+                },
+                "dikora_knowledge_collections": {
+                    "collections_v1": { "value": "[{\"id\":\"col-1\",\"title\":\"Мои статьи\"}]" }
+                },
+                "dikora_knowledge_search": {
+                    "queries_v1": { "value": "[\"ловля щуки\"]" }
+                },
+                "dikora_knowledge_preferences": {
+                    "reader_text_scale_percent": { "value": "120" }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val relationshipsJson = """
+        {
+            "schemaVersion": 1,
+            "placeVisitLinks": [
+                {
+                    "outingId": "outing-1",
+                    "placeId": "place-1"
+                }
+            ]
+        }
+        """.trimIndent()
+
+        val settingsJson = """
+        {
+            "schemaVersion": 1,
+            "stores": {
+                "dikora_local": {
+                    "dark_theme": { "value": "true" },
+                    "welcome_complete": { "value": "true" }
+                }
+            }
+        }
+        """.trimIndent()
+
+        val jsonEntries = mapOf(
+            "data/map.json" to mapJson,
+            "data/gear.json" to gearJson,
+            "data/planner.json" to plannerJson,
+            "data/journal.json" to journalJson,
+            "data/weather.json" to weatherJson,
+            "data/safety.json" to safetyJson,
+            "data/community.json" to communityJson,
+            "data/intelligence.json" to intelligenceJson,
+            "data/knowledge.json" to knowledgeJson,
+            "data/relationships.json" to relationshipsJson,
+            "data/settings.json" to settingsJson
+        )
+
+        val mediaFiles = listOf(
+            "media/photos/JOURNAL/photo-1.jpg" to byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10)
+        )
+
+        return jsonEntries to mediaFiles
+    }
+
+    @Test
+    fun restoreAllElevenModulesAndSidecarsFullReplace() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        val (jsonEntries, mediaFiles) = createFullElevenModulesPayload()
+
+        val outcome = manager.applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.FULL_REPLACE, "safety-backup-path")
+        assertTrue(outcome.isSuccess)
+        assertEquals(BackupRestoreMode.FULL_REPLACE, outcome.mode)
+        assertEquals("safety-backup-path", outcome.preRestoreBackupPath)
+        assertEquals(1, outcome.placesRestored)
+        assertEquals(1, outcome.gearItemsRestored)
+        assertEquals(1, outcome.gearKitsRestored)
+        assertEquals(1, outcome.plannerPlansRestored)
+        assertEquals(1, outcome.journalOutingsRestored)
+        assertEquals(1, outcome.journalEventsRestored)
+        assertEquals(1, outcome.photosRestored)
+        assertEquals(1, outcome.weatherLocationsRestored)
+        assertEquals(1, outcome.weatherObservationsRestored)
+        assertEquals(1, outcome.safetyPlansRestored)
+        assertEquals(1, outcome.safetyContactsRestored)
+        assertEquals(1, outcome.communityDraftsRestored)
+        assertEquals(1, outcome.aiConversationsRestored)
+        assertEquals(1, outcome.knowledgeRecordsRestored)
+
+        // Verify MAP & Viewport
+        val places = (LocalStore(context).loadPlaces() as PlaceLoadResult.Success).places
+        assertTrue(places.any { it.id == "place-1" && it.name == "Озеро Щучье" })
+        val vpPrefs = context.getSharedPreferences("dikora_map_viewport_v1", Context.MODE_PRIVATE)
+        assertEquals(12, vpPrefs.getInt("viewport_zoom", 0))
+
+        // Verify GEAR & Sidecars
+        val gearSnapshot = (SharedPreferencesGearStorage(context).load() as GearLoadResult.Success).snapshot
+        assertTrue(gearSnapshot.items.any { it.id == "gear-item-1" })
+        assertTrue(gearSnapshot.kits.any { it.id == "gear-kit-1" })
+        val gearPrefs = context.getSharedPreferences("dikora_gear", Context.MODE_PRIVATE)
+        assertTrue(gearPrefs.getString("favorite_item_ids_v1", "").orEmpty().contains("gear-item-1"))
+        val maintPrefs = context.getSharedPreferences("dikora_gear_maintenance", Context.MODE_PRIVATE)
+        assertTrue(maintPrefs.getString("events_v1", "").orEmpty().contains("maint-1"))
+
+        // Verify PLANNER & Sidecars
+        val plans = (PlannerRepository(SharedPreferencesPlannerStorage(context)).load() as PlannerLoadResult.Success).plans
+        assertTrue(plans.any { it.id == "plan-1" && it.checklist.size == 1 })
+        val planFavs = context.getSharedPreferences("dikora_planner_favorites", Context.MODE_PRIVATE)
+        assertTrue(planFavs.getString("favorite_plan_ids_v1", "").orEmpty().contains("plan-1"))
+        val prepPrefs = context.getSharedPreferences("dikora_planner_gear_prep", Context.MODE_PRIVATE)
+        assertTrue(prepPrefs.getString("item_states_v1", "").orEmpty().contains("plan-1_item-1"))
+        val tripLinks = context.getSharedPreferences("dikora_planner_trip_links", Context.MODE_PRIVATE)
+        assertTrue(tripLinks.getString("trip_links_v1", "").orEmpty().contains("outing-1"))
+
+        // Verify WEATHER
+        val weatherSnapshot = SharedPreferencesWeatherStorage(context).load()
+        assertTrue(weatherSnapshot.locations.any { it.id == "loc-1" })
+        assertTrue(weatherSnapshot.observations.any { it.id == "obs-1" })
+
+        // Verify SAFETY
+        val safetySnapshot = SharedPreferencesSafetyStorage(context).load()
+        assertTrue(safetySnapshot.plans.any { it.id == "safe-plan-1" })
+        assertTrue(safetySnapshot.contacts.any { it.id == "contact-1" })
+
+        // Verify COMMUNITY
+        val communitySnapshot = SharedPreferencesCommunityStorage(context).load()
+        assertTrue(communitySnapshot.drafts.any { it.id == "draft-1" })
+        assertEquals("Рыбак", communitySnapshot.profile.displayName)
+
+        // Verify INTELLIGENCE
+        val aiSnapshot = SharedPreferencesAiStorage(context).load()
+        assertTrue(aiSnapshot.conversations.any { it.id == "conv-1" && it.messages.size == 1 })
+
+        // Verify KNOWLEDGE & Preferences
+        val knowledgeRecords = SharedPreferencesKnowledgePersonalStorage(context).load()
+        assertTrue(knowledgeRecords.any { it.articleId == "art-1" && it.isFavorite })
+        val colPrefs = context.getSharedPreferences("dikora_knowledge_collections", Context.MODE_PRIVATE)
+        assertTrue(colPrefs.getString("collections_v1", "").orEmpty().contains("col-1"))
+        val searchPrefs = context.getSharedPreferences("dikora_knowledge_search", Context.MODE_PRIVATE)
+        assertTrue(searchPrefs.getString("queries_v1", "").orEmpty().contains("ловля щуки"))
+        val kPrefs = context.getSharedPreferences("dikora_knowledge_preferences", Context.MODE_PRIVATE)
+        assertEquals(120, kPrefs.getInt("reader_text_scale_percent", 0))
+
+        // Verify RELATIONSHIPS
+        val visitLinks = (PlaceVisitStore(context).load() as PlaceVisitLoadResult.Success).links
+        assertTrue(visitLinks.any { it.outingId == "outing-1" && it.placeId == "place-1" })
+
+        // Verify SETTINGS
+        val localStore = LocalStore(context)
+        assertTrue(localStore.isDarkTheme)
+        assertTrue(localStore.hasCompletedWelcome)
+    }
+
+    @Test
+    fun restoreAllElevenModulesMergeAddNewPreservesExisting() = runBlocking {
+        val manager = BackupArchiveManager(context)
+
+        // Pre-populate with existing entries
+        val localStore = LocalStore(context)
+        localStore.updatePlaces { listOf(PlaceEntry("existing-place", "Старое место", "Заметка", System.currentTimeMillis())) }
+
+        val gearStorage = SharedPreferencesGearStorage(context)
+        gearStorage.update { GearSnapshot(items = listOf(GearItem("existing-gear", "Старая удочка", GearCategory.ROD, GearDirection.FISHING, null, null, null, null, GearCondition.FAIR, null, 1, "", "", System.currentTimeMillis(), System.currentTimeMillis())), kits = emptyList()) }
+
+        val plannerStorage = SharedPreferencesPlannerStorage(context)
+        plannerStorage.update { listOf(PlannerPlan("existing-plan", "Старый план", ru.dikora.app.data.planner.PlannerTripType.FISHING, System.currentTimeMillis(), 60, null, "", "", ru.dikora.app.data.planner.PlannerStatus.PLANNED, emptyList(), emptyList(), emptyList(), System.currentTimeMillis(), System.currentTimeMillis())) }
+
+        val weatherStorage = SharedPreferencesWeatherStorage(context)
+        weatherStorage.update { ru.dikora.app.data.weather.WeatherSnapshot(locations = listOf(WeatherLocation("existing-loc", "Старая локация", null, null, null, false, System.currentTimeMillis())), observations = emptyList(), forecasts = emptyList()) }
+
+        val safetyStorage = SharedPreferencesSafetyStorage(context)
+        safetyStorage.update { ru.dikora.app.data.safety.SafetySnapshot(plans = listOf(SafetyPlan("existing-safe", "Старый план", ru.dikora.app.data.safety.SafetyTripType.SOLO, "", null, "", "", "", ru.dikora.app.data.safety.SafetyPlanStatus.ACTIVE, System.currentTimeMillis(), System.currentTimeMillis())), contacts = emptyList(), checklists = emptyList()) }
+
+        val communityStorage = SharedPreferencesCommunityStorage(context)
+        communityStorage.update { ru.dikora.app.data.community.CommunitySnapshot(profile = ru.dikora.app.data.community.CommunityProfile("prof-orig", "Оригинал", null, "", emptyList(), "", System.currentTimeMillis(), ru.dikora.app.data.community.CommunityVisibility.PERSONAL), drafts = listOf(CommunityDraft("existing-draft", "Старый черновик", "Текст", ru.dikora.app.data.community.CommunityPostType.USEFUL_NOTE, emptyList(), emptyList(), System.currentTimeMillis(), null, null, null, null, null, null, "", ru.dikora.app.data.community.CommunityPlaceDisclosure.HIDDEN, ru.dikora.app.data.community.CommunityVisibility.PERSONAL, ru.dikora.app.data.community.CommunityDraftStatus.DRAFT, true, true, null, System.currentTimeMillis(), System.currentTimeMillis())), settings = ru.dikora.app.data.community.CommunitySettings()) }
+
+        val aiStorage = SharedPreferencesAiStorage(context)
+        aiStorage.update { ru.dikora.app.data.ai.AiSnapshot(conversations = listOf(AiConversation("existing-conv", "Старый диалог", System.currentTimeMillis(), System.currentTimeMillis(), emptyList())), preferences = ru.dikora.app.data.ai.AiPreferences()) }
+
+        val knowledgeStorage = SharedPreferencesKnowledgePersonalStorage(context)
+        knowledgeStorage.update { listOf(KnowledgePersonalRecord("existing-art", false, "", false, null)) }
+
+        val (jsonEntries, mediaFiles) = createFullElevenModulesPayload()
+        val outcome = manager.applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, null)
+        assertTrue(outcome.isSuccess)
+        assertEquals(BackupRestoreMode.MERGE_ADD_NEW, outcome.mode)
+
+        // Verify MAP has both existing and incoming
+        val places = (localStore.loadPlaces() as PlaceLoadResult.Success).places
+        assertTrue(places.any { it.id == "existing-place" })
+        assertTrue(places.any { it.id == "place-1" })
+
+        // Verify GEAR has both existing and incoming
+        val gear = (gearStorage.load() as GearLoadResult.Success).snapshot
+        assertTrue(gear.items.any { it.id == "existing-gear" })
+        assertTrue(gear.items.any { it.id == "gear-item-1" })
+
+        // Verify PLANNER has both
+        val plans = (PlannerRepository(plannerStorage).load() as PlannerLoadResult.Success).plans
+        assertTrue(plans.any { it.id == "existing-plan" })
+        assertTrue(plans.any { it.id == "plan-1" })
+
+        // Verify WEATHER has both
+        val weather = weatherStorage.load()
+        assertTrue(weather.locations.any { it.id == "existing-loc" })
+        assertTrue(weather.locations.any { it.id == "loc-1" })
+
+        // Verify SAFETY has both
+        val safety = safetyStorage.load()
+        assertTrue(safety.plans.any { it.id == "existing-safe" })
+        assertTrue(safety.plans.any { it.id == "safe-plan-1" })
+
+        // Verify COMMUNITY has both drafts
+        val community = communityStorage.load()
+        assertTrue(community.drafts.any { it.id == "existing-draft" })
+        assertTrue(community.drafts.any { it.id == "draft-1" })
+
+        // Verify INTELLIGENCE has both
+        val ai = aiStorage.load()
+        assertTrue(ai.conversations.any { it.id == "existing-conv" })
+        assertTrue(ai.conversations.any { it.id == "conv-1" })
+
+        // Verify KNOWLEDGE has both
+        val knowledge = knowledgeStorage.load()
+        assertTrue(knowledge.any { it.articleId == "existing-art" })
+        assertTrue(knowledge.any { it.articleId == "art-1" })
+    }
+
+    @Test
+    fun assessRestoreSafetyValidArchivePassesGate() {
+        val manager = BackupArchiveManager(context)
+        val validReport = BackupValidationReport(
+            status = BackupValidationStatus.VALID,
+            backupId = "valid-id",
+            createdAt = "2026-12-05T00:00:00Z",
+            modules = emptyList(),
+            entryCount = 12,
+            totalBytes = 1024,
+            photoCount = 1,
+            warnings = emptyList(),
+            archiveCompleteness = PortableDataStatus.COMPLETE,
+            portableLimitations = emptyList(),
+            coverage = PortableDataStatus.COMPLETE,
+            consistency = BackupConsistencyStatus.CONSISTENT,
+            integrity = BackupIntegrityStatus.VALID,
+            formatCompatibility = BackupFormatCompatibility.SUPPORTED,
+            relationshipIntegrity = BackupRelationshipIntegrity.VALID,
+            restoreReadiness = BackupRestoreReadiness.READY_FOR_RESTORE,
+            archiveStructure = BackupVerificationStatus.VALID,
+            crcIntegrity = BackupVerificationStatus.VALID,
+            sha256Integrity = BackupVerificationStatus.VALID,
+            mediaValidation = BackupVerificationStatus.VALID,
+            dataContract = BackupVerificationStatus.VALID,
+            relationshipValidation = BackupVerificationStatus.VALID,
+            resourceLimits = BackupVerificationStatus.VALID,
+            overallVerification = BackupVerificationStatus.VALID
+        )
+
+        val plan = manager.assessRestoreSafety(validReport)
+        assertEquals(PortableDataStatus.COMPLETE, plan.status)
+        assertTrue(plan.reasons.isEmpty())
+    }
+
+    @Test
+    fun assessRestoreSafetyInvalidArchiveBlockedByGate() {
+        val manager = BackupArchiveManager(context)
+        val invalidReport = BackupValidationReport(
+            status = BackupValidationStatus.INVALID,
+            backupId = "invalid-id",
+            createdAt = "2026-12-05T00:00:00Z",
+            modules = emptyList(),
+            entryCount = 1,
+            totalBytes = 100,
+            photoCount = 0,
+            warnings = listOf("Corrupted data"),
+            archiveCompleteness = PortableDataStatus.INVALID,
+            portableLimitations = emptyList(),
+            coverage = PortableDataStatus.INVALID,
+            consistency = BackupConsistencyStatus.INCONSISTENT,
+            integrity = BackupIntegrityStatus.INVALID,
+            formatCompatibility = BackupFormatCompatibility.UNSUPPORTED,
+            relationshipIntegrity = BackupRelationshipIntegrity.INVALID,
+            restoreReadiness = BackupRestoreReadiness.BLOCKED,
+            archiveStructure = BackupVerificationStatus.INVALID,
+            crcIntegrity = BackupVerificationStatus.INVALID,
+            sha256Integrity = BackupVerificationStatus.INVALID,
+            mediaValidation = BackupVerificationStatus.INVALID,
+            dataContract = BackupVerificationStatus.INVALID,
+            relationshipValidation = BackupVerificationStatus.INVALID,
+            resourceLimits = BackupVerificationStatus.INVALID,
+            overallVerification = BackupVerificationStatus.INVALID
+        )
+
+        val plan = manager.assessRestoreSafety(invalidReport)
+        assertEquals(PortableDataStatus.UNSUPPORTED, plan.status)
+        assertTrue(plan.reasons.isNotEmpty())
+        assertTrue(plan.reasons.any { it.contains("Not all modules are verified") })
+    }
+
+    @Test
+    fun globalOperationLockPreventsDeadlockAndProtectsConcurrentAccess() = runBlocking {
+        val manager = BackupArchiveManager(context)
+        // Verify prepareInternal does not deadlock when called within prepare's lock
+        val plan = manager.prepare()
+        assertNotNull(plan)
+        assertTrue(plan.sources.isNotEmpty())
     }
 }

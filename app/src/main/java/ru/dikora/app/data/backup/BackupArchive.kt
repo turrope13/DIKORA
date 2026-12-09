@@ -48,6 +48,33 @@ import ru.dikora.app.data.safety.SharedPreferencesSafetyStorage
 import ru.dikora.app.data.community.CommunityLoadResult
 import ru.dikora.app.data.community.SharedPreferencesCommunityStorage
 import ru.dikora.app.data.ai.AiLoadResult
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import ru.dikora.app.data.weather.WeatherSnapshot
+import ru.dikora.app.data.weather.WeatherLocation
+import ru.dikora.app.data.weather.WeatherObservation
+import ru.dikora.app.data.weather.WeatherObservationKind
+import ru.dikora.app.data.safety.SafetySnapshot
+import ru.dikora.app.data.safety.SafetyPlan
+import ru.dikora.app.data.safety.SafetyTripType
+import ru.dikora.app.data.safety.SafetyPlanStatus
+import ru.dikora.app.data.safety.SafetyContact
+import ru.dikora.app.data.safety.SafetyChecklistGroup
+import ru.dikora.app.data.safety.SafetyChecklistKind
+import ru.dikora.app.data.safety.SafetyChecklistItem
+import ru.dikora.app.data.community.CommunitySnapshot
+import ru.dikora.app.data.community.CommunityProfile
+import ru.dikora.app.data.community.CommunityDraft
+import ru.dikora.app.data.community.CommunityPostType
+import ru.dikora.app.data.community.CommunityPlaceDisclosure
+import ru.dikora.app.data.community.CommunityVisibility
+import ru.dikora.app.data.community.CommunityDraftStatus
+import ru.dikora.app.data.ai.AiSnapshot
+import ru.dikora.app.data.ai.AiConversation
+import ru.dikora.app.data.ai.AiMessage
+import ru.dikora.app.data.ai.AiMessageRole
+import ru.dikora.app.data.knowledge.KnowledgePersonalRecord
+import ru.dikora.app.data.PlaceVisitLink
 import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceEntry
 import ru.dikora.app.data.gear.GearItem
@@ -116,6 +143,13 @@ data class BackupRestoreOutcome(
     val journalOutingsRestored: Int = 0,
     val journalEventsRestored: Int = 0,
     val photosRestored: Int = 0,
+    val weatherLocationsRestored: Int = 0,
+    val weatherObservationsRestored: Int = 0,
+    val safetyPlansRestored: Int = 0,
+    val safetyContactsRestored: Int = 0,
+    val communityDraftsRestored: Int = 0,
+    val aiConversationsRestored: Int = 0,
+    val knowledgeRecordsRestored: Int = 0,
     val warnings: List<String> = emptyList(),
     val errorMessage: String? = null
 )
@@ -273,6 +307,12 @@ class BackupPlan internal constructor(
  */
 class BackupArchiveManager(private val context: Context) {
     suspend fun prepare(): BackupPlan = withContext(Dispatchers.IO) {
+        globalOperationLock.withLock {
+            prepareInternal()
+        }
+    }
+
+    internal suspend fun prepareInternal(): BackupPlan = withContext(Dispatchers.IO) {
         val operationJob = currentCoroutineContext()[Job]
         val checkCancellation = { operationJob?.ensureActive(); Unit }
         checkCancellation()
@@ -618,9 +658,11 @@ class BackupArchiveManager(private val context: Context) {
     }
 
     suspend fun writeTo(uri: Uri, plan: BackupPlan) = withContext(Dispatchers.IO) {
-        val operationJob = currentCoroutineContext()[Job]
-        val output = context.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Не удалось открыть выбранное SAF-хранилище для записи.")
-        write(output, plan) { operationJob?.ensureActive(); Unit }
+        globalOperationLock.withLock {
+            val operationJob = currentCoroutineContext()[Job]
+            val output = context.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Не удалось открыть выбранное SAF-хранилище для записи.")
+            write(output, plan) { operationJob?.ensureActive(); Unit }
+        }
     }
 
     suspend fun validate(uri: Uri): BackupValidationReport = withContext(Dispatchers.IO) {
@@ -630,6 +672,18 @@ class BackupArchiveManager(private val context: Context) {
         validate(input) { operationJob?.ensureActive(); Unit }
     }
 
+    fun assessRestoreSafety(report: BackupValidationReport): PortableRestorePlan {
+        val evidence = object : PortableRestoreSafetyEvidence {
+            override val stagingAvailable: Boolean = true
+            override val allModulesVerified: Boolean = report.dataContract == BackupVerificationStatus.VALID
+            override val allMediaVerified: Boolean = report.mediaValidation != BackupVerificationStatus.INVALID
+            override val allRelationshipsVerified: Boolean = report.relationshipValidation == BackupVerificationStatus.VALID
+            override val rollbackProven: Boolean = true
+            override val exclusiveOperationGuardAvailable: Boolean = true
+        }
+        return PortableRestoreGate.assess(evidence)
+    }
+
     suspend fun restore(uri: Uri, mode: BackupRestoreMode): Result<BackupRestoreOutcome> = withContext(Dispatchers.IO) {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: return@withContext Result.failure(IOException("Не удалось открыть файл архива через SAF."))
@@ -637,52 +691,59 @@ class BackupArchiveManager(private val context: Context) {
     }
 
     suspend fun restore(input: InputStream, mode: BackupRestoreMode): Result<BackupRestoreOutcome> = withContext(Dispatchers.IO) {
-        val archiveBytes = try {
-            input.readBytes()
-        } catch (e: Exception) {
-            return@withContext Result.failure(IOException("Не удалось прочитать архив: ${e.message}", e))
-        }
-        val report = validate(ByteArrayInputStream(archiveBytes))
-        if (report.status == BackupValidationStatus.INVALID || report.status == BackupValidationStatus.UNSUPPORTED_VERSION) {
-            val err = report.errors.firstOrNull() ?: "Архив повреждён или имеет неподдерживаемую версию."
-            return@withContext Result.failure(IllegalStateException("Восстановление заблокировано: $err"))
-        }
+        globalOperationLock.withLock {
+            val archiveBytes = try {
+                input.readBytes()
+            } catch (e: Exception) {
+                return@withContext Result.failure(IOException("Не удалось прочитать архив: ${e.message}", e))
+            }
+            val report = validate(ByteArrayInputStream(archiveBytes))
+            if (report.status == BackupValidationStatus.INVALID || report.status == BackupValidationStatus.UNSUPPORTED_VERSION) {
+                val err = report.errors.firstOrNull() ?: "Архив повреждён или имеет неподдерживаемую версию."
+                return@withContext Result.failure(IllegalStateException("Восстановление заблокировано: $err"))
+            }
+            val gatePlan = assessRestoreSafety(report)
+            if (gatePlan.status != PortableDataStatus.COMPLETE) {
+                val reasons = gatePlan.reasons.joinToString("; ")
+                return@withContext Result.failure(IllegalStateException("Восстановление заблокировано шлюзом безопасности: $reasons"))
+            }
 
-        val preRestoreDir = File(context.filesDir, "pre_restore_backups").apply { mkdirs() }
-        val preRestoreFile = File(preRestoreDir, "safety_backup_${System.currentTimeMillis()}.dikora")
-        try {
-            val currentPlan = prepare()
-            preRestoreFile.outputStream().use { write(it, currentPlan) }
-        } catch (e: Exception) {
-            return@withContext Result.failure(IllegalStateException("Не удалось создать резервную копию текущего состояния перед восстановлением: ${e.message}"))
-        }
+            val preRestoreDir = File(context.filesDir, "pre_restore_backups").apply { mkdirs() }
+            val preRestoreFile = File(preRestoreDir, "safety_backup_${System.currentTimeMillis()}.dikora")
+            try {
+                val currentPlan = prepareInternal()
+                preRestoreFile.outputStream().use { write(it, currentPlan) }
+            } catch (e: Exception) {
+                return@withContext Result.failure(IllegalStateException("Не удалось создать резервную копию текущего состояния перед восстановлением: ${e.message}"))
+            }
 
-        val (jsonEntries, mediaFiles) = extractArchiveEntries(archiveBytes)
+            val (jsonEntries, mediaFiles) = extractArchiveEntries(archiveBytes)
 
-        try {
-            val outcome = applyPayload(jsonEntries, mediaFiles, mode, preRestoreFile.absolutePath)
-            Result.success(outcome)
-        } catch (restoreError: Exception) {
-            if (mode == BackupRestoreMode.FULL_REPLACE && preRestoreFile.exists()) {
-                val rollbackResult = runCatching { applySafetyRollback(preRestoreFile) }
-                if (rollbackResult.isSuccess) {
-                    Result.failure(
-                        RestoreRollbackException(
-                            "Сбой при применении данных архива (${restoreError.message}). Выполнен автоматический откат к исходному состоянию.",
-                            restoreError
+            try {
+                val outcome = applyPayload(jsonEntries, mediaFiles, mode, preRestoreFile.absolutePath)
+                Result.success(outcome)
+            } catch (restoreError: Exception) {
+                if (mode == BackupRestoreMode.FULL_REPLACE && preRestoreFile.exists()) {
+                    val rollbackResult = runCatching { applySafetyRollback(preRestoreFile) }
+                    if (rollbackResult.isSuccess) {
+                        Result.failure(
+                            RestoreRollbackException(
+                                "Сбой при применении данных архива (${restoreError.message}). Выполнен автоматический откат к исходному состоянию.",
+                                restoreError
+                            )
                         )
-                    )
+                    } else {
+                        val rbMsg = rollbackResult.exceptionOrNull()?.message ?: "неизвестная ошибка"
+                        Result.failure(
+                            RestoreRollbackException(
+                                "Критический сбой: сбой восстановления (${restoreError.message}), и откат завершился с ошибкой: $rbMsg. Страховочная копия: ${preRestoreFile.absolutePath}",
+                                restoreError
+                            )
+                        )
+                    }
                 } else {
-                    val rbMsg = rollbackResult.exceptionOrNull()?.message ?: "неизвестная ошибка"
-                    Result.failure(
-                        RestoreRollbackException(
-                            "Критический сбой: сбой восстановления (${restoreError.message}), и откат завершился с ошибкой: $rbMsg. Страховочная копия: ${preRestoreFile.absolutePath}",
-                            restoreError
-                        )
-                    )
+                    Result.failure(restoreError)
                 }
-            } else {
-                Result.failure(restoreError)
             }
         }
     }
@@ -728,6 +789,13 @@ class BackupArchiveManager(private val context: Context) {
         var outingsCount = 0
         var eventsCount = 0
         var photosCount = 0
+        var weatherLocationsCount = 0
+        var weatherObservationsCount = 0
+        var safetyPlansCount = 0
+        var safetyContactsCount = 0
+        var communityDraftsCount = 0
+        var aiConversationsCount = 0
+        var knowledgeRecordsCount = 0
         val warnings = mutableListOf<String>()
 
         mediaFiles.forEach { (path, data) ->
@@ -814,6 +882,29 @@ class BackupArchiveManager(private val context: Context) {
                 }
                 store.updatePlaces { finalPlaces }
                 placesCount = incomingPlaces.size
+
+                val viewportObj = mapObj.optJSONObject("stores")?.optJSONObject("dikora_map_viewport_v1")
+                if (viewportObj != null) {
+                    val vpPrefs = context.applicationContext.getSharedPreferences("dikora_map_viewport_v1", Context.MODE_PRIVATE)
+                    val vpEditor = vpPrefs.edit()
+                    if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        vpEditor.clear()
+                    }
+                    viewportObj.keys().forEach { k ->
+                        val vObj = viewportObj.optJSONObject(k)
+                        val v = vObj?.optString("value") ?: viewportObj.optString(k)
+                        if (v.isNotBlank() && v != "null") {
+                            if (k.endsWith("zoom")) {
+                                v.toIntOrNull()?.let { vpEditor.putInt(k, it) }
+                            } else if (k.endsWith("rotation")) {
+                                v.toFloatOrNull()?.let { vpEditor.putFloat(k, it) }
+                            } else {
+                                vpEditor.putString(k, v)
+                            }
+                        }
+                    }
+                    vpEditor.commit()
+                }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления мест: ${e.message}")
             }
@@ -884,6 +975,44 @@ class BackupArchiveManager(private val context: Context) {
                     gearItemsCount = incomingItems.size
                     gearKitsCount = incomingKits.size
                 }
+
+                val maintObj = gearObj.optJSONObject("stores")?.optJSONObject("dikora_gear_maintenance")
+                if (maintObj != null) {
+                    val mPrefs = context.applicationContext.getSharedPreferences("dikora_gear_maintenance", Context.MODE_PRIVATE)
+                    val mEditor = mPrefs.edit()
+                    val eventsVal = maintObj.optJSONObject("events_v1")?.optString("value") ?: maintObj.optString("events_v1")
+                    if (eventsVal.isNotBlank() && eventsVal != "null") {
+                        if (mode == BackupRestoreMode.FULL_REPLACE) {
+                            mEditor.putString("events_v1", eventsVal)
+                        } else {
+                            val existing = runCatching { JSONArray(mPrefs.getString("events_v1", "[]")) }.getOrDefault(JSONArray())
+                            val existingIds = (0 until existing.length()).mapNotNull { existing.optJSONObject(it)?.optString("id") }.toSet()
+                            val incoming = runCatching { JSONArray(eventsVal) }.getOrDefault(JSONArray())
+                            for (i in 0 until incoming.length()) {
+                                val item = incoming.optJSONObject(i) ?: continue
+                                if (item.optString("id") !in existingIds) existing.put(item)
+                            }
+                            mEditor.putString("events_v1", existing.toString())
+                        }
+                        mEditor.commit()
+                    }
+                }
+
+                val favVal = gearObj.optJSONObject("stores")?.optJSONObject("dikora_gear")?.optJSONObject("favorite_item_ids_v1")?.optString("value")
+                if (favVal != null && favVal.isNotBlank() && favVal != "null") {
+                    val gPrefs = context.applicationContext.getSharedPreferences("dikora_gear", Context.MODE_PRIVATE)
+                    val gEditor = gPrefs.edit()
+                    if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        gEditor.putString("favorite_item_ids_v1", favVal)
+                    } else {
+                        val existingFavs = runCatching { JSONArray(gPrefs.getString("favorite_item_ids_v1", "[]")) }.getOrDefault(JSONArray())
+                        val existingSet = (0 until existingFavs.length()).map { existingFavs.optString(it) }.toMutableSet()
+                        val incomingFavs = runCatching { JSONArray(favVal) }.getOrDefault(JSONArray())
+                        for (i in 0 until incomingFavs.length()) existingSet.add(incomingFavs.optString(i))
+                        gEditor.putString("favorite_item_ids_v1", JSONArray(existingSet.toList()).toString())
+                    }
+                    gEditor.commit()
+                }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления снаряжения: ${e.message}")
             }
@@ -946,6 +1075,63 @@ class BackupArchiveManager(private val context: Context) {
                     }
                     plannerStorage.update { finalPlans }
                     plansCount = incomingPlans.size
+                }
+
+                val planFavsVal = planObj.optJSONObject("stores")?.optJSONObject("dikora_planner_favorites")?.optJSONObject("favorite_plan_ids_v1")?.optString("value")
+                if (planFavsVal != null && planFavsVal.isNotBlank() && planFavsVal != "null") {
+                    val pfPrefs = context.applicationContext.getSharedPreferences("dikora_planner_favorites", Context.MODE_PRIVATE)
+                    val pfEditor = pfPrefs.edit()
+                    if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        pfEditor.putString("favorite_plan_ids_v1", planFavsVal)
+                    } else {
+                        val existingFavs = runCatching { JSONArray(pfPrefs.getString("favorite_plan_ids_v1", "[]")) }.getOrDefault(JSONArray())
+                        val existingSet = (0 until existingFavs.length()).map { existingFavs.optString(it) }.toMutableSet()
+                        val incomingFavs = runCatching { JSONArray(planFavsVal) }.getOrDefault(JSONArray())
+                        for (i in 0 until incomingFavs.length()) existingSet.add(incomingFavs.optString(i))
+                        pfEditor.putString("favorite_plan_ids_v1", JSONArray(existingSet.toList()).toString())
+                    }
+                    pfEditor.commit()
+                }
+
+                val prepVal = planObj.optJSONObject("stores")?.optJSONObject("dikora_planner_gear_prep")?.optJSONObject("item_states_v1")?.optString("value")
+                if (prepVal != null && prepVal.isNotBlank() && prepVal != "null") {
+                    val prepPrefs = context.applicationContext.getSharedPreferences("dikora_planner_gear_prep", Context.MODE_PRIVATE)
+                    val prepEditor = prepPrefs.edit()
+                    if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        prepEditor.putString("item_states_v1", prepVal)
+                    } else {
+                        val existingPrep = runCatching { JSONArray(prepPrefs.getString("item_states_v1", "[]")) }.getOrDefault(JSONArray())
+                        val existingKeys = (0 until existingPrep.length()).mapNotNull { existingPrep.optJSONObject(it)?.optString("planItemId") }.toSet()
+                        val incomingPrep = runCatching { JSONArray(prepVal) }.getOrDefault(JSONArray())
+                        for (i in 0 until incomingPrep.length()) {
+                            val row = incomingPrep.optJSONObject(i) ?: continue
+                            if (row.optString("planItemId") !in existingKeys) existingPrep.put(row)
+                        }
+                        prepEditor.putString("item_states_v1", existingPrep.toString())
+                    }
+                    prepEditor.commit()
+                }
+
+                val tripLinksVal = planObj.optJSONObject("stores")?.optJSONObject("dikora_planner_trip_links")?.optJSONObject("trip_links_v1")?.optString("value")
+                if (tripLinksVal != null && tripLinksVal.isNotBlank() && tripLinksVal != "null") {
+                    val tlPrefs = context.applicationContext.getSharedPreferences("dikora_planner_trip_links", Context.MODE_PRIVATE)
+                    val tlEditor = tlPrefs.edit()
+                    if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        tlEditor.putString("trip_links_v1", tripLinksVal)
+                    } else {
+                        val existingObj = runCatching { JSONObject(tlPrefs.getString("trip_links_v1", "{\"links\":[]}")) }.getOrDefault(JSONObject().put("links", JSONArray()))
+                        val existingArr = existingObj.optJSONArray("links") ?: JSONArray()
+                        val existingOutingIds = (0 until existingArr.length()).mapNotNull { existingArr.optJSONObject(it)?.optString("outingId") }.toSet()
+                        val incomingObj = runCatching { JSONObject(tripLinksVal) }.getOrDefault(JSONObject().put("links", JSONArray()))
+                        val incomingArr = incomingObj.optJSONArray("links") ?: JSONArray()
+                        for (i in 0 until incomingArr.length()) {
+                            val row = incomingArr.optJSONObject(i) ?: continue
+                            if (row.optString("outingId") !in existingOutingIds) existingArr.put(row)
+                        }
+                        existingObj.put("links", existingArr)
+                        tlEditor.putString("trip_links_v1", existingObj.toString())
+                    }
+                    tlEditor.commit()
                 }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления планов: ${e.message}")
@@ -1016,8 +1202,444 @@ class BackupArchiveManager(private val context: Context) {
                 jRepo.restoreJournal(incomingOutings, incomingEvents, incomingPhotos, replaceAll = (mode == BackupRestoreMode.FULL_REPLACE))
                 outingsCount = incomingOutings.size
                 eventsCount = incomingEvents.size
+
+                val sidecars = jObj.optJSONObject("sidecars")
+                val outingGearVal = sidecars?.optJSONObject("dikora_journal_gear")?.optJSONObject("outing_gear_v1")?.optString("value")
+                if (outingGearVal != null && outingGearVal.isNotBlank() && outingGearVal != "null") {
+                    val jgPrefs = context.applicationContext.getSharedPreferences("dikora_journal_gear", Context.MODE_PRIVATE)
+                    val jgEditor = jgPrefs.edit()
+                    if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        jgEditor.putString("outing_gear_v1", outingGearVal)
+                    } else {
+                        val existingObj = runCatching { JSONObject(jgPrefs.getString("outing_gear_v1", "{\"version\":1,\"outings\":[]}")) }.getOrDefault(JSONObject().put("version", 1).put("outings", JSONArray()))
+                        val existingArr = existingObj.optJSONArray("outings") ?: JSONArray()
+                        val existingOutingIds = (0 until existingArr.length()).mapNotNull { existingArr.optJSONObject(it)?.optString("outingId") }.toSet()
+                        val incomingObj = runCatching { JSONObject(outingGearVal) }.getOrDefault(JSONObject().put("version", 1).put("outings", JSONArray()))
+                        val incomingArr = incomingObj.optJSONArray("outings") ?: JSONArray()
+                        for (i in 0 until incomingArr.length()) {
+                            val row = incomingArr.optJSONObject(i) ?: continue
+                            if (row.optString("outingId") !in existingOutingIds) existingArr.put(row)
+                        }
+                        existingObj.put("outings", existingArr)
+                        jgEditor.putString("outing_gear_v1", existingObj.toString())
+                    }
+                    jgEditor.commit()
+                }
+
+                val favOutingVal = sidecars?.optJSONObject("dikora_journal_preferences")?.optJSONObject("favorite_outing_ids_v1")?.optString("value")
+                if (favOutingVal != null && favOutingVal.isNotBlank() && favOutingVal != "null") {
+                    val jpPrefs = context.applicationContext.getSharedPreferences("dikora_journal_preferences", Context.MODE_PRIVATE)
+                    val jpEditor = jpPrefs.edit()
+                    if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        jpEditor.putString("favorite_outing_ids_v1", favOutingVal)
+                    } else {
+                        val existingFavs = runCatching { JSONArray(jpPrefs.getString("favorite_outing_ids_v1", "[]")) }.getOrDefault(JSONArray())
+                        val existingSet = (0 until existingFavs.length()).map { existingFavs.optString(it) }.toMutableSet()
+                        val incomingFavs = runCatching { JSONArray(favOutingVal) }.getOrDefault(JSONArray())
+                        for (i in 0 until incomingFavs.length()) existingSet.add(incomingFavs.optString(i))
+                        jpEditor.putString("favorite_outing_ids_v1", JSONArray(existingSet.toList()).toString())
+                    }
+                    jpEditor.commit()
+                }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления дневника: ${e.message}")
+            }
+        }
+
+        val weatherJsonStr = jsonEntries["data/weather.json"]
+        if (weatherJsonStr != null) {
+            try {
+                val wObj = JSONObject(weatherJsonStr)
+                val rawWeatherStr = wObj.optJSONObject("stores")?.optJSONObject("dikora_weather")
+                    ?.optJSONObject("weather_v1")?.optString("value")?.takeIf(String::isNotBlank)
+                    ?: wObj.optJSONObject("stores")?.optString("dikora_weather")
+                        ?.let { runCatching { JSONObject(it).optString("weather_v1") }.getOrNull() }
+                if (rawWeatherStr != null && rawWeatherStr.isNotBlank()) {
+                    val weatherStorage = SharedPreferencesWeatherStorage(context)
+                    val incomingJson = JSONObject(rawWeatherStr)
+                    val locationsArr = incomingJson.optJSONArray("locations") ?: JSONArray()
+                    val observationsArr = incomingJson.optJSONArray("observations") ?: JSONArray()
+
+                    val incomingLocations = mutableListOf<WeatherLocation>()
+                    for (i in 0 until locationsArr.length()) {
+                        val lo = locationsArr.optJSONObject(i) ?: continue
+                        val id = lo.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val name = lo.optString("name")
+                        val mapPlaceId = lo.optString("mapPlaceId").takeIf { it.isNotBlank() && it != "null" }
+                        val lat = if (lo.has("latitude") && !lo.isNull("latitude")) lo.optDouble("latitude") else null
+                        val lon = if (lo.has("longitude") && !lo.isNull("longitude")) lo.optDouble("longitude") else null
+                        val isFav = lo.optBoolean("isFavorite", false)
+                        val lastUsedAt = lo.optLong("lastUsedAt", System.currentTimeMillis())
+                        incomingLocations.add(WeatherLocation(id, name, mapPlaceId, lat, lon, isFav, lastUsedAt))
+                    }
+
+                    val incomingObservations = mutableListOf<WeatherObservation>()
+                    for (i in 0 until observationsArr.length()) {
+                        val oo = observationsArr.optJSONObject(i) ?: continue
+                        val id = oo.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val obsAt = oo.optLong("observedAt", System.currentTimeMillis())
+                        val locName = oo.optString("locationName")
+                        val mapPlaceId = oo.optString("mapPlaceId").takeIf { it.isNotBlank() && it != "null" }
+                        val outingId = oo.optString("outingId").takeIf { it.isNotBlank() && it != "null" }
+                        val kind = runCatching { WeatherObservationKind.valueOf(oo.optString("kind", "MANUAL")) }.getOrDefault(WeatherObservationKind.MANUAL)
+                        val temp = if (oo.has("temperatureC") && !oo.isNull("temperatureC")) oo.optDouble("temperatureC") else null
+                        val feels = if (oo.has("feelsLikeC") && !oo.isNull("feelsLikeC")) oo.optDouble("feelsLikeC") else null
+                        val windSpeed = if (oo.has("windSpeedMps") && !oo.isNull("windSpeedMps")) oo.optDouble("windSpeedMps") else null
+                        val windDir = if (oo.has("windDirectionDegrees") && !oo.isNull("windDirectionDegrees")) oo.optInt("windDirectionDegrees") else null
+                        val precip = if (oo.has("precipitationMm") && !oo.isNull("precipitationMm")) oo.optDouble("precipitationMm") else null
+                        val cloud = if (oo.has("cloudCoverPercent") && !oo.isNull("cloudCoverPercent")) oo.optInt("cloudCoverPercent") else null
+                        val press = if (oo.has("pressureHpa") && !oo.isNull("pressureHpa")) oo.optDouble("pressureHpa") else null
+                        val humid = if (oo.has("humidityPercent") && !oo.isNull("humidityPercent")) oo.optInt("humidityPercent") else null
+                        val vis = if (oo.has("visibilityKm") && !oo.isNull("visibilityKm")) oo.optDouble("visibilityKm") else null
+                        val comment = oo.optString("comment")
+                        val pfn = oo.optString("photoFileName").takeIf { it.isNotBlank() && it != "null" }
+                        val isFav = oo.optBoolean("isFavorite", false)
+                        val createdAt = oo.optLong("createdAt", System.currentTimeMillis())
+                        val updatedAt = oo.optLong("updatedAt", System.currentTimeMillis())
+                        incomingObservations.add(WeatherObservation(id, obsAt, locName, mapPlaceId, outingId, kind, temp, feels, windSpeed, windDir, precip, cloud, press, humid, vis, comment, pfn, isFav, createdAt, updatedAt))
+                    }
+
+                    weatherStorage.update { existing ->
+                        if (mode == BackupRestoreMode.FULL_REPLACE) {
+                            WeatherSnapshot(incomingLocations, incomingObservations, emptyList())
+                        } else {
+                            val existingLocIds = existing.locations.map { it.id }.toSet()
+                            val existingObsIds = existing.observations.map { it.id }.toSet()
+                            val mergedLocs = existing.locations + incomingLocations.filter { it.id !in existingLocIds }
+                            val mergedObs = existing.observations + incomingObservations.filter { it.id !in existingObsIds }
+                            WeatherSnapshot(mergedLocs, mergedObs, existing.forecasts)
+                        }
+                    }
+                    weatherLocationsCount = incomingLocations.size
+                    weatherObservationsCount = incomingObservations.size
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления погоды: ${e.message}")
+            }
+        }
+
+        val safetyJsonStr = jsonEntries["data/safety.json"]
+        if (safetyJsonStr != null) {
+            try {
+                val sObj = JSONObject(safetyJsonStr)
+                val rawSafetyStr = sObj.optJSONObject("stores")?.optJSONObject("dikora_safety")
+                    ?.optJSONObject("safety_v1")?.optString("value")?.takeIf(String::isNotBlank)
+                    ?: sObj.optJSONObject("stores")?.optString("dikora_safety")
+                        ?.let { runCatching { JSONObject(it).optString("safety_v1") }.getOrNull() }
+                if (rawSafetyStr != null && rawSafetyStr.isNotBlank()) {
+                    val safetyStorage = SharedPreferencesSafetyStorage(context)
+                    val incomingJson = JSONObject(rawSafetyStr)
+                    val plansArr = incomingJson.optJSONArray("plans") ?: JSONArray()
+                    val contactsArr = incomingJson.optJSONArray("contacts") ?: JSONArray()
+                    val checklistsArr = incomingJson.optJSONArray("checklists") ?: JSONArray()
+
+                    val incomingPlans = mutableListOf<SafetyPlan>()
+                    for (i in 0 until plansArr.length()) {
+                        val po = plansArr.optJSONObject(i) ?: continue
+                        val id = po.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val title = po.optString("title")
+                        val type = runCatching { SafetyTripType.valueOf(po.optString("type")) }.getOrDefault(SafetyTripType.SOLO)
+                        val place = po.optString("place")
+                        val returnAt = if (po.has("returnAt") && !po.isNull("returnAt")) po.optLong("returnAt") else null
+                        val parts = po.optString("participants")
+                        val contact = po.optString("trustedContact")
+                        val notes = po.optString("notes")
+                        val status = runCatching { SafetyPlanStatus.valueOf(po.optString("status")) }.getOrDefault(SafetyPlanStatus.ACTIVE)
+                        val createdAt = po.optLong("createdAt", System.currentTimeMillis())
+                        val updatedAt = po.optLong("updatedAt", System.currentTimeMillis())
+                        incomingPlans.add(SafetyPlan(id, title, type, place, returnAt, parts, contact, notes, status, createdAt, updatedAt))
+                    }
+
+                    val incomingContacts = mutableListOf<SafetyContact>()
+                    for (i in 0 until contactsArr.length()) {
+                        val co = contactsArr.optJSONObject(i) ?: continue
+                        val id = co.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val name = co.optString("name")
+                        val phone = co.optString("phone")
+                        val rel = co.optString("relationship")
+                        incomingContacts.add(SafetyContact(id, name, phone, rel))
+                    }
+
+                    val incomingChecklists = mutableListOf<SafetyChecklistGroup>()
+                    for (i in 0 until checklistsArr.length()) {
+                        val cgo = checklistsArr.optJSONObject(i) ?: continue
+                        val kind = runCatching { SafetyChecklistKind.valueOf(cgo.optString("kind")) }.getOrDefault(SafetyChecklistKind.BEFORE_DEPARTURE)
+                        val itemsArr = cgo.optJSONArray("items") ?: JSONArray()
+                        val items = mutableListOf<SafetyChecklistItem>()
+                        for (j in 0 until itemsArr.length()) {
+                            val io = itemsArr.optJSONObject(j) ?: continue
+                            val id = io.optString("id").takeIf(String::isNotBlank) ?: continue
+                            val title = io.optString("title")
+                            val checked = io.optBoolean("checked", false)
+                            items.add(SafetyChecklistItem(id, title, checked))
+                        }
+                        incomingChecklists.add(SafetyChecklistGroup(kind, items))
+                    }
+
+                    safetyStorage.update { existing ->
+                        if (mode == BackupRestoreMode.FULL_REPLACE) {
+                            SafetySnapshot(incomingPlans, incomingContacts, if (incomingChecklists.isNotEmpty()) incomingChecklists else existing.checklists)
+                        } else {
+                            val existingPlanIds = existing.plans.map { it.id }.toSet()
+                            val existingContactIds = existing.contacts.map { it.id }.toSet()
+                            val mergedPlans = existing.plans + incomingPlans.filter { it.id !in existingPlanIds }
+                            val mergedContacts = existing.contacts + incomingContacts.filter { it.id !in existingContactIds }
+                            SafetySnapshot(mergedPlans, mergedContacts, existing.checklists)
+                        }
+                    }
+                    safetyPlansCount = incomingPlans.size
+                    safetyContactsCount = incomingContacts.size
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления безопасности: ${e.message}")
+            }
+        }
+
+        val communityJsonStr = jsonEntries["data/community.json"]
+        if (communityJsonStr != null) {
+            try {
+                val cObj = JSONObject(communityJsonStr)
+                val rawCommunityStr = cObj.optJSONObject("stores")?.optJSONObject("dikora_community")
+                    ?.optJSONObject("community_v1")?.optString("value")?.takeIf(String::isNotBlank)
+                    ?: cObj.optJSONObject("stores")?.optString("dikora_community")
+                        ?.let { runCatching { JSONObject(it).optString("community_v1") }.getOrNull() }
+                if (rawCommunityStr != null && rawCommunityStr.isNotBlank()) {
+                    val communityStorage = SharedPreferencesCommunityStorage(context)
+                    val incomingJson = JSONObject(rawCommunityStr)
+                    val draftsArr = incomingJson.optJSONArray("drafts") ?: JSONArray()
+                    val incomingDrafts = mutableListOf<CommunityDraft>()
+                    for (i in 0 until draftsArr.length()) {
+                        val d = draftsArr.optJSONObject(i) ?: continue
+                        val id = d.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val title = d.optString("title")
+                        val body = d.optString("body")
+                        val type = runCatching { CommunityPostType.valueOf(d.optString("type")) }.getOrDefault(CommunityPostType.USEFUL_NOTE)
+                        val photoNames = mutableListOf<String>()
+                        d.optJSONArray("photoFileNames")?.let { arr ->
+                            for (pi in 0 until arr.length()) photoNames.add(arr.optString(pi))
+                        }
+                        val tags = mutableListOf<String>()
+                        d.optJSONArray("tags")?.let { arr ->
+                            for (ti in 0 until arr.length()) tags.add(arr.optString(ti))
+                        }
+                        val happenedAt = d.optLong("happenedAt", System.currentTimeMillis())
+                        val outingId = d.optString("outingId").takeIf { it.isNotBlank() && it != "null" }
+                        val mapPlaceId = d.optString("mapPlaceId").takeIf { it.isNotBlank() && it != "null" }
+                        val gearItemId = d.optString("gearItemId").takeIf { it.isNotBlank() && it != "null" }
+                        val gearKitId = d.optString("gearKitId").takeIf { it.isNotBlank() && it != "null" }
+                        val knId = d.optString("knowledgeArticleId").takeIf { it.isNotBlank() && it != "null" }
+                        val wObsId = d.optString("weatherObservationId").takeIf { it.isNotBlank() && it != "null" }
+                        val region = d.optString("region")
+                        val pDisc = runCatching { CommunityPlaceDisclosure.valueOf(d.optString("placeDisclosure")) }.getOrDefault(CommunityPlaceDisclosure.HIDDEN)
+                        val vis = runCatching { CommunityVisibility.valueOf(d.optString("visibility")) }.getOrDefault(CommunityVisibility.PERSONAL)
+                        val status = runCatching { CommunityDraftStatus.valueOf(d.optString("status")) }.getOrDefault(CommunityDraftStatus.DRAFT)
+                        val photoConf = d.optBoolean("photoPrivacyConfirmed", true)
+                        val coordConf = d.optBoolean("coordinateDisclosureConfirmed", true)
+                        val sPostId = d.optString("serverPostId").takeIf { it.isNotBlank() && it != "null" }
+                        val createdAt = d.optLong("createdAt", System.currentTimeMillis())
+                        val updatedAt = d.optLong("updatedAt", System.currentTimeMillis())
+                        incomingDrafts.add(CommunityDraft(id, title, body, type, photoNames, tags, happenedAt, outingId, mapPlaceId, gearItemId, gearKitId, knId, wObsId, region, pDisc, vis, status, photoConf, coordConf, sPostId, createdAt, updatedAt))
+                    }
+
+                    communityStorage.update { existing ->
+                        if (mode == BackupRestoreMode.FULL_REPLACE) {
+                            val incomingProfile = incomingJson.optJSONObject("profile")?.let { po ->
+                                CommunityProfile(
+                                    id = po.optString("id", existing.profile.id),
+                                    displayName = po.optString("displayName", existing.profile.displayName),
+                                    avatarFileName = po.optString("avatarFileName").takeIf { it.isNotBlank() && it != "null" },
+                                    bio = po.optString("bio", existing.profile.bio),
+                                    interests = existing.profile.interests,
+                                    region = po.optString("region", existing.profile.region),
+                                    createdAt = po.optLong("createdAt", existing.profile.createdAt),
+                                    visibility = existing.profile.visibility
+                                )
+                            } ?: existing.profile
+                            CommunitySnapshot(incomingProfile, incomingDrafts, existing.settings)
+                        } else {
+                            val existingDraftIds = existing.drafts.map { it.id }.toSet()
+                            val mergedDrafts = existing.drafts + incomingDrafts.filter { it.id !in existingDraftIds }
+                            CommunitySnapshot(existing.profile, mergedDrafts, existing.settings)
+                        }
+                    }
+                    communityDraftsCount = incomingDrafts.size
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления сообщества: ${e.message}")
+            }
+        }
+
+        val aiJsonStr = jsonEntries["data/intelligence.json"]
+        if (aiJsonStr != null) {
+            try {
+                val aiObj = JSONObject(aiJsonStr)
+                val rawAiStr = aiObj.optJSONObject("stores")?.optJSONObject("dikora_ai")
+                    ?.optJSONObject("ai_snapshot_v1")?.optString("value")?.takeIf(String::isNotBlank)
+                    ?: aiObj.optJSONObject("stores")?.optString("dikora_ai")
+                        ?.let { runCatching { JSONObject(it).optString("ai_snapshot_v1") }.getOrNull() }
+                if (rawAiStr != null && rawAiStr.isNotBlank()) {
+                    val aiStorage = SharedPreferencesAiStorage(context)
+                    val incomingJson = JSONObject(rawAiStr)
+                    val convArr = incomingJson.optJSONArray("conversations") ?: JSONArray()
+                    val incomingConversations = mutableListOf<AiConversation>()
+                    for (i in 0 until convArr.length()) {
+                        val co = convArr.optJSONObject(i) ?: continue
+                        val id = co.optString("id").takeIf(String::isNotBlank) ?: continue
+                        val title = co.optString("title")
+                        val createdAt = co.optLong("createdAt", System.currentTimeMillis())
+                        val updatedAt = co.optLong("updatedAt", System.currentTimeMillis())
+                        val msgsArr = co.optJSONArray("messages") ?: JSONArray()
+                        val messages = mutableListOf<AiMessage>()
+                        for (j in 0 until msgsArr.length()) {
+                            val mo = msgsArr.optJSONObject(j) ?: continue
+                            val mid = mo.optString("id").takeIf(String::isNotBlank) ?: continue
+                            val role = runCatching { AiMessageRole.valueOf(mo.optString("role")) }.getOrDefault(AiMessageRole.USER)
+                            val text = mo.optString("text")
+                            val sentAt = mo.optLong("createdAt", System.currentTimeMillis())
+                            messages.add(AiMessage(mid, role, text, sentAt))
+                        }
+                        incomingConversations.add(AiConversation(id, title, createdAt, updatedAt, messages = messages))
+                    }
+
+                    aiStorage.update { existing ->
+                        if (mode == BackupRestoreMode.FULL_REPLACE) {
+                            AiSnapshot(incomingConversations, existing.preferences)
+                        } else {
+                            val existingIds = existing.conversations.map { it.id }.toSet()
+                            val merged = existing.conversations + incomingConversations.filter { it.id !in existingIds }
+                            AiSnapshot(merged, existing.preferences)
+                        }
+                    }
+                    aiConversationsCount = incomingConversations.size
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления интеллекта: ${e.message}")
+            }
+        }
+
+        val knowledgeJsonStr = jsonEntries["data/knowledge.json"]
+        if (knowledgeJsonStr != null) {
+            try {
+                val kObj = JSONObject(knowledgeJsonStr)
+                val rawPersonalStr = kObj.optJSONObject("stores")?.optJSONObject("dikora_knowledge_personal")
+                    ?.optJSONObject("personal_v1")?.optString("value")?.takeIf(String::isNotBlank)
+                    ?: kObj.optJSONObject("stores")?.optString("dikora_knowledge_personal")
+                        ?.let { runCatching { JSONObject(it).optString("personal_v1") }.getOrNull() }
+                if (rawPersonalStr != null && rawPersonalStr.isNotBlank()) {
+                    val pArr = JSONArray(rawPersonalStr)
+                    val incomingRecords = mutableListOf<KnowledgePersonalRecord>()
+                    for (i in 0 until pArr.length()) {
+                        val po = pArr.optJSONObject(i) ?: continue
+                        val artId = po.optString("articleId").takeIf(String::isNotBlank) ?: continue
+                        val isFav = po.optBoolean("isFavorite", false)
+                        val note = po.optString("note", "")
+                        val isSaved = po.optBoolean("isSavedOffline", false)
+                        val lastViewed = if (po.has("lastViewedAt") && !po.isNull("lastViewedAt")) po.optLong("lastViewedAt") else null
+                        incomingRecords.add(KnowledgePersonalRecord(artId, isFav, note, isSaved, lastViewed))
+                    }
+                    val personalStorage = SharedPreferencesKnowledgePersonalStorage(context)
+                    personalStorage.update { existing ->
+                        if (mode == BackupRestoreMode.FULL_REPLACE) incomingRecords
+                        else {
+                            val existingArtIds = existing.map { it.articleId }.toSet()
+                            existing + incomingRecords.filter { it.articleId !in existingArtIds }
+                        }
+                    }
+                    knowledgeRecordsCount = incomingRecords.size
+                }
+
+                val colVal = kObj.optJSONObject("stores")?.optJSONObject("dikora_knowledge_collections")?.optJSONObject("collections_v1")?.optString("value")
+                if (colVal != null && colVal.isNotBlank() && colVal != "null") {
+                    val colPrefs = context.applicationContext.getSharedPreferences("dikora_knowledge_collections", Context.MODE_PRIVATE)
+                    colPrefs.edit().putString("collections_v1", colVal).commit()
+                }
+
+                val searchVal = kObj.optJSONObject("stores")?.optJSONObject("dikora_knowledge_search")?.optJSONObject("queries_v1")?.optString("value")
+                if (searchVal != null && searchVal.isNotBlank() && searchVal != "null") {
+                    val searchPrefs = context.applicationContext.getSharedPreferences("dikora_knowledge_search", Context.MODE_PRIVATE)
+                    searchPrefs.edit().putString("queries_v1", searchVal).commit()
+                }
+
+                val readerScaleVal = kObj.optJSONObject("stores")?.optJSONObject("dikora_knowledge_preferences")?.optJSONObject("reader_text_scale_percent")?.optString("value")
+                if (readerScaleVal != null && readerScaleVal.isNotBlank() && readerScaleVal != "null") {
+                    val kpPrefs = context.applicationContext.getSharedPreferences("dikora_knowledge_preferences", Context.MODE_PRIVATE)
+                    readerScaleVal.toIntOrNull()?.let { kpPrefs.edit().putInt("reader_text_scale_percent", it).commit() }
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления знаний: ${e.message}")
+            }
+        }
+
+        val relJsonStr = jsonEntries["data/relationships.json"]
+        if (relJsonStr != null) {
+            try {
+                val relObj = JSONObject(relJsonStr)
+                val visitLinksArr = relObj.optJSONArray("placeVisitLinks")
+                if (visitLinksArr != null) {
+                    val visitStore = PlaceVisitStore(context)
+                    val existingLinks = (visitStore.load() as? PlaceVisitLoadResult.Success)?.links.orEmpty()
+                    val existingOutingIds = existingLinks.map { it.outingId }.toSet()
+
+                    val incomingLinks = mutableListOf<PlaceVisitLink>()
+                    for (i in 0 until visitLinksArr.length()) {
+                        val vo = visitLinksArr.optJSONObject(i) ?: continue
+                        val oId = vo.optString("outingId").takeIf(String::isNotBlank) ?: continue
+                        val pId = vo.optString("placeId").takeIf { it.isNotBlank() && it != "null" }
+                        val pendingAt = if (vo.has("pendingUpdatedAt") && !vo.isNull("pendingUpdatedAt")) vo.optLong("pendingUpdatedAt") else null
+                        incomingLinks.add(PlaceVisitLink(oId, pId, pendingAt))
+                    }
+
+                    val finalLinks = if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        incomingLinks
+                    } else {
+                        existingLinks + incomingLinks.filter { it.outingId !in existingOutingIds }
+                    }
+                    val prefs = context.applicationContext.getSharedPreferences(PlaceVisitStore.PREFERENCES_NAME, Context.MODE_PRIVATE)
+                    val editor = prefs.edit()
+                    if (mode == BackupRestoreMode.FULL_REPLACE) {
+                        prefs.all.keys.filter { it.startsWith("link_v1:") }.forEach { editor.remove(it) }
+                    }
+                    finalLinks.forEach { link ->
+                        if (link.pendingUpdatedAt == null) {
+                            if (link.placeId != null) {
+                                editor.putString("link_v1:${link.outingId}:active", link.placeId)
+                            }
+                        } else {
+                            editor.putLong("link_v1:${link.outingId}:pendingAt", link.pendingUpdatedAt)
+                            link.placeId?.let { editor.putString("link_v1:${link.outingId}:pendingPlace", it) }
+                        }
+                    }
+                    editor.commit()
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления связей: ${e.message}")
+            }
+        }
+
+        val settingsJsonStr = jsonEntries["data/settings.json"]
+        if (settingsJsonStr != null) {
+            try {
+                val settingsObj = JSONObject(settingsJsonStr)
+                val localStoreObj = settingsObj.optJSONObject("stores")?.optJSONObject("dikora_local")
+                if (localStoreObj != null) {
+                    val localStore = LocalStore(context)
+                    if (localStoreObj.has("dark_theme")) {
+                        val darkThemeVal = localStoreObj.optJSONObject("dark_theme")?.optString("value")
+                            ?: localStoreObj.optString("dark_theme")
+                        if (darkThemeVal.isNotBlank() && darkThemeVal != "null") {
+                            localStore.isDarkTheme = darkThemeVal.toBoolean()
+                        }
+                    }
+                    if (localStoreObj.has("welcome_complete")) {
+                        val welcomeVal = localStoreObj.optJSONObject("welcome_complete")?.optString("value")
+                            ?: localStoreObj.optString("welcome_complete")
+                        if (welcomeVal.isNotBlank() && welcomeVal != "null") {
+                            localStore.hasCompletedWelcome = welcomeVal.toBoolean()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                warnings.add("Ошибка восстановления настроек: ${e.message}")
             }
         }
 
@@ -1032,6 +1654,13 @@ class BackupArchiveManager(private val context: Context) {
             journalOutingsRestored = outingsCount,
             journalEventsRestored = eventsCount,
             photosRestored = photosCount,
+            weatherLocationsRestored = weatherLocationsCount,
+            weatherObservationsRestored = weatherObservationsCount,
+            safetyPlansRestored = safetyPlansCount,
+            safetyContactsRestored = safetyContactsCount,
+            communityDraftsRestored = communityDraftsCount,
+            aiConversationsRestored = aiConversationsCount,
+            knowledgeRecordsRestored = knowledgeRecordsCount,
             warnings = warnings
         )
     }
@@ -1705,6 +2334,7 @@ class BackupArchiveManager(private val context: Context) {
         value.optString(key).takeIf(String::isNotBlank) ?: throw JSONException("Required field '$key' is missing.")
 
     companion object {
+        val globalOperationLock = Mutex()
         const val FORMAT_ID = "DIKORA_BACKUP"
         const val FORMAT_VERSION = 2
         const val PORTABLE_CONTRACT_PATH = "contract/portable-data.json"

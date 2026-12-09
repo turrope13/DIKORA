@@ -112,8 +112,11 @@ internal fun BackupCenterSection() {
                     val backupNotice = outcome.preRestoreBackupPath?.let { "Автокопия: ${File(it).name}. " } ?: ""
                     status = "Восстановление успешно завершено: ${outcome.journalOutingsRestored} выездов, " +
                              "${outcome.placesRestored} мест, ${outcome.gearItemsRestored} предметов снаряжения, " +
-                             "${outcome.plannerPlansRestored} планов, ${outcome.photosRestored} фото. $backupNotice"
-                    addHistory("${Date()} · восстановлено ${mode.name}: ${outcome.journalOutingsRestored} выездов, ${outcome.placesRestored} мест")
+                             "${outcome.plannerPlansRestored} планов, погода (${outcome.weatherLocationsRestored}/${outcome.weatherObservationsRestored}), " +
+                             "безопасность (${outcome.safetyPlansRestored}/${outcome.safetyContactsRestored}), " +
+                             "${outcome.communityDraftsRestored} черновиков, ${outcome.aiConversationsRestored} диалогов AI, " +
+                             "${outcome.knowledgeRecordsRestored} заметок знаний, ${outcome.photosRestored} фото. $backupNotice"
+                    addHistory("${Date()} · восстановлено ${mode.name}: ${outcome.journalOutingsRestored} выездов, ${outcome.placesRestored} мест, 11 модулей")
                 } else {
                     val err = result.exceptionOrNull()?.message ?: "неизвестная ошибка"
                     status = "Восстановление отклонено: $err"
