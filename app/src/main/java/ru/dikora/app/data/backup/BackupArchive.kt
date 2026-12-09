@@ -103,6 +103,8 @@ import ru.dikora.app.data.map.OfflineMapState
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -713,7 +715,7 @@ class BackupArchiveManager(private val context: Context) {
                     return@withContext Result.failure(IOException("Не удалось прочитать архив: ${e.message}", e))
                 }
 
-                val report = try {
+                val report: BackupValidationReport = try {
                     FileInputStream(stagingFile).use { validate(it) { operationJob?.ensureActive() } }
                 } catch (c: CancellationException) {
                     throw c
