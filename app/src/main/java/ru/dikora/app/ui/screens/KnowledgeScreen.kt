@@ -1588,22 +1588,24 @@ private fun KnowledgeArticleCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = DikoraTokens.cardRadius,
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            entry.article.imageAssetPath?.let { path ->
+                KnowledgeAssetImage(path, Modifier.fillMaxWidth().height(180.dp).clickable(onClick = onOpen))
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val imagePath = entry.article.imageAssetPath
-                if (imagePath != null) {
-                    KnowledgeAssetImage(imagePath, Modifier.size(88.dp).clickable(onClick = onOpen))
-                } else {
+                if (imagePath == null) {
                     Surface(shape = DikoraTokens.controlRadius, color = MaterialTheme.colorScheme.secondaryContainer) {
                         Icon(categoryIcon(entry.article.category), null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(12.dp).size(24.dp))
                     }
                 }
                 Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
                     Text(entry.article.category.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(entry.article.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(entry.article.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    entry.article.scientificName?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 IconButton(
                     enabled = personalWritable,
@@ -1726,11 +1728,31 @@ private fun KnowledgeReader(
     val readerScroll = androidx.compose.runtime.key(article.id) { rememberScrollState() }
     Column(Modifier.fillMaxSize().verticalScroll(readerScroll).padding(horizontal = DikoraTokens.pageGutter)) {
         article.imageAssetPath?.let { path -> KnowledgeGallery(article.id, article.title, path) }
-        Text(article.category.materialType().label.uppercase(Locale("ru")) + " · " + article.category.label, modifier = Modifier.padding(top = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Text(article.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(article.summary, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(if (article.isOfflineAvailable) "Полный материал включён в приложение и доступен офлайн." else "Для полного материала может потребоваться сеть.", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        article.scientificName?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+        Surface(
+            modifier = Modifier.padding(top = 12.dp),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer
+        ) {
+            Text(article.category.materialType().label + " · " + article.category.label,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                fontWeight = FontWeight.SemiBold)
+        }
+        Text(article.title, modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        article.scientificName?.let { Text(it, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Краткое описание", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(article.summary, style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent))
+                Text(if (article.isOfflineAvailable) "Доступно офлайн" else "Может потребоваться сеть",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+        }
         if (article.subjects.isNotEmpty()) {
             Text("Субъекты в записях наблюдений: ${article.subjects.joinToString()}", style = MaterialTheme.typography.bodySmall)
         }
@@ -2075,7 +2097,14 @@ private fun KnowledgeGallery(articleId: String, title: String, primary: String) 
     }
     var expanded by rememberSaveable(articleId, primary) { mutableStateOf(false) }
     var selected by rememberSaveable(articleId, primary) { mutableIntStateOf(0) }
-    KnowledgeAssetImage(primary, Modifier.fillMaxWidth().height(220.dp).clickable { expanded = true })
+    DikoraAssetImage(
+        assetPath = primary,
+        contentDescription = title,
+        modifier = Modifier.fillMaxWidth().height(300.dp).clickable { selected = 0; expanded = true },
+        contentScale = ContentScale.Crop,
+        shape = RoundedCornerShape(24.dp),
+        fallbackIcon = Icons.Rounded.MenuBook
+    )
     TextButton(onClick = { selected = 0; expanded = true }) { Text("Фотографии · ${photos.size}") }
     PhotoAttribution(photos.first())
     if (expanded) Dialog(onDismissRequest = { expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
