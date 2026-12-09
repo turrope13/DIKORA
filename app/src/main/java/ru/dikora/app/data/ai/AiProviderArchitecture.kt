@@ -539,7 +539,7 @@ class AiModelDownloadManager(
             val targetFile = modelManager.getModelFile(metadata)
             if (modelManager.isModelInstalled(metadata) && modelManager.verifyIntegrity(metadata)) {
                 state = DownloadState.Completed
-                onProgress(100)
+                withContext(Dispatchers.Main) { onProgress(100) }
                 return@withContext Result.success(targetFile)
             }
 
@@ -602,6 +602,7 @@ class AiModelDownloadManager(
             var lastSpeedCheck = System.currentTimeMillis()
             var lastSpeedBytes = totalRead
             var speedBytesPerSec = 0L
+            var lastReportedPercent = -1
 
             conn.inputStream.use { input ->
                 java.io.FileOutputStream(tempFile, appendMode).use { output ->
@@ -631,9 +632,12 @@ class AiModelDownloadManager(
                             (metadata.downloadSizeBytes - totalRead).coerceAtLeast(0L) / speedBytesPerSec
                         } else 0L
 
-                        val pct = ((totalRead * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 100)
+                        val pct = ((totalRead * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 99)
                         state = DownloadState.InProgress(pct, totalRead, metadata.downloadSizeBytes, speedBytesPerSec, etaSeconds)
-                        onProgress(pct)
+                        if (pct != lastReportedPercent) {
+                            lastReportedPercent = pct
+                            withContext(Dispatchers.Main) { onProgress(pct) }
+                        }
                     }
                 }
             }
@@ -690,6 +694,7 @@ class AiModelDownloadManager(
             modelManager.verifyIntegrityQuick(metadata)
 
             state = DownloadState.Completed
+            withContext(Dispatchers.Main) { onProgress(100) }
             return@withContext Result.success(targetFile)
         } catch (cancelled: CancellationException) {
             state = DownloadState.Idle
