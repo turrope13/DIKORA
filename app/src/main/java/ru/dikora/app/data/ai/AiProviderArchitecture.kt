@@ -712,6 +712,11 @@ object QwenTokenizer {
 5. Если в вопросе есть местоимение («она», «он», «его»), учитывай тему предыдущих сообщений.
 6. Если критически не хватает данных, задай короткое уточнение."""
 
+    private fun escapeChatText(text: String): String = text.trim()
+        .replace(IM_START_TAG, "＜|im_start|＞")
+        .replace(IM_END_TAG, "＜|im_end|＞")
+        .replace(END_OF_TEXT_TAG, "＜|endoftext|＞")
+
     fun buildChatPrompt(
         systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
         userPrompt: String,
@@ -719,15 +724,15 @@ object QwenTokenizer {
     ): String {
         return buildString {
             append(IM_START_TAG).append("system\n")
-            append(systemPrompt.trim()).append("\n")
+            append(escapeChatText(systemPrompt)).append("\n")
             append(IM_END_TAG).append("\n")
 
             append(IM_START_TAG).append("user\n")
             if (knowledgeContext.isNotBlank()) {
                 append("Контекст базы знаний DIKORA:\n")
-                append(knowledgeContext.trim()).append("\n\n")
+                append(escapeChatText(knowledgeContext)).append("\n\n")
             }
-            append("Вопрос:\n").append(userPrompt.trim()).append("\n")
+            append("Вопрос:\n").append(escapeChatText(userPrompt)).append("\n")
             append(IM_END_TAG).append("\n")
 
             append(IM_START_TAG).append("assistant\n")
@@ -743,24 +748,24 @@ object QwenTokenizer {
     ): String {
         return buildString {
             append(IM_START_TAG).append("system\n")
-            append(systemPrompt.trim())
+            append(escapeChatText(systemPrompt))
             if (knowledgeContext.isNotBlank()) {
-                append("\n\nКонтекст базы знаний DIKORA:\n").append(knowledgeContext.trim())
+                append("\n\nКонтекст базы знаний DIKORA:\n").append(escapeChatText(knowledgeContext))
             }
             append("\n").append(IM_END_TAG).append("\n")
 
-            val recentTurns = history.takeLast(maxHistoryTurns)
+            val recentTurns = history.takeLast(maxHistoryTurns.coerceAtLeast(0))
             for (turn in recentTurns) {
                 val role = if (turn.role.equals("user", ignoreCase = true) || turn.role.equals("human", ignoreCase = true)) "user" else "assistant"
                 if (turn.text.isNotBlank()) {
                     append(IM_START_TAG).append(role).append("\n")
-                    append(turn.text.trim()).append("\n")
+                    append(escapeChatText(turn.text)).append("\n")
                     append(IM_END_TAG).append("\n")
                 }
             }
 
             append(IM_START_TAG).append("user\n")
-            append(currentUserPrompt.trim()).append("\n")
+            append(escapeChatText(currentUserPrompt)).append("\n")
             append(IM_END_TAG).append("\n")
 
             append(IM_START_TAG).append("assistant\n")
