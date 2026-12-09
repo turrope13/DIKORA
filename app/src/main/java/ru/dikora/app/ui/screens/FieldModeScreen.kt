@@ -705,11 +705,13 @@ fun FieldModeScreen(
 
 @Composable
 private fun FieldCard(title: String? = null, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, content: @Composable ColumnScope.() -> Unit) {
-    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (title != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(DikoraTokens.iconMedium))
-                Text(title, modifier = Modifier.padding(start = if (icon != null) 8.dp else 0.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (icon != null) androidx.compose.material3.Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(10.dp).size(24.dp))
+                }
+                Text(title, modifier = Modifier.padding(start = if (icon != null) 8.dp else 0.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             }
             content()
         }
@@ -733,16 +735,16 @@ private fun FieldNotice(text: String, error: Boolean) {
 private fun FieldInfoLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, modifier = Modifier.width(108.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        Text(value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
 private fun FieldChecklistRow(entry: PlannerChecklistEntry, busy: Boolean, onToggle: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = DikoraTokens.touchTarget), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = entry.isCompleted, onCheckedChange = { onToggle() }, enabled = !busy)
         Column(Modifier.weight(1f)) {
-            Text(entry.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            Text(entry.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Text(if (entry.kind == PlannerChecklistKind.TASK) "Задача PLANNER" else "Нужно взять · PLANNER", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
