@@ -613,8 +613,7 @@ class QwenQualityEngineeringTest {
         val testPreferences = AiPreferences(
             providerMode = AiProviderMode.ONLY_LOCAL,
             isCloudConsentGranted = false,
-            localModelFileName = "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            isLocalModelInstalled = false // Model file absent in test container
+            selectedModelId = "qwen2.5-0.5b-instruct-q4"
         )
 
         // When local neural model is absent or fails quality check, fallback controller must gracefully return Core 3.0 baseline
