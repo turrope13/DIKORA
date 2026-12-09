@@ -477,6 +477,32 @@ fun HomeScreen(
             }
         }
 
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ModuleCard(
+                    title = "Поиск",
+                    icon = Icons.Rounded.Search,
+                    onClick = { onOpenSearch("") },
+                    modifier = Modifier.weight(1f)
+                )
+                ModuleCard(
+                    title = "AI-помощник",
+                    icon = Icons.Rounded.AutoAwesome,
+                    onClick = onOpenAi,
+                    modifier = Modifier.weight(1f)
+                )
+                ModuleCard(
+                    title = "Полевой режим",
+                    icon = Icons.Rounded.Explore,
+                    onClick = { onOpenFieldMode(fieldPlanId, openOuting?.id) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         // 4. Блок «Мои планы»
         item {
             SectionHeader(
@@ -489,7 +515,7 @@ fun HomeScreen(
             val plan = upcomingPlan ?: plans.firstOrNull { it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }
             if (plan != null) {
                 val planEndsAt = plan.startsAt + plan.durationMinutes * 60_000L
-                val days = maxOf(1, ((planEndsAt - plan.startsAt) / (1000L * 60 * 60 * 24)).toInt())
+                val days = maxOf(1, ((plan.durationMinutes.toLong().coerceAtLeast(0L) + 1439L) / 1440L).toInt())
                 val daysText = "$days ${pluralRu(days, "день", "дня", "дней")}"
 
                 Card(
@@ -636,7 +662,7 @@ fun HomeScreen(
             ) {
                 ActionCard(
                     icon = Icons.Rounded.Add,
-                    title = "Добавить\nнаблюдение",
+                    title = "Погодный\nдневник",
                     onClick = onOpenWeather,
                     modifier = Modifier.weight(1f)
                 )
@@ -647,8 +673,8 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 ActionCard(
-                    icon = Icons.Rounded.CloudUpload,
-                    title = "Загрузить\nфото",
+                    icon = Icons.Rounded.CloudOff,
+                    title = "Офлайн\nцентр",
                     onClick = onOpenOfflineCenter,
                     modifier = Modifier.weight(1f)
                 )
@@ -730,8 +756,10 @@ private fun formatHomeDateRange(startsAt: Long, endsAt: Long = startsAt): String
     val year = calStart.get(Calendar.YEAR)
     val startDay = calStart.get(Calendar.DAY_OF_MONTH)
     val endDay = calEnd.get(Calendar.DAY_OF_MONTH)
-    return if (startDay == endDay || endsAt <= startsAt) {
+    return if (endsAt <= startsAt || (calStart.get(Calendar.YEAR) == calEnd.get(Calendar.YEAR) && calStart.get(Calendar.DAY_OF_YEAR) == calEnd.get(Calendar.DAY_OF_YEAR))) {
         "$startDay $startMonth $year"
+    } else if (year != calEnd.get(Calendar.YEAR)) {
+        "$startDay $startMonth $year – $endDay ${monthNames[calEnd.get(Calendar.MONTH)]} ${calEnd.get(Calendar.YEAR)}"
     } else if (calStart.get(Calendar.MONTH) == calEnd.get(Calendar.MONTH)) {
         "$startDay–$endDay $startMonth $year"
     } else {
