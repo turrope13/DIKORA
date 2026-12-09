@@ -8,6 +8,8 @@ import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -74,13 +76,16 @@ class AiResponseStream {
     private val _tokens = MutableSharedFlow<String>(replay = 50)
     val tokens: Flow<String> = _tokens.asSharedFlow()
 
+    @Volatile
     private var activeJob: Job? = null
+    @Volatile
     var isCancelled: Boolean = false
         private set
     var onCancelListener: (() -> Unit)? = null
 
     internal fun attachJob(job: Job) {
         activeJob = job
+        if (isCancelled) job.cancel()
     }
 
     suspend fun emitToken(token: String) {
@@ -91,8 +96,11 @@ class AiResponseStream {
 
     fun cancel() {
         isCancelled = true
-        onCancelListener?.invoke()
-        activeJob?.cancel()
+        try {
+            onCancelListener?.invoke()
+        } finally {
+            activeJob?.cancel()
+        }
     }
 }
 
@@ -403,14 +411,22 @@ class AiModelManager(private val context: Context) {
             }
 
             val targetFile = getModelFile(metadata)
-            val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+            val tempFile = try {
+                File.createTempFile("import-", ".tmp", targetFile.parentFile)
+            } catch (e: java.io.IOException) {
+                return@withContext Result.failure(e)
+            }
             try {
                 val digest = MessageDigest.getInstance("SHA-256")
                 contentResolver.openInputStream(uri)?.use { input ->
                     tempFile.outputStream().use { output ->
                         val buffer = ByteArray(65536)
                         var read: Int
+                        var copied = 0L
                         while (input.read(buffer).also { read = it } != -1) {
+                            currentCoroutineContext().ensureActive()
+                            copied += read
+                            if (copied > metadata.downloadSizeBytes) throw ModelCorruptedException("Размер импортируемого файла превышает ожидаемый.")
                             output.write(buffer, 0, read)
                             digest.update(buffer, 0, read)
                         }
@@ -435,6 +451,7 @@ class AiModelManager(private val context: Context) {
                     return@withContext Result.failure(ModelCorruptedException("Контрольная сумма SHA-256 не совпадает (вычислен: $hash, ожидался: ${metadata.sha256Checksum}). Файл повреждён."))
                 }
 
+                currentCoroutineContext().ensureActive()
                 val renamed = tempFile.renameTo(targetFile)
                 if (!renamed) {
                     tempFile.delete()
@@ -442,9 +459,12 @@ class AiModelManager(private val context: Context) {
                 }
 
                 Result.success(targetFile)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                tempFile.delete()
                 Result.failure(e)
+            } finally {
+                tempFile.delete()
             }
         }
     }
