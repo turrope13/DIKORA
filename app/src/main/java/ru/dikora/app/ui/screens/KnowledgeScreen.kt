@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -706,6 +707,17 @@ fun KnowledgeScreen(
                         Spacer(Modifier.height(9.dp))
                     }
                 } else {
+                    Card(
+                        shape = DikoraTokens.cardRadius,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Твоя полевая энциклопедия", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("${allEntries.count { !it.article.isArchived }} неархивных записей · ${allEntries.count { it.article.isOfflineAvailable }} доступны офлайн", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text("Статус проверки указан в каждой статье.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
                     Text("РАЗДЕЛЫ", modifier = Modifier.padding(top = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     Text(
                         "Подборки могут пересекаться: статья может встретиться в нескольких разделах, но остаётся одной записью.",
@@ -728,7 +740,9 @@ fun KnowledgeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(categoryIcon(section.categories.first()), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                    Icon(categoryIcon(section.categories.first()), contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(12.dp).size(26.dp))
+                                }
                                 Column(Modifier.weight(1f)) {
                                     Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Text(section.description, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -739,7 +753,7 @@ fun KnowledgeScreen(
                                     )
                                     if (sectionEntries.isEmpty()) Text("Пока нет записей в этой теме.", modifier = Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                Icon(Icons.Rounded.Search, contentDescription = "Открыть раздел", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1339,10 +1353,10 @@ private enum class KnowledgeBrowseSection(
     FISHES("Рыбы", "Профили видов и наблюдательные заметки.", setOf(KnowledgeCategory.FISH)),
     BIRDS("Птицы", "Внешние признаки, местообитания и осторожное наблюдение.", setOf(KnowledgeCategory.BIRDS)),
     MAMMALS("Звери и млекопитающие", "Наблюдения, следы и безопасная дистанция.", setOf(KnowledgeCategory.MAMMALS)),
-    PLANTS_FUNGI("Растения и грибы", "Растительные материалы. В V1 нет отдельной категории для грибов.", setOf(KnowledgeCategory.PLANTS)),
+    PLANTS_FUNGI("Растения", "Деревья, мхи и другие растительные материалы.", setOf(KnowledgeCategory.PLANTS)),
     TRACKS("Следы и признаки животных", "Наблюдательные признаки с оговорками о точности определения.", setOf(KnowledgeCategory.TRACKS)),
-    FISHING_PRACTICE("Рыболовная практика", "Подготовительные и экипировочные материалы; без фиктивной привязки к конкретному водоёму.", setOf(KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES)),
-    HUNTING_PRACTICE("Охотничья практика", "Общие материалы подготовки и чтение признаков; не календарь разрешённой охоты.", setOf(KnowledgeCategory.TRACKS, KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES)),
+    FISHING_PRACTICE("Подготовка к рыбалке", "Общие руководства и снаряжение для выхода на природу.", setOf(KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES)),
+    HUNTING_PRACTICE("Подготовка к охоте", "Общая экипировка, наблюдения и следы; не календарь охоты.", setOf(KnowledgeCategory.TRACKS, KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES)),
     GEAR("Снаряжение", "Назначение, выбор и подготовка экипировки.", setOf(KnowledgeCategory.GEAR)),
     METHODS("Методы и техники", "Практические руководства из фактически доступного каталога.", setOf(KnowledgeCategory.GUIDES)),
     SAFETY("Безопасность", "Памятки не заменяют актуальные инструкции служб и профессиональную подготовку.", setOf(KnowledgeCategory.SAFETY)),
