@@ -144,6 +144,16 @@ class KnowledgeRepositoryTest {
         assertEquals(before, (repository.load() as KnowledgeLoadResult.Success).entries)
     }
 
+    @Test
+    fun damagedPersonalStorageDoesNotPreventOfflineReading() {
+        val damaged = "{broken personal"
+        personalPreferences.edit().putString("personal_v1", damaged).commit()
+        val entry = repository.openArticle("fish-perch-eu").getOrThrow()
+        assertEquals("Окунь", entry.article.title)
+        assertEquals(damaged, personalPreferences.getString("personal_v1", null))
+        assertTrue(repository.saveNote(entry.article.id, "Заметка").isFailure)
+    }
+
     private fun newRepository(seed: KnowledgeCatalog) = KnowledgeRepository(
         catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
         personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
