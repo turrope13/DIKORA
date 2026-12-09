@@ -551,8 +551,8 @@ private fun AiProviderSettingsDialog(
                 var showVisionReport by remember { mutableStateOf(false) }
                 var isDownloading by remember { mutableStateOf(false) }
                 var downloadPercent by remember { mutableIntStateOf(0) }
-                var downloadBytesDownloaded by remember { mutableLongStateOf(0L) }
-                var downloadSpeedBytesPerSec by remember { mutableLongStateOf(0L) }
+                var downloadBytesDownloaded by remember { mutableStateOf(0L) }
+                var downloadSpeedBytesPerSec by remember { mutableStateOf(0L) }
                 val downloadMgr = remember { ru.dikora.app.data.ai.AiModelDownloadManager(ru.dikora.app.data.ai.AiModelManager(context)) }
                 var downloadJob by remember { mutableStateOf<Job?>(null) }
                 var diagnosticReport by remember { mutableStateOf<ru.dikora.app.data.ai.QwenDiagnosticReport?>(null) }

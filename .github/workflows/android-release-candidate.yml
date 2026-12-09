@@ -202,6 +202,11 @@ jobs:
       - name: Verify Real Qwen2.5 GGUF Inference on Host (Download -> SHA-256 -> llama.cpp -> Generate -> Cleanup)
         run: |
           set -e
+          if [ "${BUILD_EXIT_CODE:-0}" -ne 0 ]; then
+            echo "ERROR: Previous Gradle build failed with exit code $BUILD_EXIT_CODE. Aborting host inference."
+            exit 1
+          fi
+
           echo "=========================================================="
           echo "=== STAGE 86: REAL QWEN HOST INFERENCE ON GITHUB RUNNER ==="
           echo "=========================================================="
@@ -215,7 +220,7 @@ jobs:
 
           echo "[1/7] Downloading official Qwen2.5-0.5B-Instruct GGUF from Hugging Face..."
           START_DL=$(date +%s)
-          curl -4 -fSL --retry 3 --connect-timeout 20 --max-time 300 -o "$MODEL_FILE" "$HF_URL" || {
+          curl -4 -fSL -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) DIKORA/1.1.0" --retry 3 --connect-timeout 20 --max-time 300 -o "$MODEL_FILE" "$HF_URL" || {
             echo "ERROR: Failed to download official model from Hugging Face: $HF_URL"
             exit 1
           }
@@ -247,18 +252,26 @@ jobs:
           git clone --depth 1 --branch b4445 https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama_src"
           cmake -B "$BUILD_DIR" -S "$RUNNER_TEMP/llama_src" \
             -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_COMMON=ON \
             -DLLAMA_BUILD_EXAMPLES=ON \
             -DLLAMA_BUILD_TESTS=OFF \
             -DLLAMA_BUILD_SERVER=OFF \
             -DGGML_NATIVE=OFF
           cmake --build "$BUILD_DIR" --target llama-cli -j$(nproc)
 
-          LLAMA_CLI=$(find "$BUILD_DIR" -name "llama-cli" -type f -perm -111 | head -n 1)
+          LLAMA_CLI="$BUILD_DIR/bin/llama-cli"
+          if [ ! -x "$LLAMA_CLI" ]; then
+            LLAMA_CLI=$(find "$BUILD_DIR" -name "llama-cli" -type f -perm -100 | head -n 1)
+          fi
           if [ -z "$LLAMA_CLI" ] || [ ! -x "$LLAMA_CLI" ]; then
-            echo "ERROR: Could not locate built llama-cli executable!"
+            echo "ERROR: Could not locate built llama-cli executable! Directory listing:"
+            ls -la "$BUILD_DIR" || true
+            find "$BUILD_DIR" -maxdepth 3 || true
             exit 1
           fi
           echo "Host llama-cli built successfully at: $LLAMA_CLI"
+          export LD_LIBRARY_PATH="$BUILD_DIR/src:$BUILD_DIR/ggml/src:${LD_LIBRARY_PATH:-}"
+          "$LLAMA_CLI" --version || true
 
           echo "[6/7] Executing REAL Russian inference queries..."
 
