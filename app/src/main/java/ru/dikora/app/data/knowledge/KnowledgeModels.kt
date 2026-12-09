@@ -104,26 +104,36 @@ fun searchKnowledge(
     seasonQuery: String = "",
     sourceStatus: KnowledgeSourceStatus? = null
 ): List<KnowledgeEntry> {
-    val normalized = query.trim().lowercase(Locale.ROOT)
-    val normalizedRegion = regionQuery.trim().lowercase(Locale.ROOT)
-    val normalizedSeason = seasonQuery.trim().lowercase(Locale.ROOT)
+    fun normalize(value: String) = value.lowercase(Locale.ROOT).replace('ё', 'е').trim()
+    val normalized = normalize(query)
+    val terms = normalized.split(Regex("\\s+")).filter { it.isNotBlank() }.distinct()
+    val normalizedRegion = normalize(regionQuery)
+    val normalizedSeason = normalize(seasonQuery)
+    val alphabetical = compareBy<KnowledgeEntry> { it.article.category.ordinal }
+        .thenBy { normalize(it.article.title) }.thenBy { it.article.id }
+    fun score(entry: KnowledgeEntry): Int {
+        val article = entry.article
+        val title = normalize(article.title)
+        val fields = listOf(article.id, article.category.label, article.category.materialType().label,
+            article.summary, article.body, article.regionalNotes, article.seasonalNotes,
+            article.sourceTitle, article.sourceUrl.orEmpty(), article.sourceStatus.label, entry.personal.note).map(::normalize)
+        if (!terms.all { term -> title.contains(term) || fields.any { it.contains(term) } }) return -1
+        return (if (title == normalized) 1000 else if (title.startsWith(normalized)) 500 else if (title.contains(normalized)) 250 else 0) +
+            terms.count { title.contains(it) } * 20
+    }
     return entries.asSequence()
         .filter { category == null || it.article.category == category }
         .filter { materialType == null || it.article.category.materialType() == materialType }
         .filter { sourceStatus == null || it.article.sourceStatus == sourceStatus }
         .filter { !favoritesOnly || it.personal.isFavorite }
         .filter { !offlineOnly || it.personal.isSavedOffline }
-        .filter { entry -> normalizedRegion.isBlank() || entry.article.regionalNotes.lowercase(Locale.ROOT).contains(normalizedRegion) }
-        .filter { entry -> normalizedSeason.isBlank() || entry.article.seasonalNotes.lowercase(Locale.ROOT).contains(normalizedSeason) }
-        .filter { entry ->
-            normalized.isBlank() || listOf(
-                entry.article.id, entry.article.title, entry.article.category.label,
-                entry.article.category.materialType().label, entry.article.summary, entry.article.body,
-                entry.article.regionalNotes, entry.article.seasonalNotes, entry.article.sourceTitle,
-                entry.article.sourceUrl.orEmpty(), entry.article.sourceStatus.label, entry.personal.note
-            ).any { it.lowercase(Locale.ROOT).contains(normalized) }
-        }
-        .sortedWith(compareBy<KnowledgeEntry> { it.article.category.ordinal }.thenBy { it.article.title.lowercase(Locale.ROOT) })
+        .filter { normalizedRegion.isBlank() || normalize(it.article.regionalNotes).contains(normalizedRegion) }
+        .filter { normalizedSeason.isBlank() || normalize(it.article.seasonalNotes).contains(normalizedSeason) }
+        .map { it to if (terms.isEmpty()) 0 else score(it) }
+        .filter { it.second >= 0 }
+        .sortedWith(compareByDescending<Pair<KnowledgeEntry, Int>> { it.second }
+            .thenComparator { a, b -> alphabetical.compare(a.first, b.first) })
+        .map { it.first }
         .toList()
 }
 
