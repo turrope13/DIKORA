@@ -325,7 +325,7 @@ jobs:
             echo "| $label | $prompt | $clean_text | ${DIFF_MS} ms |" >> $GITHUB_STEP_SUMMARY
             echo "::notice title=Qwen Output Q$label::Generated (${DIFF_MS} ms): $clean_text"
 
-            if ! grep -q -E "[а-яА-ЯёЁ]" "$output_file"; then
+            if ! python3 -c "import sys; text = open(sys.argv[1], encoding='utf-8', errors='ignore').read(); sys.exit(0 if any('а' <= c.lower() <= 'я' or c.lower() == 'ё' for c in text) else 1)" "$output_file"; then
               local out_preview=$(cat "$output_file" | tr '\n' ' ' | cut -c 1-150)
               echo "::error title=Qwen Output Error Q$label::Generated text contains no Russian letters: $out_preview"
               cat "$raw_log"
