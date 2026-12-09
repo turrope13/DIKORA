@@ -1462,8 +1462,13 @@ private fun KnowledgeArticleCard(
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(shape = DikoraTokens.controlRadius, color = MaterialTheme.colorScheme.secondaryContainer) {
-                    Icon(categoryIcon(entry.article.category), null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(12.dp).size(24.dp))
+                val imagePath = entry.article.imageAssetPath
+                if (imagePath != null) {
+                    KnowledgeAssetImage(imagePath, Modifier.size(88.dp).clickable(onClick = onOpen))
+                } else {
+                    Surface(shape = DikoraTokens.controlRadius, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Icon(categoryIcon(entry.article.category), null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(12.dp).size(24.dp))
+                    }
                 }
                 Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
                     Text(entry.article.category.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -1584,7 +1589,28 @@ private fun KnowledgeReader(
     val article = entry.article
     val readerScroll = androidx.compose.runtime.key(article.id) { rememberScrollState() }
     Column(Modifier.fillMaxSize().verticalScroll(readerScroll).padding(horizontal = DikoraTokens.pageGutter)) {
-        if (article.imageAssetPath != null) KnowledgeAssetImage(article.imageAssetPath, Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 240.dp))
+        article.imageAssetPath?.let { path ->
+            var photoExpanded by remember(article.id, path) { mutableStateOf(false) }
+            KnowledgeAssetImage(path, Modifier.fillMaxWidth().height(220.dp).clickable { photoExpanded = true })
+            TextButton(onClick = { photoExpanded = true }) { Text("Увеличить фотографию") }
+            if (photoExpanded) {
+                AlertDialog(
+                    onDismissRequest = { photoExpanded = false },
+                    title = { Text(article.title) },
+                    text = {
+                        DikoraAssetImage(
+                            assetPath = path,
+                            contentDescription = "Иллюстрация: ${article.title}",
+                            modifier = Modifier.fillMaxWidth().height(320.dp),
+                            contentScale = ContentScale.Fit,
+                            shape = DikoraTokens.subtleRadius,
+                            fallbackIcon = Icons.Rounded.MenuBook
+                        )
+                    },
+                    confirmButton = { TextButton(onClick = { photoExpanded = false }) { Text("Закрыть") } }
+                )
+            }
+        }
         Text(article.category.materialType().label.uppercase(Locale("ru")) + " · " + article.category.label, modifier = Modifier.padding(top = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text(article.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(article.summary, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent), color = MaterialTheme.colorScheme.onSurfaceVariant)
