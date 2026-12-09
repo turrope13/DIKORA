@@ -794,6 +794,21 @@ class BackupArchiveManager(private val context: Context) {
     internal fun extractArchiveEntries(archiveBytes: ByteArray): Pair<Map<String, String>, List<Pair<String, ByteArray>>> =
         extractArchiveEntries(ByteArrayInputStream(archiveBytes))
 
+    internal fun isRollbackSnapshotVerified(report: BackupValidationReport): Boolean =
+        report.status in setOf(BackupValidationStatus.VALID, BackupValidationStatus.VALID_WITH_WARNINGS) &&
+            report.formatCompatibility == BackupFormatCompatibility.SUPPORTED &&
+            report.coverage == PortableDataStatus.COMPLETE &&
+            report.archiveCompleteness == PortableDataStatus.COMPLETE &&
+            report.archiveStructure == BackupVerificationStatus.VALID &&
+            report.crcIntegrity == BackupVerificationStatus.VALID &&
+            report.sha256Integrity == BackupVerificationStatus.VALID &&
+            report.mediaValidation == BackupVerificationStatus.VALID &&
+            report.dataContract == BackupVerificationStatus.VALID &&
+            report.relationshipValidation == BackupVerificationStatus.VALID &&
+            report.relationshipIntegrity == BackupRelationshipIntegrity.VALID &&
+            report.resourceLimits == BackupVerificationStatus.VALID &&
+            report.consistency in setOf(BackupConsistencyStatus.CONSISTENT, BackupConsistencyStatus.BEST_EFFORT)
+
     internal suspend fun applySafetyRollback(safetyFile: File) {
         if (!safetyFile.exists()) throw FileNotFoundException("Файл страховочной копии не найден: ${safetyFile.absolutePath}")
         val operationJob = currentCoroutineContext()[Job]
@@ -809,13 +824,9 @@ class BackupArchiveManager(private val context: Context) {
                 val report = FileInputStream(snapshot).use { input ->
                     validate(input) { operationJob?.ensureActive(); Unit }
                 }
-                if (report.status != BackupValidationStatus.VALID ||
-                    report.coverage != PortableDataStatus.COMPLETE ||
-                    report.archiveCompleteness != PortableDataStatus.COMPLETE ||
-                    report.sha256Integrity != BackupVerificationStatus.VALID ||
-                    report.mediaValidation != BackupVerificationStatus.VALID ||
-                    report.relationshipIntegrity != BackupRelationshipIntegrity.VALID
-                ) {
+                // Internal rollback accepts a structurally complete best-effort snapshot.
+                // This does not establish cross-store consistency or unlock public restore.
+                if (!isRollbackSnapshotVerified(report)) {
                     throw IOException("Страховочный архив не прошёл полную проверку; откат не начат.")
                 }
                 FileInputStream(snapshot).use { extractArchiveEntries(it) { operationJob?.ensureActive() } }
