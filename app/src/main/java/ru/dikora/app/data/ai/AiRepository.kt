@@ -1,6 +1,9 @@
 package ru.dikora.app.data.ai
 
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /** AI Core: coordinates permission-aware context reads, deterministic local analysis and history writes. */
 class AiRepository(
@@ -347,7 +350,7 @@ class AiRepository(
         if (isLocalLlmReady) {
             val responseStream = AiResponseStream()
             val streamBuilder = StringBuilder()
-            val streamJob = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            val streamJob = CoroutineScope(Dispatchers.IO).launch {
                 responseStream.tokens.collect { token ->
                     streamBuilder.append(token)
                     onToken(token)
@@ -372,7 +375,7 @@ class AiRepository(
                     role = AiMessageRole.ASSISTANT,
                     text = sanitizeAiText(answerText, AiStorage.MAX_MESSAGE_LENGTH),
                     createdAt = now + 1,
-                    sources = context.records.take(AiStorage.MAX_SOURCES),
+                    sources = context.records.take(AiStorage.MAX_SOURCES).map(AiLocalRecord::citation),
                     evidenceSummary = "Ответ сгенерирован локальной нейросетью Qwen2.5 на устройстве (Streaming)."
                 )
                 return storage.update { latest ->
