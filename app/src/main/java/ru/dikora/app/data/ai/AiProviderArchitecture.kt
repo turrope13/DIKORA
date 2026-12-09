@@ -110,7 +110,7 @@ class AiResponseStream {
 object AiPrivacyGate {
 
     /**
-     * Inspects prompt and strips all sensitive personal details (GPS coordinates, contacts, secrets).
+     * Sanitizes the explicit prompt on a best-effort basis and excludes local context.
      * Enforces explicit consent check before cloud transmission.
      */
     fun sanitizeForCloud(
@@ -124,14 +124,9 @@ object AiPrivacyGate {
             )
         }
 
-        // Strict sanitization: ensure coordinates, phones, emails, and passwords are fully stripped
+        // Free-form local context cannot be reliably anonymized by keyword filtering.
         val safePrompt = sanitizeAiText(prompt, 1_000).trim()
-        val safeContext = sanitizeAiText(knowledgeContext, 2_000).trim()
-
-        val contextWithoutPersonalData = safeContext
-            .lines()
-            .filterNot { it.contains("Дневник", true) || it.contains("Выезд", true) || it.contains("Моё место", true) || it.contains("Стоянка", true) }
-            .joinToString("\n")
+        val contextWithoutPersonalData = ""
 
         if (safePrompt.isBlank()) {
             return Result.failure(IllegalArgumentException("Запрос пуст после санитизации."))
@@ -1156,7 +1151,7 @@ class CloudAiProvider(
 ) : AiProvider {
 
     val capabilities = AiProviderCapabilities(
-        supportsStreaming = true,
+        supportsStreaming = false,
         isOfflineCapable = false,
         maxContextTokens = 8192,
         requiresNetwork = true
@@ -1184,9 +1179,12 @@ class CloudAiProvider(
 
         val (cleanPrompt, cleanContext) = sanitized.getOrThrow()
 
+        var activeConnection: HttpURLConnection? = null
         return try {
             val url = URL(providerEndpoint)
+            require(url.protocol.equals("https", ignoreCase = true)) { "Облачный API требует HTTPS." }
             val conn = (url.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
                 requestMethod = "POST"
                 connectTimeout = 12_000
                 readTimeout = 20_000
@@ -1197,6 +1195,7 @@ class CloudAiProvider(
                 setRequestProperty("X-Title", "Dikora Outdoor Intelligence")
             }
 
+            activeConnection = conn
             val body = JSONObject().apply {
                 put("model", modelName)
                 put("messages", JSONArray().apply {
@@ -1227,8 +1226,12 @@ class CloudAiProvider(
             } else {
                 Result.failure(IllegalStateException("Пустой ответ от облачной модели."))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            activeConnection?.disconnect()
         }
     }
 }
