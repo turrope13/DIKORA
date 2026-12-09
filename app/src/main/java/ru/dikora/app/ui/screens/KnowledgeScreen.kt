@@ -415,19 +415,24 @@ fun KnowledgeScreen(
     val hasActiveFilters = query.isNotBlank() || favoritesOnly || offlineOnly || recentOnly ||
         materialTypeFilter != null || sourceStatusFilter != null || regionQuery.isNotBlank() || seasonQuery.isNotBlank()
     val sectionEntries = if (query.isNotBlank()) allEntries else selectedSection?.let { allEntries.forBrowseSection(it) } ?: allEntries
-    val filteredEntries by produceState<List<KnowledgeEntry>>(emptyList(), sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter) {
-        value = withContext(Dispatchers.Default) { searchKnowledge(
-        entries = sectionEntries,
-        query = query,
-        category = null,
-        favoritesOnly = favoritesOnly,
-        offlineOnly = offlineOnly,
-        materialType = materialTypeFilter,
-        regionQuery = regionQuery,
-        seasonQuery = seasonQuery,
-        sourceStatus = sourceStatusFilter
-        ) }
+    val searchKey = remember(sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter) { Any() }
+    val searchResult by produceState<Pair<Any, List<KnowledgeEntry>>?>(null, searchKey) {
+        val result = withContext(Dispatchers.Default) {
+            searchKnowledge(
+                entries = sectionEntries,
+                query = query,
+                favoritesOnly = favoritesOnly,
+                offlineOnly = offlineOnly,
+                materialType = materialTypeFilter,
+                regionQuery = regionQuery,
+                seasonQuery = seasonQuery,
+                sourceStatus = sourceStatusFilter
+            )
+        }
+        value = searchKey to result
     }
+    val searchPending = searchResult?.first !== searchKey
+    val filteredEntries = if (searchPending) emptyList() else searchResult?.second.orEmpty()
     val visibleEntries = if (recentOnly) recentKnowledge(filteredEntries, 30) else filteredEntries
     val showArticleResults = selectedSection != null || hasActiveFilters
 
@@ -675,8 +680,15 @@ fun KnowledgeScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
-                    Text("${visibleEntries.size} материалов", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (visibleEntries.isEmpty()) {
+                    if (searchPending) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                            Text("Поиск материалов…", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        Text("${visibleEntries.size} материалов", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!searchPending && visibleEntries.isEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             KnowledgeEmptyState(if (favoritesOnly && query.isBlank()) "Избранное пока пусто" else "Материалы не найдены")
                             Text("Проверь формулировку запроса, региональные и сезонные поля или выбранные фильтры. Поиск выполняется только по данным, реально сохранённым в каталоге.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
