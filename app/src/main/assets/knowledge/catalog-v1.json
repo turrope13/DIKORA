@@ -1,5 +1,5 @@
 {
-  "revision": 15,
+  "revision": 18,
   "articles": [
     {
       "id": "fish-perch-eu",
@@ -9999,6 +9999,1531 @@
       "scientificName": "Pusa sibirica",
       "regions": [
         "EAST_SIBERIA"
+      ]
+    },
+    {
+      "id": "fish-amur-pike",
+      "title": "Амурская щука",
+      "category": "FISH",
+      "summary": "Пресноводная рыба бассейна Амура.",
+      "body": "У амурской щуки на боках заметны тёмные пятна. Общая вытянутая форма и расположение плавников сходны с другими щуками, поэтому для сравнения полезен боковой снимок.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2346630&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Esox reichertii",
+      "regions": [
+        "PRIMORYE",
+        "AMUR"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2346630"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2346630&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Приморский край",
+        "Хабаровский край",
+        "Амурская область"
+      ]
+    },
+    {
+      "id": "fish-amur-catfish",
+      "title": "Амурский сом",
+      "category": "FISH",
+      "summary": "Пресноводный сом востока России.",
+      "body": "Удлинённое тело, широкая голова и усики придают характерный силуэт. Между близкими сомами сравнивают пропорции головы и расположение усиков.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2337594&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Silurus asotus",
+      "regions": [
+        "PRIMORYE",
+        "AMUR",
+        "TRANSBAIKAL"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2337594"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2337594&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Приморский край",
+        "Хабаровский край",
+        "Забайкальский край"
+      ]
+    },
+    {
+      "id": "fish-sakhalin-taimen",
+      "title": "Сахалинский таймень",
+      "category": "FISH",
+      "summary": "Крупная лососевая рыба Дальнего Востока.",
+      "body": "Вид связан с речными системами и прибрежными водами. Данные наблюдений полезны для понимания связности местообитаний. Точки встреч здесь не показываются.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2351406&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Parahucho perryi",
+      "regions": [
+        "SAKHALIN"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2351406"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2351406&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Сахалинская область"
+      ]
+    },
+    {
+      "id": "fish-siberian-taimen",
+      "title": "Обыкновенный таймень",
+      "category": "FISH",
+      "summary": "Лососевая рыба холодных проточных вод.",
+      "body": "Таймень имеет вытянутое тело. С крупными родственными лососёвыми его сравнивают по пропорциям головы, пятнам и строению плавников, избегая определения по размеру.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2351408&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Hucho taimen",
+      "regions": [
+        "YAKUTIA",
+        "EAST_SIBERIA",
+        "AMUR"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2351408"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2351408&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Республика Саха (Якутия)",
+        "Красноярский край",
+        "Амурская область"
+      ]
+    },
+    {
+      "id": "fish-baikal-small-golomyanka",
+      "title": "Малая голомянка",
+      "category": "FISH",
+      "summary": "Один из двух видов голомянок Байкала.",
+      "body": "Тонкое слабопигментированное тело и грудные плавники хорошо видны сбоку. Большая и малая голомянки внешне сходны. Сравнение требует более нескольких общих внешних признаков.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2334857&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Comephorus dybowskii",
+      "regions": [
+        "EAST_SIBERIA"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2334857"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2334857&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Иркутская область",
+        "Республика Бурятия"
+      ]
+    },
+    {
+      "id": "fish-amur-sturgeon",
+      "title": "Амурский осётр",
+      "category": "FISH",
+      "summary": "Осетровая рыба бассейна Амура.",
+      "body": "Обрати внимание на костные щитки, вытянутое рыло и нижний рот. Для различения с другими осетровыми нужны признаки головы и щитков. Охранные ограничения проверяются для конкретного региона и вида.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2402124&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Acipenser schrenckii",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2402124"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2402124&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-siberian-sturgeon",
+      "title": "Сибирский осётр",
+      "category": "FISH",
+      "summary": "Осетровая рыба сибирских речных систем.",
+      "body": "Форма рыла различается даже у особей одного вида. Общий силуэт, положение рта и костные щитки позволяют определить группу, а не гарантировать точное определение вида.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=4287131&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Acipenser baerii",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/4287131"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=4287131&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-silver-carp",
+      "title": "Белый толстолобик",
+      "category": "FISH",
+      "summary": "Пресноводная рыба с низко расположенными глазами.",
+      "body": "При взгляде сбоку видны высокое тело и глаза ниже средней линии головы. Присутствие на конкретном водоёме может зависеть от зарыбления.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2362473&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Hypophthalmichthys molitrix",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2362473"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2362473&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-chum",
+      "title": "Кета",
+      "category": "FISH",
+      "summary": "Тихоокеанская проходная рыба.",
+      "body": "В морской фазе тело серебристое. В реке перед нерестом окраска и очертания головы меняются. Для сравнения тихоокеанских лососей важно учитывать фазу жизненного цикла.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5204014&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Oncorhynchus keta",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5204014"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5204014&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-sockeye",
+      "title": "Нерка",
+      "category": "FISH",
+      "summary": "Тихоокеанский лосось с яркой нерестовой окраской.",
+      "body": "Красное тело и зеленоватая голова характерны для многих нерестовых особей. В море рыба выглядит иначе, поэтому сезон и место наблюдения важны для определения.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5204039&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Oncorhynchus nerka",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5204039"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5204039&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-pink-salmon",
+      "title": "Горбуша",
+      "category": "FISH",
+      "summary": "Тихоокеанский лосось с выраженными сезонными изменениями.",
+      "body": "У самцов в нерестовый период образуется горб. В морской фазе при сравнении с родственными видами полезны признаки хвоста и мелкие детали окраски.",
+      "imageAssetPath": "knowledge/photos/6f608ae5808f577335f216b5f49df1699fb9e162b472fde1be613155fec5d94b.webp",
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5204037&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Oncorhynchus gorbuscha",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5204037"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5204037&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 18
+    },
+    {
+      "id": "fish-coho",
+      "title": "Кижуч",
+      "category": "FISH",
+      "summary": "Тихоокеанский лосось дальневосточных рек.",
+      "body": "Серебристая морская окраска меняется при переходе к нересту. У сходных видов важно сравнивать рисунок на хвосте и положение пятен.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5204034&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Oncorhynchus kisutch",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5204034"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5204034&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-pollock",
+      "title": "Минтай",
+      "category": "FISH",
+      "summary": "Морская рыба северной части Тихого океана.",
+      "body": "Минтай относится к тресковым. Характерны вытянутое тело и несколько спинных плавников. Для различения с другими тресковыми пригодны детали головы и длина усика.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2415769&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Gadus chalcogrammus",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2415769"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2415769&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-atlantic-cod",
+      "title": "Атлантическая треска",
+      "category": "FISH",
+      "summary": "Морская рыба северо-западных вод России.",
+      "body": "У трески несколько спинных плавников и заметный подбородочный усик. Тресковые внешне сходны; для определения сравнивают боковую линию и рисунок боков.",
+      "imageAssetPath": "knowledge/photos/5d82bcb25f8077299caf74eef82ca2f4d0eacabe79a534487c62c7fa1ac3e863.webp",
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=8084280&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Gadus morhua",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/8084280"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=8084280&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 18
+    },
+    {
+      "id": "fish-pacific-cod",
+      "title": "Тихоокеанская треска",
+      "category": "FISH",
+      "summary": "Тресковая рыба дальневосточных морей.",
+      "body": "Голова крупная, на подбородке заметен усик. География наблюдения помогает сравнить родственные виды, но подтверждение строят и по морфологическим признакам.",
+      "imageAssetPath": "knowledge/photos/4106ade98343ff503296f3f57ffd2814f09d5e2dfaae7b1101d10028a0d644b3.webp",
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2415853&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Gadus macrocephalus",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2415853"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2415853&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 18
+    },
+    {
+      "id": "fish-navaga",
+      "title": "Северная навага",
+      "category": "FISH",
+      "summary": "Прибрежная тресковая рыба северных морей.",
+      "body": "Навага держится в холодных прибрежных водах. При определении сравнивают плавники, боковую линию и голову, прежде всего с родственными видами тресковых.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5214950&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Eleginus nawaga",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5214950"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5214950&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-far-east-navaga",
+      "title": "Дальневосточная навага",
+      "category": "FISH",
+      "summary": "Морская рыба северо-западной части Тихого океана.",
+      "body": "Название «вахня» используют как местное название. Вид связан с прибрежными морскими и солоноватыми водами. Фотография целой рыбы полезнее фотографии одного признака.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5214948&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Eleginus gracilis",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5214948"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5214948&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-halibut",
+      "title": "Белокорый палтус",
+      "category": "FISH",
+      "summary": "Крупная донная рыба северной Атлантики.",
+      "body": "У взрослых тело уплощено, глаза находятся на одной стороне головы. Для сравнения с другими камбаловыми полезны форма хвоста, боковая линия и окраска обеих сторон.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2409218&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Hippoglossus hippoglossus",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2409218"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2409218&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-greenland-halibut",
+      "title": "Чёрный палтус",
+      "category": "FISH",
+      "summary": "Камбаловая рыба холодных морей.",
+      "body": "У многих экземпляров обе стороны заметно темнее, чем у белокорых палтусов. Строение головы и положение глаз дают дополнительные признаки.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2409383&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Reinhardtius hippoglossoides",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2409383"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2409383&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "fish-arctic-polar-cod",
+      "title": "Сайка",
+      "category": "FISH",
+      "summary": "Мелкая тресковая рыба арктических морей.",
+      "body": "Сайка входит в пищевые цепи арктических морей и служит добычей морских птиц и млекопитающих. Границы встреч зависят от льда, водных масс и сезона.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2415752&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Boreogadus saida",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2415752"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2415752&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "animal-stellers-sea-lion",
+      "title": "Сивуч",
+      "category": "MAMMALS",
+      "summary": "Морской ушастый тюлень Дальнего Востока.",
+      "body": "На суше полезно заметить наружные ушные раковины и способ опоры на ласты. Самцы крупнее самок. Наблюдай с расстояния и соблюдай ограничения у лежбищ.",
+      "imageAssetPath": "knowledge/photos/8ea2283fe0f222aa4fbf3e52433a8c33fe99c7dfa72523ccecb7372ee2c31738.webp",
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2433462&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Eumetopias jubatus",
+      "regions": [
+        "SAKHALIN",
+        "KAMCHATKA",
+        "PRIMORYE",
+        "CHUKOTKA"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2433462"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2433462&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 18,
+      "subjects": [
+        "Сахалинская область",
+        "Камчатский край",
+        "Приморский край",
+        "Чукотский автономный округ"
+      ]
+    },
+    {
+      "id": "animal-spotted-seal",
+      "title": "Ларга",
+      "category": "MAMMALS",
+      "summary": "Морской тюлень дальневосточных побережий.",
+      "body": "Окраска взрослых часто пятнистая, но рисунок зависит от возраста и состояния шерсти. Наружных ушных раковин нет. Не подходи к отдыхающим животным.",
+      "imageAssetPath": "knowledge/photos/d434c883aea2529cf25c2aae97e4e0306b67f5a754b53c8dbfbc28fb76541aee.webp",
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2434791&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Phoca largha",
+      "regions": [
+        "PRIMORYE",
+        "SAKHALIN",
+        "KAMCHATKA",
+        "CHUKOTKA"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2434791"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2434791&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 18,
+      "subjects": [
+        "Приморский край",
+        "Сахалинская область",
+        "Камчатский край",
+        "Чукотский автономный округ"
+      ]
+    },
+    {
+      "id": "animal-sea-otter",
+      "title": "Калан",
+      "category": "MAMMALS",
+      "summary": "Морское млекопитающее северной части Тихого океана.",
+      "body": "На поверхности калан часто плывёт или отдыхает на спине. Густой мех сохраняет тепло в холодной воде. Сохраняй дистанцию от отдыхающих животных.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2433670&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Enhydra lutris",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2433670"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2433670&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "animal-kamchatka-marmot",
+      "title": "Черношапочный сурок",
+      "category": "MAMMALS",
+      "summary": "Горный грызун севера и востока России.",
+      "body": "Окраска головы темнее основной шерсти. При наблюдении важны горный ландшафт, форма тела и поведение, а не только цвет головы.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2437376&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Marmota camtschatica",
+      "regions": [
+        "KAMCHATKA",
+        "YAKUTIA"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2437376"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2437376&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Камчатский край",
+        "Республика Саха (Якутия)"
+      ]
+    },
+    {
+      "id": "animal-siberian-musk-deer",
+      "title": "Кабарга",
+      "category": "MAMMALS",
+      "summary": "Небольшое копытное лесов и гор Сибири и Дальнего Востока.",
+      "body": "Самцы имеют удлинённые верхние клыки, рогов нет у обоих полов. Длинные задние ноги формируют характерный силуэт. Оценивать присутствие по одному следу сложно.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2440988&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Moschus moschiferus",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2440988"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2440988&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "animal-snow-leopard",
+      "title": "Ирбис",
+      "category": "MAMMALS",
+      "summary": "Горная кошка Юга Сибири.",
+      "body": "Длинный толстый хвост и широкие лапы характерны для ирбиса. Для сравнения нужны несколько независимых признаков. Точные места наблюдений уязвимых животных не публикуются.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2435238&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Uncia uncia",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2435238"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2435238&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "animal-amur-lemming",
+      "title": "Амурский лемминг",
+      "category": "MAMMALS",
+      "summary": "Небольшой грызун востока России.",
+      "body": "Короткий хвост и компактное тело типичны для ряда полёвковых. Распознавание мелких грызунов по одной фотографии ненадёжно.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5219839&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Lemmus amurensis",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5219839"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5219839&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "bird-stellers-sea-eagle",
+      "title": "Белоплечий орлан",
+      "category": "BIRDS",
+      "summary": "Крупный орлан российского Дальнего Востока.",
+      "body": "У взрослых выражены светлые участки плеч и хвоста и массивный светлый клюв. Молодые птицы окрашены иначе. Не приближайся к гнёздам и местам кормления.",
+      "imageAssetPath": "knowledge/photos/2626d4f9beea27e827bb22f3bc535cd0cbe1502fc15b90169bad67c2754997a8.webp",
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2480445&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Haliaeetus pelagicus",
+      "regions": [
+        "SAKHALIN",
+        "KAMCHATKA",
+        "CHUKOTKA"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2480445"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2480445&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 18,
+      "subjects": [
+        "Сахалинская область",
+        "Камчатский край",
+        "Чукотский автономный округ"
+      ]
+    },
+    {
+      "id": "bird-red-crowned-crane",
+      "title": "Японский журавль",
+      "category": "BIRDS",
+      "summary": "Журавль болот и влажных лугов Дальнего Востока.",
+      "body": "У взрослых заметны белое оперение и контрастные чёрные части головы, шеи и крыльев. Для наблюдения подходят дистанция и бинокль, без приближения к птицам.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2474944&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Grus japonensis",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2474944"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2474944&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "bird-daurian-crane",
+      "title": "Даурский журавль",
+      "category": "BIRDS",
+      "summary": "Журавль открытых водно-болотных угодий востока России.",
+      "body": "При сравнении с другими журавлями важен рисунок светлой шеи и серого корпуса. Фотографировать лучше издалека, избегая беспокойства в гнездовой период.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2474942&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Grus vipio",
+      "regions": [
+        "AMUR",
+        "PRIMORYE",
+        "TRANSBAIKAL"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2474942"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2474942&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Амурская область",
+        "Приморский край",
+        "Забайкальский край"
+      ]
+    },
+    {
+      "id": "bird-baikal-teal",
+      "title": "Клоктун",
+      "category": "BIRDS",
+      "summary": "Утка восточной части России.",
+      "body": "У самца в брачном наряде контрастный рисунок на голове. Самок и молодых птиц сравнивают по нескольким полевым признакам. В сезон перелёта картина встреч меняется.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=9235549&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Sibirionetta formosa",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/9235549"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=9235549&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "bird-mandarin",
+      "title": "Мандаринка",
+      "category": "BIRDS",
+      "summary": "Утка дальневосточных лесных водоёмов.",
+      "body": "В брачном наряде самца выделяются удлинённые перья на голове и поднятые оранжевые перья на боках. Одиночная встреча вне основного ареала может относиться к птице из неволи.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2498388&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Aix galericulata",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2498388"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2498388&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "plant-korean-pine",
+      "title": "Сосна корейская",
+      "category": "PLANTS",
+      "summary": "Хвойное дерево дальневосточных лесов.",
+      "body": "Хвоинки собраны пучками по пять. При сравнении с другими пятихвойными соснами полезны строение шишек и признаки молодых побегов.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5284979&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Pinus koraiensis",
+      "regions": [
+        "PRIMORYE",
+        "AMUR"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5284979"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5284979&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Приморский край",
+        "Хабаровский край",
+        "Еврейская автономная область"
+      ]
+    },
+    {
+      "id": "plant-dahurian-larch",
+      "title": "Лиственница Гмелина",
+      "category": "PLANTS",
+      "summary": "Листопадное хвойное дерево востока России.",
+      "body": "На укороченных побегах мягкие хвоинки образуют пучки. Осенью крона меняет цвет, а зимой хвоя отсутствует. Для различения лиственниц нужны шишки.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2686170&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Larix gmelinii",
+      "regions": [
+        "EAST_SIBERIA",
+        "YAKUTIA",
+        "TRANSBAIKAL"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2686170"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2686170&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Красноярский край",
+        "Республика Саха (Якутия)",
+        "Забайкальский край"
+      ]
+    },
+    {
+      "id": "plant-dwarf-siberian-pine",
+      "title": "Кедровый стланик",
+      "category": "PLANTS",
+      "summary": "Стелющаяся сосна горных и северных ландшафтов.",
+      "body": "Ветви образуют низкие заросли. Хвоя растёт пучками по пять. Форма кроны связана с местными условиями и не должна служить единственным признаком.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5285355&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Pinus pumila",
+      "regions": [
+        "KAMCHATKA",
+        "SAKHALIN",
+        "CHUKOTKA",
+        "YAKUTIA"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5285355"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5285355&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Камчатский край",
+        "Сахалинская область",
+        "Чукотский автономный округ",
+        "Республика Саха (Якутия)"
+      ]
+    },
+    {
+      "id": "plant-rhododendron-dauricum",
+      "title": "Рододендрон даурский",
+      "category": "PLANTS",
+      "summary": "Кустарник Восточной Сибири и Дальнего Востока.",
+      "body": "Цветение часто заметно до полного развёртывания листьев. Для различения рододендронов важны листовые признаки и регион. Растение не используют для самолечения по справочной карточке.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=7327670&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Rhododendron dauricum",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/7327670"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=7327670&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "plant-siberian-spruce",
+      "title": "Ель сибирская",
+      "category": "PLANTS",
+      "summary": "Хвойное дерево таёжных лесов.",
+      "body": "По общему облику близка к европейской ели. Полезно сравнивать зрелые шишки и форму их чешуй, учитывая переходные формы в зоне контакта.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5284765&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Picea obovata",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/5284765"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=5284765&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "plant-manchurian-walnut",
+      "title": "Орех маньчжурский",
+      "category": "PLANTS",
+      "summary": "Лиственное дерево Дальнего Востока.",
+      "body": "Крупные сложные листья состоят из нескольких листочков. Плоды имеют наружную оболочку и твёрдую скорлупу. Листья помогают отличать дерево от большинства соседних пород.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=4205640&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Juglans mandshurica",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/4205640"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=4205640&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "plant-amur-cork-tree",
+      "title": "Бархат амурский",
+      "category": "PLANTS",
+      "summary": "Дерево дальневосточных широколиственных лесов.",
+      "body": "У взрослых деревьев кора пробковая, листья сложные. При наблюдении сравнивают кору и листья без повреждения ствола и сбора незнакомых плодов.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=3190154&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Phellodendron amurense",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/3190154"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=3190154&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "amphibians-far-eastern-frog",
+      "title": "Дальневосточная лягушка",
+      "category": "AMPHIBIANS",
+      "summary": "Бурая лягушка востока России.",
+      "body": "При сравнении бурых лягушек обращают внимание на форму головы, рисунок боков и перепонки. Место наблюдения помогает, но не заменяет строение тела.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2426803&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Rana dybowskii",
+      "regions": [
+        "PRIMORYE",
+        "AMUR",
+        "YAKUTIA"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2426803"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2426803&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Приморский край",
+        "Хабаровский край",
+        "Республика Саха (Якутия)"
+      ]
+    },
+    {
+      "id": "amphibians-siberian-frog",
+      "title": "Сибирская лягушка",
+      "category": "AMPHIBIANS",
+      "summary": "Бурая лягушка Сибири и Дальнего Востока.",
+      "body": "Окраска спины меняется между особями. Надёжность определения повышается при сочетании сведений о месте, времени и нескольких ракурсах снимка.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2426773&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Rana amurensis",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2426773"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2426773&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "reptiles-pallas-pitviper",
+      "title": "Щитомордник Палласа",
+      "category": "REPTILES",
+      "summary": "Ядовитая змея, для которой особенно важна дистанция.",
+      "body": "Рисунок тела изменчив. Незнакомую змею рассматривают с безопасного расстояния. Не пытайся ловить животное или наклоняться к голове для определения.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=8544034&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Gloydius halys",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/8544034"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=8544034&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "reptiles-transcaucasian-ratsnake",
+      "title": "Закавказский полоз",
+      "category": "REPTILES",
+      "summary": "Змея, отмеченная в кавказском регионе.",
+      "body": "Пятнистый рисунок и тонкие детали головы сравнивают только на уже имеющихся снимках. Не приближайся к змее для проверки признаков.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2458535&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Zamenis hohenackeri",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/2458535"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=2458535&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "insects-dybowski-swallowtail",
+      "title": "Хвостоносец ксут",
+      "category": "INSECTS",
+      "summary": "Крупная дневная бабочка дальневосточных ландшафтов.",
+      "body": "Узкие хвостики на задних крыльях и полосатый контрастный рисунок полезно рассматривать вместе. Не ловите бабочку ради фото.",
+      "imageAssetPath": null,
+      "regionalNotes": "В GBIF найдены записи присутствия с геопривязкой для России. Они не описывают полный ареал и не подтверждают присутствие в каждом регионе.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=1937819&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Papilio xuthus",
+      "regions": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/1937819"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=1937819&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 16
+    },
+    {
+      "id": "insects-maack-swallowtail",
+      "title": "Хвостоносец Маака",
+      "category": "INSECTS",
+      "summary": "Крупная бабочка Дальнего Востока.",
+      "body": "Зеленовато-синий перелив крыльев зависит от угла освещения. Для сравнения пригодны боковые и верхние фотографии без вспышки вблизи насекомого.",
+      "imageAssetPath": null,
+      "regionalNotes": "В выборке GBIF для России встречаются записи из указанных субъектов. Список не описывает полный ареал, тип популяции или охранный статус.",
+      "seasonalNotes": "",
+      "sourceTitle": "GBIF — таксономия и записи присутствия в России",
+      "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=1938168&has_coordinate=true&has_geospatial_issue=false",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": null,
+      "isOfflineAvailable": true,
+      "isArchived": false,
+      "scientificName": "Papilio maackii",
+      "regions": [
+        "PRIMORYE",
+        "AMUR",
+        "SAKHALIN"
+      ],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/species/1938168"
+        },
+        {
+          "kind": "RUSSIAN_OCCURRENCES",
+          "checkedOn": "2026-12-09",
+          "sourceUrl": "https://www.gbif.org/occurrence/search?country=RU&occurrence_status=present&taxon_key=1938168&has_coordinate=true&has_geospatial_issue=false"
+        }
+      ],
+      "catalogRevision": 17,
+      "subjects": [
+        "Приморский край",
+        "Хабаровский край",
+        "Сахалинская область"
       ]
     }
   ]

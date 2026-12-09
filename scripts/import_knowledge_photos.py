@@ -26,11 +26,17 @@ def main():
     rows = json.loads(args.manifest.read_text(encoding="utf-8"))
     pending = []
     seen = set()
-    for row in rows:
+    seen_covers = set()
+    updated_ids = set()
+    for row in sorted(rows, key=lambda row: row.get("additional") is True):
         ident = row["articleId"]
-        if ident not in articles or ident in seen or not re.fullmatch(r"[a-z0-9-]+", ident):
-            raise ValueError(f"Unknown, unsafe or repeated article ID: {ident}")
-        seen.add(ident)
+        additional = row.get("additional") is True
+        if ident not in articles or not re.fullmatch(r"[a-z0-9-]+", ident):
+            raise ValueError(f"Unknown or unsafe article ID: {ident}")
+        if not additional:
+            if ident in seen_covers:
+                raise ValueError(f"Repeated cover for article: {ident}")
+            seen_covers.add(ident)
         if row.get("license") not in LICENSES:
             raise ValueError(f"Unsupported license: {ident}")
         for field in ("author", "sourceUrl", "originalUrl", "licenseUrl", "description", "transformations"):
@@ -43,7 +49,7 @@ def main():
         license_name, version = row["license"].lower().rsplit("-", 1)
         expected = f"/publicdomain/zero/{version}" if license_name == "cc0" else f"/licenses/{license_name.removeprefix('cc-')}/{version}"
         license_url = urlparse(row["licenseUrl"])
-        if license_url.hostname != "creativecommons.org" or license_url.path.rstrip("/") != expected:
+        if license_url.hostname != "creativecommons.org" or not re.fullmatch(re.escape(expected) + r"(?:/deed\.[a-zA-Z-]+)?/?", license_url.path):
             raise ValueError(f"License URL does not match the license: {ident}")
         if row.get("identityReviewed") is not True:
             raise ValueError(f"Identity not reviewed: {ident}")
@@ -61,21 +67,44 @@ def main():
         relative = f"knowledge/photos/{digest}.webp"
         credit = {k: row[k] for k in ("author", "sourceUrl", "originalUrl", "license", "licenseUrl", "description", "transformations", "identityReviewed")}
         credit.update({"assetPath": relative, "sha256": digest})
-        if articles[ident].get("imageAssetPath") != relative or credits.get(ident) != credit:
-            pending.append((ident, relative, data, credit))
-    print(f"Validated {len(seen)} manifest entries; {len(pending)} updates.")
+        key = (ident, relative)
+        if key in seen:
+            raise ValueError(f"Repeated photo for article: {ident}")
+        seen.add(key)
+        current = credits.get(ident, {})
+        gallery = current.get("gallery", [])
+        if additional:
+            if not current.get("assetPath") or current["assetPath"] != articles[ident].get("imageAssetPath"):
+                raise ValueError(f"An attributed cover is required for gallery photos: {ident}")
+            if relative == current["assetPath"]:
+                raise ValueError(f"Gallery photo duplicates its cover: {ident}")
+            photos = {item["assetPath"]: item for item in gallery}
+            photos[relative] = credit
+            updated = {**current, "gallery": list(photos.values())}
+        else:
+            remaining = [item for item in gallery if item["assetPath"] != relative]
+            updated = {**credit, **({"gallery": remaining} if remaining else {})}
+            articles[ident]["imageAssetPath"] = relative
+        target = ASSETS / relative
+        if current != updated or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            pending.append((target, data))
+            updated_ids.add(ident)
+        credits[ident] = updated
+    print(f"Проверено записей: {len(seen)}. Обновлений: {len(pending)}.")
     if not args.apply or not pending:
         return
     catalog["revision"] += 1
-    for ident, relative, data, credit in pending:
-        target = ASSETS / relative
+    for target, data in pending:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        articles[ident]["imageAssetPath"] = relative
+        temporary = target.with_suffix(".tmp")
+        temporary.write_bytes(data)
+        temporary.replace(target)
+    for ident in updated_ids:
         articles[ident]["catalogRevision"] = catalog["revision"]
-        credits[ident] = credit
-    CREDITS.write_text(json.dumps(credits, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    CATALOG.write_text(json.dumps(catalog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    for path, obj in ((CREDITS, credits), (CATALOG, catalog)):
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary.replace(path)
 
 if __name__ == "__main__":
     main()
