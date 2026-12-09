@@ -88,6 +88,13 @@ class QwenQualityEngineeringTest {
                 ),
                 AiLocalRecord(
                     module = AiModule.KNOWLEDGE,
+                    id = "kn-safety-storm",
+                    title = "Безопасность при грозе на водоеме",
+                    body = "При приближении грозы на лодке немедленно грести к берегу, выйти из воды. Сложить углепластиковые удилища. Правила электробезопасности при грозе.",
+                    kind = "article"
+                ),
+                AiLocalRecord(
+                    module = AiModule.KNOWLEDGE,
                     id = "kn-safety-bear",
                     title = "Поведение при встрече с медведем",
                     body = "Никогда не бежать! Держаться группой, громко и спокойно говорить, медленно пятиться, держать наготове фальшфейер или медвежий перцовый спрей.",
