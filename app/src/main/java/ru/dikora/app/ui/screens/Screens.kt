@@ -229,27 +229,84 @@ fun HomeScreen(
         intelligenceLoaded = true
     }
 
-    LaunchedEffect(refreshKey, placeRepository, gearRepository, plannerRepository, gearPreparationStore, placeVisitStore, safetyRepository, knowledgeRepository, weatherRepository) {
-        val snapshot = withContext(Dispatchers.IO) {
-            listOf(
-                runCatching { placeRepository.loadPlaces() }.getOrElse { PlaceLoadResult.Failure(it.message ?: "Не удалось прочитать места.") },
-                runCatching { gearRepository.load() }.getOrElse { GearLoadResult.Failure(it.message ?: "Не удалось прочитать снаряжение.") },
-                runCatching { plannerRepository.load() }.getOrElse { PlannerLoadResult.Failure(it.message ?: "Не удалось прочитать планы.") },
-                runCatching { placeVisitStore.load() }.getOrElse { PlaceVisitLoadResult.Failure(it.message ?: "Не удалось прочитать историю мест.") },
-                runCatching { gearPreparationStore.load() }.getOrElse { PlannerGearPreparationLoadResult.Failure(it.message ?: "Не удалось прочитать подготовку к выездам.") },
-                runCatching { safetyRepository.load() }.getOrElse { SafetyLoadResult.Failure(it.message ?: "Не удалось прочитать планы SAFETY.") },
-                runCatching { knowledgeRepository.load() }.getOrElse { KnowledgeLoadResult.Failure(it.message ?: "Не удалось прочитать библиотеку KNOWLEDGE.") },
-                runCatching { weatherRepository.load() }.getOrElse { WeatherLoadResult.Failure(it.message ?: "Не удалось прочитать погодный дневник.") }
-            )
+    LaunchedEffect(refreshKey, placeRepository) {
+        placesResult = withContext(Dispatchers.IO) {
+            try { placeRepository.loadPlaces() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                PlaceLoadResult.Failure(error.message ?: "Не удалось прочитать места.")
+            }
         }
-        placesResult = snapshot[0] as PlaceLoadResult
-        gearResult = snapshot[1] as GearLoadResult
-        plannerResult = snapshot[2] as PlannerLoadResult
-        visitsResult = snapshot[3] as PlaceVisitLoadResult
-        prepResult = snapshot[4] as PlannerGearPreparationLoadResult
-        safetyResult = snapshot[5] as SafetyLoadResult
-        knowledgeResult = snapshot[6] as KnowledgeLoadResult
-        weatherResult = snapshot[7] as WeatherLoadResult
+    }
+
+    LaunchedEffect(refreshKey, gearRepository) {
+        gearResult = withContext(Dispatchers.IO) {
+            try { gearRepository.load() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                GearLoadResult.Failure(error.message ?: "Не удалось прочитать снаряжение.")
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey, plannerRepository) {
+        plannerResult = withContext(Dispatchers.IO) {
+            try { plannerRepository.load() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                PlannerLoadResult.Failure(error.message ?: "Не удалось прочитать планы.")
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey, placeVisitStore) {
+        visitsResult = withContext(Dispatchers.IO) {
+            try { placeVisitStore.load() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                PlaceVisitLoadResult.Failure(error.message ?: "Не удалось прочитать историю мест.")
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey, gearPreparationStore) {
+        prepResult = withContext(Dispatchers.IO) {
+            try { gearPreparationStore.load() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                PlannerGearPreparationLoadResult.Failure(error.message ?: "Не удалось прочитать подготовку к выездам.")
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey, safetyRepository) {
+        safetyResult = withContext(Dispatchers.IO) {
+            try { safetyRepository.load() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                SafetyLoadResult.Failure(error.message ?: "Не удалось прочитать планы SAFETY.")
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey, knowledgeRepository) {
+        knowledgeResult = withContext(Dispatchers.IO) {
+            try { knowledgeRepository.load() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                KnowledgeLoadResult.Failure(error.message ?: "Не удалось прочитать библиотеку KNOWLEDGE.")
+            }
+        }
+    }
+
+    LaunchedEffect(refreshKey, weatherRepository) {
+        weatherResult = withContext(Dispatchers.IO) {
+            try { weatherRepository.load() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                WeatherLoadResult.Failure(error.message ?: "Не удалось прочитать погодный дневник.")
+            }
+        }
     }
 
     val places = (placesResult as? PlaceLoadResult.Success)?.places.orEmpty()
@@ -308,6 +365,19 @@ fun HomeScreen(
             AppHeader(
                 onNotificationClick = onOpenOfflineCenter
             )
+        }
+
+        if (!journalFlowLoaded || plannerResult == null) {
+            item {
+                Text("Загрузка выездов и планов…", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (journalFlowError != null || plannerResult is PlannerLoadResult.Failure) {
+            item {
+                Text("Не удалось загрузить часть данных. Проверьте журнал и планы.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+            }
         }
 
         // 2. Большая фотографическая карточка активного выезда
@@ -595,7 +665,7 @@ fun HomeScreen(
                         )
                     }
                 }
-            } else {
+            } else if (plannerResult is PlannerLoadResult.Success) {
                 Card(
                     onClick = onCreatePlan,
                     shape = DikoraTokens.cardRadius,
