@@ -10,7 +10,10 @@ enum class AiExpertDomain(val label: String) {
     GEAR("Снаряжение и уход"),
     JOURNAL_ANALYTICS("Аналитика дневника"),
     WEATHER_ANALYSIS("Анализ погоды"),
-    SAFETY("Безопасность")
+    SAFETY("Безопасность"),
+    EXPEDITION("Экспедиции и маршруты"),
+    WEATHER("Погода и гидрология"),
+    KNOWLEDGE("База знаний и регламенты")
 }
 
 data class SpecialistEvaluation(
@@ -310,7 +313,7 @@ object AiDomainSpecialists {
         )
 
         return SpecialistEvaluation(
-            domain = AiExpertDomain.TRIP_PLANNING,
+            domain = AiExpertDomain.EXPEDITION,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
@@ -523,7 +526,7 @@ object AiDomainSpecialists {
         )
 
         return SpecialistEvaluation(
-            domain = AiExpertDomain.WEATHER_ANALYSIS,
+            domain = AiExpertDomain.WEATHER,
             summary = summary,
             recommendations = recommendations,
             warnings = warnings,
@@ -570,6 +573,52 @@ object AiDomainSpecialists {
             recommendations = recommendations,
             warnings = warnings,
             suggestedPrompts = listOf("Что делать при встрече с медведем?", "Первая помощь при укусе змеи", "Состав полевой аптечки"),
+            epistemicBreakdown = epistemicBreakdown
+        )
+    }
+
+    /**
+     * Knowledge Expert: laws, size limits, fire safety, and red book regulations.
+     */
+    fun evaluateKnowledge(
+        query: String,
+        contextRecords: List<AiLocalRecord> = emptyList()
+    ): SpecialistEvaluation {
+        val q = query.lowercase(Locale.ROOT)
+        val recommendations = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+
+        val summary = "Экспертиза базы знаний DIKORA: нормативные регламенты, правила природопользования и полевые инструкции."
+        warnings += "Нормативные акты и правила рыболовства/охоты подлежат проверке по официальным региональным приказам."
+
+        if (q.contains("щук") || q.contains("размер")) {
+            recommendations += "Минимальный промысловый размер щуки в большинстве регионов РФ составляет 32–35 см (измеряется от вершины рыла до основания средних лучей хвостового плавника)."
+            recommendations += "Экземпляры меньше допустимого размера должны немедленно выпускаться в естественную среду с наименьшими повреждениями."
+        }
+        if (q.contains("красн") || q.contains("книг") || q.contains("таймен") || q.contains("хариус")) {
+            warnings += "Внимание: таймень обыкновенный и европейский хариус в ряде бассейнов занесены в Красную книгу РФ и субъектов РФ. Вылов строго запрещён!"
+            recommendations += "При случайной поимке краснокнижного вида запрещается извлекать рыбу из воды на берег или лодку; освобождайте крючок в воде."
+        }
+        if (q.contains("костер") || q.contains("лес") || q.contains("огн")) {
+            recommendations += "Окопайте кострище минерализованной полосой шириной не менее 0.5 метра."
+            recommendations += "Категорически запрещается разводить открытый огонь на торфяниках, под кронами хвойных деревьев и в период действия особого противопожарного режима."
+            warnings += "Перед уходом со стоянки полностью залейте угли водой до прекращения тления и перемешайте с грунтом."
+        }
+
+        val epistemicBreakdown = listOf(
+            EpistemicStatement(
+                EpistemicCategory.VERIFIED_KNOWLEDGE,
+                "Нормативный регламент: соблюдение правил рыболовства и пожарной безопасности обязательно для всех граждан.",
+                "Законодательство РФ"
+            )
+        )
+
+        return SpecialistEvaluation(
+            domain = AiExpertDomain.KNOWLEDGE,
+            summary = summary,
+            recommendations = recommendations,
+            warnings = warnings,
+            suggestedPrompts = listOf("Минимальные размеры вылова рыбы", "Красная книга водоема", "Правила пожарной безопасности в лесу"),
             epistemicBreakdown = epistemicBreakdown
         )
     }
