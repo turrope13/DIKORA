@@ -1711,30 +1711,51 @@ private fun KnowledgeReader(
 
 @Composable
 private fun KnowledgeArticleBody(body: String, textScalePercent: Int) {
-    val orderedStep = Regex("""^\d+[.)]\s+.+$""")
-    val orderedPrefix = Regex("""^\d+[.)]\s+""")
-    body.split("\n\n").map(String::trim).filter(String::isNotBlank).forEach { block ->
+    val orderedStep = remember { Regex("""^\d+[.)]\s+.+$""") }
+    val blocks = remember(body) {
+        body.replace("\r\n", "\n").split(Regex("""\n\s*\n"""))
+            .map(String::trim).filter(String::isNotBlank)
+            .flatMap { block ->
+                val lines = block.lines()
+                if (lines.first().startsWith("## ") && lines.size > 1)
+                    listOf(lines.first(), lines.drop(1).joinToString("\n"))
+                else listOf(block)
+            }
+    }
+    val bodyStyle = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent)
+    Text("Основной материал", modifier = Modifier.padding(top = 18.dp),
+        style = MaterialTheme.typography.titleLarge.scaledKnowledgeText(textScalePercent),
+        fontWeight = FontWeight.Bold)
+    blocks.forEach { block ->
         val lines = block.lines().map(String::trim).filter(String::isNotBlank)
         when {
-            block.startsWith("## ") -> Text(block.removePrefix("## ").trim(), modifier = Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            lines.isNotEmpty() && lines.all { it.startsWith("- ") || it.startsWith("• ") } -> Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                lines.forEach { line -> Text("• ${line.drop(2).trim()}", style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent)) }
-            }
-            lines.size > 1 && lines.all(orderedStep::matches) -> Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                lines.forEach { line -> Text(line.replaceFirst(orderedPrefix, ""), style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent)) }
-            }
-            block.startsWith("ВАЖНО:", ignoreCase = true) || block.startsWith("ПРЕДУПРЕЖДЕНИЕ:", ignoreCase = true) -> Card(
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                shape = DikoraTokens.cardRadius,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            ) {
-                Text(block, modifier = Modifier.padding(13.dp), style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent), color = MaterialTheme.colorScheme.onErrorContainer)
-            }
-            else -> Text(
-                block,
-                modifier = Modifier.padding(top = 10.dp),
-                style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent)
-            )
+            block.startsWith("## ") -> Text(block.removePrefix("## ").trim(),
+                modifier = Modifier.padding(top = 16.dp),
+                style = MaterialTheme.typography.titleMedium.scaledKnowledgeText(textScalePercent),
+                fontWeight = FontWeight.Bold)
+            lines.isNotEmpty() && lines.all { it.startsWith("- ") || it.startsWith("• ") } ->
+                Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    lines.forEach { line ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("•", style = bodyStyle, color = MaterialTheme.colorScheme.primary)
+                            Text(line.drop(2).trim(), modifier = Modifier.weight(1f), style = bodyStyle)
+                        }
+                    }
+                }
+            lines.isNotEmpty() && lines.all(orderedStep::matches) ->
+                Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    lines.forEach { line -> Text(line, style = bodyStyle) }
+                }
+            block.startsWith("ВАЖНО:", ignoreCase = true) || block.startsWith("ПРЕДУПРЕЖДЕНИЕ:", ignoreCase = true) ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    shape = DikoraTokens.cardRadius,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                ) {
+                    Text(block, modifier = Modifier.padding(14.dp), style = bodyStyle,
+                        color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            else -> Text(block, modifier = Modifier.padding(top = 12.dp), style = bodyStyle)
         }
     }
 }
