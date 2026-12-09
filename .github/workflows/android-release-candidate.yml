@@ -89,10 +89,10 @@ jobs:
 
             echo "Pre-fetching $version..."
             if [ ! -f "$jar_file" ] || [ $(wc -c < "$jar_file" 2>/dev/null || echo 0) -lt 1000000 ]; then
-              curl -fSL --retry 3 --connect-timeout 20 --max-time 180 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar" || echo "Warning: jar download failed for $version"
+              curl -4 -fSL --retry 2 --connect-timeout 10 --max-time 90 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar" || echo "Warning: jar download failed for $version"
             fi
             if [ ! -f "$pom_file" ]; then
-              curl -fSL --retry 3 --connect-timeout 20 --max-time 30 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || echo "Warning: pom download failed for $version"
+              curl -4 -fSL --retry 2 --connect-timeout 10 --max-time 20 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || echo "Warning: pom download failed for $version"
             fi
           }
 
