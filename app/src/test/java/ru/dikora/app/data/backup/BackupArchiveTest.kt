@@ -38,6 +38,8 @@ import ru.dikora.app.data.weather.WeatherLoadResult
 import ru.dikora.app.data.safety.SafetyLoadResult
 import ru.dikora.app.data.community.CommunityLoadResult
 import ru.dikora.app.data.ai.AiLoadResult
+import ru.dikora.app.data.community.CommunityProfileVisibility
+import ru.dikora.app.data.knowledge.KnowledgePersonalLoadResult
 import ru.dikora.app.data.knowledge.KnowledgePersonalRecord
 import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgePersonalStorage
 import ru.dikora.app.data.planner.PlannerLoadResult
@@ -1201,7 +1203,8 @@ class BackupArchiveTest {
         assertTrue(aiSnapshot.conversations.any { it.id == "conv-1" && it.messages.size == 1 })
 
         // Verify KNOWLEDGE & Preferences
-        val knowledgeRecords = SharedPreferencesKnowledgePersonalStorage(context).load()
+        val knowledgeResult = SharedPreferencesKnowledgePersonalStorage(context).load() as KnowledgePersonalLoadResult.Success
+        val knowledgeRecords = knowledgeResult.records
         assertTrue(knowledgeRecords.any { it.articleId == "art-1" && it.isFavorite })
         val colPrefs = context.getSharedPreferences("dikora_knowledge_collections", Context.MODE_PRIVATE)
         assertTrue(colPrefs.getString("collections_v1", "").orEmpty().contains("col-1"))
@@ -1229,7 +1232,7 @@ class BackupArchiveTest {
         localStore.updatePlaces { listOf(PlaceEntry("existing-place", "Старое место", "Заметка", System.currentTimeMillis())) }
 
         val gearStorage = SharedPreferencesGearStorage(context)
-        gearStorage.update { GearSnapshot(items = listOf(GearItem("existing-gear", "Старая удочка", GearCategory.ROD, GearDirection.FISHING, null, null, null, null, GearCondition.FAIR, null, 1, "", "", System.currentTimeMillis(), System.currentTimeMillis())), kits = emptyList()) }
+        gearStorage.update { GearSnapshot(items = listOf(GearItem("existing-gear", "Старая удочка", GearCategory.RODS, GearDirection.FISHING, null, null, null, null, GearCondition.GOOD, null, 1, "", "", System.currentTimeMillis(), System.currentTimeMillis())), kits = emptyList()) }
 
         val plannerStorage = SharedPreferencesPlannerStorage(context)
         plannerStorage.update { listOf(PlannerPlan("existing-plan", "Старый план", ru.dikora.app.data.planner.PlannerTripType.FISHING, System.currentTimeMillis(), 60, null, "", "", ru.dikora.app.data.planner.PlannerStatus.PLANNED, emptyList(), emptyList(), emptyList(), System.currentTimeMillis(), System.currentTimeMillis())) }
@@ -1241,13 +1244,13 @@ class BackupArchiveTest {
         safetyStorage.update { ru.dikora.app.data.safety.SafetySnapshot(plans = listOf(SafetyPlan("existing-safe", "Старый план", ru.dikora.app.data.safety.SafetyTripType.FISHING, "", null, "", "", "", ru.dikora.app.data.safety.SafetyPlanStatus.ACTIVE, System.currentTimeMillis(), System.currentTimeMillis())), contacts = emptyList(), checklists = emptyList()) }
 
         val communityStorage = SharedPreferencesCommunityStorage(context)
-        communityStorage.update { ru.dikora.app.data.community.CommunitySnapshot(profile = ru.dikora.app.data.community.CommunityProfile("prof-orig", "Оригинал", null, "", emptyList(), "", System.currentTimeMillis(), ru.dikora.app.data.community.CommunityVisibility.PERSONAL), drafts = listOf(CommunityDraft("existing-draft", "Старый черновик", "Текст", ru.dikora.app.data.community.CommunityPostType.USEFUL_NOTE, emptyList(), emptyList(), System.currentTimeMillis(), null, null, null, null, null, null, "", ru.dikora.app.data.community.CommunityPlaceDisclosure.HIDDEN, ru.dikora.app.data.community.CommunityVisibility.PERSONAL, ru.dikora.app.data.community.CommunityDraftStatus.DRAFT, true, true, null, System.currentTimeMillis(), System.currentTimeMillis())), settings = ru.dikora.app.data.community.CommunitySettings()) }
+        communityStorage.update { ru.dikora.app.data.community.CommunitySnapshot(profile = ru.dikora.app.data.community.CommunityProfile("prof-orig", "Оригинал", null, "", emptyList(), "", System.currentTimeMillis(), CommunityProfileVisibility.DEVICE_ONLY), drafts = listOf(CommunityDraft("existing-draft", "Старый черновик", "Текст", ru.dikora.app.data.community.CommunityPostType.USEFUL_NOTE, emptyList(), emptyList(), System.currentTimeMillis(), null, null, null, null, null, null, "", ru.dikora.app.data.community.CommunityPlaceDisclosure.HIDDEN, ru.dikora.app.data.community.CommunityVisibility.PERSONAL, ru.dikora.app.data.community.CommunityDraftStatus.DRAFT, true, true, null, System.currentTimeMillis(), System.currentTimeMillis())), settings = ru.dikora.app.data.community.CommunitySettings()) }
 
         val aiStorage = SharedPreferencesAiStorage(context)
         aiStorage.update { ru.dikora.app.data.ai.AiSnapshot(conversations = listOf(AiConversation("existing-conv", "Старый диалог", System.currentTimeMillis(), System.currentTimeMillis(), emptyList())), preferences = ru.dikora.app.data.ai.AiPreferences()) }
 
         val knowledgeStorage = SharedPreferencesKnowledgePersonalStorage(context)
-        knowledgeStorage.update { listOf(KnowledgePersonalRecord("existing-art", false, "", false, null)) }
+        knowledgeStorage.update { _: List<KnowledgePersonalRecord> -> listOf(KnowledgePersonalRecord("existing-art", false, "", false, null)) }
 
         val (jsonEntries, mediaFiles) = createFullElevenModulesPayload()
         val outcome = manager.applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, null)
@@ -1290,7 +1293,8 @@ class BackupArchiveTest {
         assertTrue(ai.conversations.any { it.id == "conv-1" })
 
         // Verify KNOWLEDGE has both
-        val knowledge = knowledgeStorage.load()
+        val knowledgeRes = knowledgeStorage.load() as KnowledgePersonalLoadResult.Success
+        val knowledge = knowledgeRes.records
         assertTrue(knowledge.any { it.articleId == "existing-art" })
         assertTrue(knowledge.any { it.articleId == "art-1" })
     }
