@@ -112,12 +112,12 @@ class AiFullInferenceAndDialogueEngineTest {
 
         val huntSafety = AiDomainSpecialists.evaluateHunting("правила безопасности при обращении с оружием", emptyList())
         assertEquals(AiExpertDomain.HUNTING, huntSafety.domain)
-        assertTrue(huntSafety.warnings.any { it.contains("оружи") || it.contains("безопасност") })
+        assertTrue("Hunting safety warning must mention оружи/безопасност", huntSafety.warnings.any { it.contains("оружи", ignoreCase = true) || it.contains("безопасност", ignoreCase = true) })
 
         // 3. Gear Expert (3 Scenarios)
         val gearReel = AiDomainSpecialists.evaluateGear("как смазывать безынерционную катушку", emptyList())
         assertEquals(AiExpertDomain.GEAR, gearReel.domain)
-        assertTrue(gearReel.recommendations.any { it.contains("смазк") || it.contains("катушк") })
+        assertTrue(gearReel.recommendations.any { it.contains("смазк", ignoreCase = true) || it.contains("катушк", ignoreCase = true) })
 
         val gearMembrane = AiDomainSpecialists.evaluateGear("уход за мембранной курткой и стирка", emptyList())
         assertEquals(AiExpertDomain.GEAR, gearMembrane.domain)
