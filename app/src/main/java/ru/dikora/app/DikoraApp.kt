@@ -51,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -226,15 +227,17 @@ fun DikoraApp() {
         )
     }
     var darkTheme by remember { mutableStateOf(store.isDarkTheme) }
-    var showSplash by remember { mutableStateOf(true) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
     var welcomeDone by remember { mutableStateOf(store.hasCompletedWelcome) }
-    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
-    var journalDestinationId by remember { mutableStateOf<String?>(null) }
+    var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    var journalDestinationId by rememberSaveable { mutableStateOf<String?>(null) }
     var collectionCreateRetry by remember { mutableStateOf<KnowledgeCollectionCreateRetry?>(null) }
 
-    LaunchedEffect(Unit) {
-        delay(1000)
-        showSplash = false
+    LaunchedEffect(showSplash) {
+        if (showSplash) {
+            delay(350)
+            showSplash = false
+        }
     }
 
     LocalExportCoordinatorHost(
@@ -446,7 +449,7 @@ private fun MainShell(
     var pendingWeatherPlanId by remember { mutableStateOf<String?>(null) }
     var showFeatureCatalog by remember { mutableStateOf(false) }
     var showGlobalSearch by remember { mutableStateOf(false) }
-    var globalSearchQuery by remember { mutableStateOf("") }
+    var globalSearchQuery by rememberSaveable { mutableStateOf("") }
     var globalSearchReturnToCatalog by remember { mutableStateOf(false) }
     var returnToGlobalSearchFromJournal by remember { mutableStateOf(false) }
     var returnToGlobalSearchFromPlace by remember { mutableStateOf(false) }
