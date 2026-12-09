@@ -1355,6 +1355,7 @@ private enum class KnowledgeBrowseSection(
     MAMMALS("Звери и млекопитающие", "Наблюдения, следы и безопасная дистанция.", setOf(KnowledgeCategory.MAMMALS)),
     PLANTS_FUNGI("Растения", "Деревья, мхи и другие растительные материалы.", setOf(KnowledgeCategory.PLANTS)),
     FUNGI("Грибы", "Виды грибов и признаки для наблюдения. Не определяет съедобность.", setOf(KnowledgeCategory.FUNGI)),
+    INSECTS("Насекомые", "Бабочки, жуки, стрекозы и другие насекомые.", setOf(KnowledgeCategory.INSECTS)),
     TRACKS("Следы и признаки животных", "Наблюдательные признаки с оговорками о точности определения.", setOf(KnowledgeCategory.TRACKS)),
     FISHING_PRACTICE("Подготовка к рыбалке", "Общие руководства и снаряжение для выхода на природу.", setOf(KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES)),
     HUNTING_PRACTICE("Подготовка к охоте", "Общая экипировка, наблюдения и следы; не календарь охоты.", setOf(KnowledgeCategory.TRACKS, KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES)),
@@ -1896,6 +1897,7 @@ private fun categoryIcon(category: KnowledgeCategory): ImageVector = when (categ
     KnowledgeCategory.MAMMALS -> Icons.Rounded.Terrain
     KnowledgeCategory.PLANTS -> Icons.Rounded.Place
     KnowledgeCategory.FUNGI -> Icons.Rounded.Search
+    KnowledgeCategory.INSECTS -> Icons.Rounded.Explore
     KnowledgeCategory.TRACKS -> Icons.Rounded.Search
     KnowledgeCategory.GEAR -> Icons.Rounded.Build
     KnowledgeCategory.GUIDES -> Icons.Rounded.MenuBook
