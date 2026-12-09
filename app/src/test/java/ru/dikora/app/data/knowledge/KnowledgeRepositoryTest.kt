@@ -126,6 +126,24 @@ class KnowledgeRepositoryTest {
         assertFalse(loaded.entries.single { it.article.id == "fish-perch-eu" }.personal.isFavorite)
     }
 
+    @Test
+    fun searchRanksTitlesAndSupportsReorderedRussianWords() {
+        val title = article("title", "Ёж лесной", KnowledgeCategory.MAMMALS, "Описание", "Материал")
+        val body = article("body", "Другой вид", KnowledgeCategory.FISH, "Описание", "Лесной ёж")
+        val entries = listOf(body, title).map { KnowledgeEntry(it, KnowledgePersonalRecord(it.id)) }
+        assertEquals(listOf("title", "body"), searchKnowledge(entries, "лесной еж").map { it.article.id })
+        assertEquals(listOf("title"), searchKnowledge(entries, "еж", category = KnowledgeCategory.MAMMALS).map { it.article.id })
+        assertTrue(searchKnowledge(entries, "еж отсутствующее").isEmpty())
+    }
+
+    @Test
+    fun duplicateCatalogUpdatePreservesExistingArticles() {
+        val before = (repository.load() as KnowledgeLoadResult.Success).entries
+        val duplicate = catalog.articles.first().copy(catalogRevision = 2)
+        assertTrue(repository.updateCatalog(KnowledgeCatalog(2, listOf(duplicate, duplicate))).isFailure)
+        assertEquals(before, (repository.load() as KnowledgeLoadResult.Success).entries)
+    }
+
     private fun newRepository(seed: KnowledgeCatalog) = KnowledgeRepository(
         catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
         personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
