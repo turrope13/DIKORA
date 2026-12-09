@@ -798,7 +798,30 @@ class BackupArchiveManager(private val context: Context) {
         if (!safetyFile.exists()) throw FileNotFoundException("Файл страховочной копии не найден: ${safetyFile.absolutePath}")
         val operationJob = currentCoroutineContext()[Job]
         val (jsonEntries, mediaFiles) = withContext(Dispatchers.IO) {
-            FileInputStream(safetyFile).use { extractArchiveEntries(it) { operationJob?.ensureActive() } }
+            // Validate and extract from the same bounded snapshot before any live writes.
+            val snapshot = File.createTempFile("rollback-", ".dikora", context.cacheDir)
+            try {
+                FileInputStream(safetyFile).use { input ->
+                    spoolBoundedStream(input, snapshot, maxBytes = MAX_ARCHIVE_STREAM_BYTES) {
+                        operationJob?.ensureActive()
+                    }
+                }
+                val report = FileInputStream(snapshot).use { input ->
+                    validate(input) { operationJob?.ensureActive(); Unit }
+                }
+                if (report.status != BackupValidationStatus.VALID ||
+                    report.coverage != PortableDataStatus.COMPLETE ||
+                    report.archiveCompleteness != PortableDataStatus.COMPLETE ||
+                    report.sha256Integrity != BackupVerificationStatus.VALID ||
+                    report.mediaValidation != BackupVerificationStatus.VALID ||
+                    report.relationshipIntegrity != BackupRelationshipIntegrity.VALID
+                ) {
+                    throw IOException("Страховочный архив не прошёл полную проверку; откат не начат.")
+                }
+                FileInputStream(snapshot).use { extractArchiveEntries(it) { operationJob?.ensureActive() } }
+            } finally {
+                snapshot.delete()
+            }
         }
         val outcome = applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.FULL_REPLACE, safetyFile.absolutePath)
         if (outcome.status != BackupRestoreExecutionStatus.SUCCESS) {
