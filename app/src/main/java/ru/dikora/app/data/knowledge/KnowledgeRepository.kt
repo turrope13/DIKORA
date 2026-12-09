@@ -54,7 +54,7 @@ class KnowledgeRepository(
             is KnowledgeLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
         }
         val viewed = updatePersonal(articleId) { it.copy(lastViewedAt = maxOf(System.currentTimeMillis(), (it.lastViewedAt ?: 0L) + 1L)) }
-        val personal = viewed.getOrNull() ?: KnowledgePersonalRecord(articleId)
+        val personal = viewed.getOrElse { return Result.failure(it) }
         return Result.success(KnowledgeEntry(article, personal))
     }
 
@@ -77,6 +77,9 @@ class KnowledgeRepository(
             return Result.failure(IllegalArgumentException("Новая версия каталога должна быть выше текущей."))
         }
         val incomingIds = incoming.articles.mapTo(mutableSetOf()) { it.id }
+        if (incomingIds.size != incoming.articles.size || incomingIds.any { it.isBlank() }) {
+            return Result.failure(IllegalArgumentException("Каталог содержит пустые или повторяющиеся ID материалов."))
+        }
         val merged = incoming.copy(
             articles = incoming.articles.map { it.copy(catalogRevision = incoming.revision, isArchived = false) } +
                 current?.articles.orEmpty().filterNot { it.id in incomingIds }.map { it.copy(isArchived = true) }
