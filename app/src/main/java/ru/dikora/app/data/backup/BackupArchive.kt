@@ -2771,6 +2771,7 @@ internal object ZipSecurityAuditor {
         var manifestJson: JSONObject? = null
         var totalUncompressedBytes = 0L
         var totalCompressedBytes = 0L
+        var totalJsonBytes = 0L
         var entriesSeen = 0
         var hasNotVerifiedMedia = false
         var hasInvalidMedia = false
@@ -2831,7 +2832,7 @@ internal object ZipSecurityAuditor {
                 if (!BackupArchiveManager.isSafeArchivePath(name)) {
                     return auditError("Недопустимый путь ZIP entry: $name", structureStatus = BackupVerificationStatus.INVALID)
                 }
-                if (localHeaders.any { it.name == name } || entries.containsKey(name)) {
+                if (entries.containsKey(name)) {
                     return auditError("В ZIP обнаружен дублирующийся путь: $name", structureStatus = BackupVerificationStatus.INVALID)
                 }
 
@@ -2877,7 +2878,7 @@ internal object ZipSecurityAuditor {
                             }
                             if (inflated > 0) {
                                 entryUncompressed += inflated
-                                if (entryUncompressed > perEntryLimit || (jsonStream != null && entryUncompressed > BackupArchiveManager.MAX_JSON_BYTES)) {
+                                if (entryUncompressed > perEntryLimit || totalUncompressedBytes + entryUncompressed > BackupArchiveManager.MAX_TOTAL_UNCOMPRESSED_BYTES || (jsonStream != null && (entryUncompressed > BackupArchiveManager.MAX_JSON_BYTES || totalJsonBytes + entryUncompressed > BackupArchiveManager.MAX_TOTAL_JSON_BYTES))) {
                                     return auditError("Размер записи $name превышает допустимые ограничения (ZIP-бомба)", limitsStatus = BackupVerificationStatus.INVALID)
                                 }
                                 if (entryUncompressed > 10 * 1024 * 1024) {
@@ -2890,10 +2891,11 @@ internal object ZipSecurityAuditor {
                                 sha256.update(outBuf, 0, inflated)
                                 if (prefix.size() < 4096) prefix.write(outBuf, 0, minOf(inflated, 4096 - prefix.size()))
                                 jsonStream?.write(outBuf, 0, inflated)
-                            } else if (inflater.needsInput() && lastRead <= 0) {
-                                break
+                            } else if (!inflater.finished() && (inflater.needsDictionary() || !inflater.needsInput() || lastRead <= 0)) {
+                                return auditError("Распаковка DEFLATE не может продолжаться: $name", structureStatus = BackupVerificationStatus.INVALID)
                             }
                         }
+                        if (!inflater.finished()) return auditError("Незавершённый поток DEFLATE: $name", structureStatus = BackupVerificationStatus.INVALID)
                         val unused = inflater.remaining
                         if (unused > 0) {
                             reader.unread(inBuf, lastRead - unused, unused)
@@ -2909,10 +2911,10 @@ internal object ZipSecurityAuditor {
                         checkCancellation()
                         val toRead = minOf(buffer.size.toLong(), compressedSizeHeader - readSoFar).toInt()
                         val count = reader.read(buffer, 0, toRead)
-                        if (count < 0) return auditError("Неожиданный конец потока при чтении STORED записи $name", structureStatus = BackupVerificationStatus.INVALID)
+                        if (count <= 0) return auditError("Неожиданный конец потока при чтении STORED записи $name", structureStatus = BackupVerificationStatus.INVALID)
                         readSoFar += count
                         entryUncompressed += count
-                        if (entryUncompressed > perEntryLimit || (jsonStream != null && entryUncompressed > BackupArchiveManager.MAX_JSON_BYTES)) {
+                        if (entryUncompressed > perEntryLimit || totalUncompressedBytes + entryUncompressed > BackupArchiveManager.MAX_TOTAL_UNCOMPRESSED_BYTES || (jsonStream != null && (entryUncompressed > BackupArchiveManager.MAX_JSON_BYTES || totalJsonBytes + entryUncompressed > BackupArchiveManager.MAX_TOTAL_JSON_BYTES))) {
                             return auditError("Размер записи $name превышает допустимые ограничения", limitsStatus = BackupVerificationStatus.INVALID)
                         }
                         crc.update(buffer, 0, count)
@@ -2922,6 +2924,7 @@ internal object ZipSecurityAuditor {
                     }
                 }
 
+                if (isJson) totalJsonBytes += entryUncompressed
                 val entryCompressed = reader.position - compStart
 
                 if (bit3Set) {
