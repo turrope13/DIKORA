@@ -1356,6 +1356,9 @@ private enum class KnowledgeBrowseSection(
     PLANTS_FUNGI("Растения", "Деревья, мхи и другие растительные материалы.", setOf(KnowledgeCategory.PLANTS)),
     FUNGI("Грибы", "Виды грибов и признаки для наблюдения. Не определяет съедобность.", setOf(KnowledgeCategory.FUNGI)),
     INSECTS("Насекомые", "Бабочки, жуки, стрекозы и другие насекомые.", setOf(KnowledgeCategory.INSECTS)),
+    ARACHNIDS("Паукообразные", "Пауки, клещи и сенокосцы.", setOf(KnowledgeCategory.ARACHNIDS)),
+    AMPHIBIANS("Земноводные", "Лягушки, жабы и тритоны.", setOf(KnowledgeCategory.AMPHIBIANS)),
+    REPTILES("Пресмыкающиеся", "Ящерицы, змеи и черепахи.", setOf(KnowledgeCategory.REPTILES)),
     TRACKS("Следы и признаки животных", "Наблюдательные признаки с оговорками о точности определения.", setOf(KnowledgeCategory.TRACKS)),
     FISHING_PRACTICE("Подготовка к рыбалке", "Общие руководства и снаряжение для выхода на природу.", setOf(KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES)),
     HUNTING_PRACTICE("Подготовка к охоте", "Общая экипировка, наблюдения и следы; не календарь охоты.", setOf(KnowledgeCategory.TRACKS, KnowledgeCategory.GEAR, KnowledgeCategory.GUIDES)),
@@ -1898,6 +1901,9 @@ private fun categoryIcon(category: KnowledgeCategory): ImageVector = when (categ
     KnowledgeCategory.PLANTS -> Icons.Rounded.Place
     KnowledgeCategory.FUNGI -> Icons.Rounded.Search
     KnowledgeCategory.INSECTS -> Icons.Rounded.Explore
+    KnowledgeCategory.ARACHNIDS -> Icons.Rounded.Search
+    KnowledgeCategory.AMPHIBIANS -> Icons.Rounded.Search
+    KnowledgeCategory.REPTILES -> Icons.Rounded.Search
     KnowledgeCategory.TRACKS -> Icons.Rounded.Search
     KnowledgeCategory.GEAR -> Icons.Rounded.Build
     KnowledgeCategory.GUIDES -> Icons.Rounded.MenuBook
