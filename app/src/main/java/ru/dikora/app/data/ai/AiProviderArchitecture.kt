@@ -1325,7 +1325,7 @@ class AiFallbackController(
                         !hasRussian
 
                     if (!isTrivialOrEcho) {
-                        val finalText = if (context.warnings.isNotEmpty() && !rawAnswer.contains("безопасност", ignoreCase = true)) {
+                        val finalText = if (context.warnings.isNotEmpty()) {
                             rawAnswer + "\n\n⚠️ **Правила безопасности:**\n" + context.warnings.joinToString("\n") { "• $it" }
                         } else {
                             rawAnswer
@@ -1334,7 +1334,7 @@ class AiFallbackController(
                         return AiAnswer(
                             text = finalText,
                             sources = (coreBaseline.sources + context.records.take(3).map(AiLocalRecord::citation)).distinctBy { it.id },
-                            evidenceSummary = "Ответ сформирован гибридным ядром DIKORA (Qwen2.5 On-Device + Core 3.0 Knowledge Grounding).",
+                            evidenceSummary = "Ответ локальной нейросети Qwen2.5 с контекстом Core 3.0. Генерация может содержать ошибки.",
                             nextActions = coreBaseline.nextActions.ifEmpty { listOf("Подробнее о снаряжении", "Собрать чеклист") },
                             mode = selectedMode,
                             actionDraft = coreBaseline.actionDraft,
@@ -1347,7 +1347,7 @@ class AiFallbackController(
                 // If local result failed quality check in ONLY_LOCAL mode, fallback directly to coreBaseline
                 if (mode == AiProviderMode.ONLY_LOCAL) {
                     return coreBaseline.copy(
-                        evidenceSummary = "Режим ONLY_LOCAL: ответ подготовлен проверенным экспертным ядром Core 3.0 (защита от галлюцинаций)."
+                        evidenceSummary = "Режим ONLY_LOCAL: ответ подготовлен экспертным ядром Core 3.0 без нейросетевой генерации."
                     ) to AiProviderType.DETERMINISTIC_CORE
                 }
             } else if (mode == AiProviderMode.ONLY_LOCAL) {
@@ -1371,15 +1371,16 @@ class AiFallbackController(
         if ((mode == AiProviderMode.AUTO || mode == AiProviderMode.ONLY_CLOUD) && userApiKey.isNotBlank() && preferences.isCloudConsentGranted) {
             val cloudResult = cloudProvider.answerWithKey(
                 prompt = question,
-                context = context.records.take(4).joinToString("\n") { "${it.title}: ${it.body.take(200)}" },
+                context = "",
                 userApiKey = userApiKey,
                 isConsentGranted = preferences.isCloudConsentGranted
             )
-            if (cloudResult.isSuccess) {
+            if (cloudResult.isSuccess && cloudResult.getOrThrow().isNotBlank()) {
                 return AiAnswer(
                     text = cloudResult.getOrThrow(),
-                    sources = context.records.take(4).map(AiLocalRecord::citation),
-                    evidenceSummary = "Ответ предоставлен облачной моделью (OpenRouter BYOK).",
+                    sources = emptyList(),
+                    evidenceSummary = "Ответ облачной модели (OpenRouter BYOK). Локальные записи не передавались; факты не проверены.",
+                    providerAttribution = AiProviderType.CLOUD_LLM,
                     nextActions = listOf("Сохранить в заметки", "Собрать план"),
                     mode = selectedMode
                 ) to AiProviderType.CLOUD_LLM
