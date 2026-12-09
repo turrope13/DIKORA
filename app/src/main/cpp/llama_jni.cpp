@@ -47,6 +47,8 @@ namespace {
         int64_t model_handle = 0;
         std::shared_ptr<ModelEntry> model_entry; // Strong reference keeps ModelEntry allocated
         llama_context* ctx = nullptr;
+        float repeat_penalty = 1.15f;
+        std::vector<int32_t> recent_tokens;
     };
 
     std::unordered_map<int64_t, std::shared_ptr<ModelEntry>> g_model_registry;
@@ -370,6 +372,17 @@ Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeEval(
             llama_context* ctx = ctxEntry->ctx;
             struct llama_batch batch = llama_batch_get_one(reinterpret_cast<llama_token *>(tokenArr.data()), nTokens);
             ret = llama_decode(ctx, batch);
+            if (ret == 0) {
+                for (jint i = 0; i < nTokens; ++i) {
+                    ctxEntry->recent_tokens.push_back(tokenArr.data()[i]);
+                }
+                if (ctxEntry->recent_tokens.size() > 64) {
+                    ctxEntry->recent_tokens.erase(
+                        ctxEntry->recent_tokens.begin(),
+                        ctxEntry->recent_tokens.begin() + (ctxEntry->recent_tokens.size() - 64)
+                    );
+                }
+            }
         }
 
         return ret == 0 ? JNI_TRUE : JNI_FALSE;
@@ -427,6 +440,19 @@ Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeSampleNext(
         float *logits = llama_get_logits_ith(ctx, -1);
         if (!logits) return -1;
 
+        // Repetition penalty for recently seen / sampled tokens
+        if (ctxEntry->repeat_penalty > 1.0f && !ctxEntry->recent_tokens.empty()) {
+            for (int32_t tok : ctxEntry->recent_tokens) {
+                if (tok >= 0 && tok < n_vocab) {
+                    if (logits[tok] > 0.0f) {
+                        logits[tok] /= ctxEntry->repeat_penalty;
+                    } else {
+                        logits[tok] *= ctxEntry->repeat_penalty;
+                    }
+                }
+            }
+        }
+
         // Greedy Argmax sampling with NaN and Inf protection
         int32_t max_id = 0;
         float max_logit = -INFINITY;
@@ -442,7 +468,14 @@ Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeSampleNext(
             }
         }
 
-        return (max_logit > -INFINITY) ? static_cast<jint>(max_id) : 0;
+        if (max_logit > -INFINITY) {
+            ctxEntry->recent_tokens.push_back(max_id);
+            if (ctxEntry->recent_tokens.size() > 64) {
+                ctxEntry->recent_tokens.erase(ctxEntry->recent_tokens.begin());
+            }
+            return static_cast<jint>(max_id);
+        }
+        return 0;
     } catch (const std::exception& e) {
         LOGE("Exception in nativeSampleNext: %s", e.what());
         return -1;

@@ -659,8 +659,17 @@ object QwenTokenizer {
     const val IM_END_TOKEN = 151645
     const val END_OF_TEXT_TOKEN = 151643
 
+    const val DEFAULT_SYSTEM_PROMPT = """Ты — русскоязычный бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке, охоте и походам.
+Правила:
+1. Отвечай кратко, чётко и только на русском языке.
+2. Не повторяй вопрос в ответе.
+3. Опирайся на проверенные факты из контекста ниже. Не выдумывай несуществующие снасти, виды рыб и законы.
+4. В вопросах безопасности (лёд, гроза, медведи, оружие) давай строгие правила без догадок.
+5. Если в вопросе есть местоимение («она», «он», «его»), учитывай тему предыдущих сообщений.
+6. Если критически не хватает данных, задай короткое уточнение."""
+
     fun buildChatPrompt(
-        systemPrompt: String,
+        systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
         userPrompt: String,
         knowledgeContext: String = ""
     ): String {
@@ -682,7 +691,7 @@ object QwenTokenizer {
     }
 
     fun buildMultiTurnChatPrompt(
-        systemPrompt: String,
+        systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
         history: List<QwenChatTurn>,
         currentUserPrompt: String,
         knowledgeContext: String = "",
@@ -906,11 +915,19 @@ class LocalLlmProvider(
         var modelPtr = 0L
         var ctxPtr = 0L
         try {
-            val systemPrompt = "Ты — локальный бортовой ассистент DIKORA. Эксперт по снаряжению, выживанию, рыбалке и охоте. Отвечай кратко, профессионально и только на русском языке."
             val fullPrompt = if (conversationTurns.isNotEmpty()) {
-                QwenTokenizer.buildMultiTurnChatPrompt(systemPrompt, conversationTurns, prompt, context)
+                QwenTokenizer.buildMultiTurnChatPrompt(
+                    systemPrompt = QwenTokenizer.DEFAULT_SYSTEM_PROMPT,
+                    history = conversationTurns,
+                    currentUserPrompt = prompt,
+                    knowledgeContext = context
+                )
             } else {
-                QwenTokenizer.buildChatPrompt(systemPrompt, prompt, context)
+                QwenTokenizer.buildChatPrompt(
+                    systemPrompt = QwenTokenizer.DEFAULT_SYSTEM_PROMPT,
+                    userPrompt = prompt,
+                    knowledgeContext = context
+                )
             }
 
             val modelFile = modelManager.getModelFile(activeModel)
@@ -982,11 +999,19 @@ class LocalLlmProvider(
         var modelPtr = 0L
         var ctxPtr = 0L
         try {
-            val systemPrompt = "Ты — локальный бортовой ассистент DIKORA. Эксперт по снаряжению, выживанию, рыбалке и охоте. Отвечай кратко, профессионально и только на русском языке."
             val fullPrompt = if (conversationTurns.isNotEmpty()) {
-                QwenTokenizer.buildMultiTurnChatPrompt(systemPrompt, conversationTurns, prompt, context)
+                QwenTokenizer.buildMultiTurnChatPrompt(
+                    systemPrompt = QwenTokenizer.DEFAULT_SYSTEM_PROMPT,
+                    history = conversationTurns,
+                    currentUserPrompt = prompt,
+                    knowledgeContext = context
+                )
             } else {
-                QwenTokenizer.buildChatPrompt(systemPrompt, prompt, context)
+                QwenTokenizer.buildChatPrompt(
+                    systemPrompt = QwenTokenizer.DEFAULT_SYSTEM_PROMPT,
+                    userPrompt = prompt,
+                    knowledgeContext = context
+                )
             }
 
             val modelFile = modelManager.getModelFile(activeModel)
@@ -1167,20 +1192,82 @@ class AiFallbackController(
         if ((mode == AiProviderMode.AUTO || mode == AiProviderMode.ONLY_LOCAL)) {
             val readiness = localLlm.checkReadiness()
             if (readiness.isSuccess) {
+                // Grounding step: query Core 3.0 baseline for domain facts & safety rules
+                val coreBaseline = localCoreEngine.answer(
+                    question = question,
+                    selectedMode = selectedMode,
+                    launch = launch,
+                    context = context,
+                    previousUserTurns = previousTurns,
+                    userProfile = preferences.userProfile,
+                    feedbackProfile = preferences.feedbackProfile
+                )
+
+                // Build rich factual grounding context from Core 3.0 facts and knowledge records
+                val groundedContext = buildString {
+                    if (coreBaseline.text.isNotBlank()) {
+                        append("ФАКТЫ И ПРАВИЛА DIKORA:\n")
+                        val cleanLines = coreBaseline.text.lines()
+                            .filter { line ->
+                                !line.startsWith("Поиск выполнен") &&
+                                !line.startsWith("Координаты не включены") &&
+                                !line.startsWith("Показаны записи") &&
+                                !line.startsWith("Экспертная база")
+                            }
+                            .take(10)
+                            .joinToString("\n")
+                        append(cleanLines)
+                    }
+                    if (coreBaseline.warnings.isNotEmpty()) {
+                        append("\nТРЕБОВАНИЯ БЕЗОПАСНОСТИ:\n")
+                        append(coreBaseline.warnings.joinToString("\n") { "• $it" })
+                    }
+                    val topRecords = context.records.take(3)
+                    if (topRecords.isNotEmpty()) {
+                        append("\nСПРАВОЧНЫЕ ЗАПИСИ:\n")
+                        for (r in topRecords) {
+                            append("• ").append(r.title).append(": ").append(r.body.take(160)).append("\n")
+                        }
+                    }
+                }.trim()
+
                 val localResult = localLlm.answer(
                     prompt = question,
-                    context = context.records.take(5).joinToString("; ") { it.title },
+                    context = groundedContext,
                     conversationTurns = conversationTurns
                 )
                 if (localResult.isSuccess) {
-                    val answerText = localResult.getOrThrow()
-                    return AiAnswer(
-                        text = answerText,
-                        sources = context.records.take(3).map(AiLocalRecord::citation),
-                        evidenceSummary = "Ответ сгенерирован локальной нейросетью Qwen2.5 на устройстве.",
-                        nextActions = listOf("Подробнее о снаряжении", "Собрать чеклист"),
-                        mode = selectedMode
-                    ) to AiProviderType.LOCAL_NEURAL_LLM
+                    val rawAnswer = localResult.getOrThrow().trim()
+                    val hasRussian = rawAnswer.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' }
+                    val isTrivialOrEcho = rawAnswer.length < 15 ||
+                        rawAnswer.equals(question.trim(), ignoreCase = true) ||
+                        (rawAnswer.startsWith(question.trim(), ignoreCase = true) && rawAnswer.length < question.trim().length + 20) ||
+                        !hasRussian
+
+                    if (!isTrivialOrEcho) {
+                        val finalText = if (coreBaseline.warnings.isNotEmpty() && !rawAnswer.contains("безопасност", ignoreCase = true)) {
+                            rawAnswer + "\n\n⚠️ **Правила безопасности:**\n" + coreBaseline.warnings.joinToString("\n") { "• $it" }
+                        } else {
+                            rawAnswer
+                        }
+
+                        return AiAnswer(
+                            text = finalText,
+                            sources = (coreBaseline.sources + context.records.take(3).map(AiLocalRecord::citation)).distinctBy { it.id },
+                            evidenceSummary = "Ответ сформирован гибридным ядром DIKORA (Qwen2.5 On-Device + Core 3.0 Knowledge Grounding).",
+                            nextActions = coreBaseline.nextActions.ifEmpty { listOf("Подробнее о снаряжении", "Собрать чеклист") },
+                            mode = selectedMode,
+                            warnings = coreBaseline.warnings,
+                            actionDraft = coreBaseline.actionDraft
+                        ) to AiProviderType.LOCAL_NEURAL_LLM
+                    }
+                }
+
+                // If local result failed quality check in ONLY_LOCAL mode, fallback directly to coreBaseline
+                if (mode == AiProviderMode.ONLY_LOCAL) {
+                    return coreBaseline.copy(
+                        evidenceSummary = "Режим ONLY_LOCAL: ответ подготовлен проверенным экспертным ядром Core 3.0 (защита от галлюцинаций)."
+                    ) to AiProviderType.DETERMINISTIC_CORE
                 }
             } else if (mode == AiProviderMode.ONLY_LOCAL) {
                 val reason = readiness.exceptionOrNull()?.message ?: "Локальная нейросеть не готова"

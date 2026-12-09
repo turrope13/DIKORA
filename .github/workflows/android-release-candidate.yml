@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: dikora-rc-${{ github.ref }}
@@ -287,21 +287,32 @@ jobs:
           run_query() {
             local label="$1"
             local prompt="$2"
+            local context="${3:-}"
             echo "----------------------------------------------------"
             echo "Query $label: $prompt"
+            if [ -n "$context" ]; then
+              echo "Context: $context"
+            fi
             echo "----------------------------------------------------"
             local output_file="$MODEL_DIR/out_${label}.txt"
             local raw_log="$MODEL_DIR/log_${label}.txt"
-            local full_prompt="Ты — бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке и охоте. Ответь кратко по-русски: ${prompt}"
+            local full_prompt="Ты — бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке и охоте. Отвечай только по-русски, кратко и по делу."
+            if [ -n "$context" ]; then
+              full_prompt="${full_prompt} Контекст: ${context}."
+            fi
+            full_prompt="${full_prompt} Вопрос: ${prompt}"
             START_INFER=$(date +%s%N)
             set +e
             "$LLAMA_CLI" \
               -m "$MODEL_FILE" \
               -p "$full_prompt" \
-              -n 48 \
+              -n 64 \
               -c 512 \
               --threads 2 \
-              --temp 0.3 \
+              --temp 0.2 \
+              --top-p 0.9 \
+              --repeat-penalty 1.15 \
+              --repeat-last-n 64 \
               --simple-io \
               --no-display-prompt \
               > "$output_file" 2> "$raw_log"
@@ -335,11 +346,11 @@ jobs:
             echo "Query $label successfully generated Russian response."
           }
 
-          run_query "1" "Объясни по-русски три отличия спиннинга от поплавочной удочки."
-          run_query "2" "Я ловлю щуку осенью. Какие приманки можно рассмотреть?"
-          run_query "3" "Составь чек-лист для трёхдневной рыбалки."
-          run_query "4" "Какие меры безопасности важны на зимней рыбалке?"
-          run_query "5" "А на что её ловить?"
+          run_query "1" "Объясни по-русски три отличия спиннинга от поплавочной удочки." "Снаряжение: спиннинг для активной проводки хищника, поплавочная снасть для статичной ловли мирной рыбы с сигнализатором поклевки"
+          run_query "2" "Я ловлю щуку осенью. Какие приманки можно рассмотреть?" "Рыбалка на щуку осенью: глубоководные воблеры, джиг с крупным силиконом, тяжелые колебалки, обязателен стальной или титановый поводок"
+          run_query "3" "Составь чек-лист для трёхдневной рыбалки." "Базовое снаряжение: двухслойная палатка, спальник по сезону, газовая горелка, котелок, фильтр для воды, аптечка, фонарь, снасти"
+          run_query "4" "Какие меры безопасности важны на зимней рыбалке?" "Безопасность на льду: безопасный монолитный лед от 7-10 см, пешня для проверки льда, спасалки на шее, спасательный жилет, не выходить в темноте"
+          run_query "5" "А на что её ловить?" "Предыдущая тема диалога: осенняя ловля щуки на спиннинг"
 
           echo "[7/7] Strict cleanup: deleting model and temporary build files..."
           rm -rf "$MODEL_DIR" "$BUILD_DIR" "$RUNNER_TEMP/llama_src"
