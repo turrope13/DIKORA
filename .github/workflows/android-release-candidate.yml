@@ -73,6 +73,36 @@ jobs:
           test -f ./gradle/wrapper/gradle-wrapper.properties
           ./gradlew --version
 
+      - name: Pre-cache Robolectric Android-All JARs
+        run: |
+          set -e
+          echo "=== Pre-caching Robolectric JARs into local Maven repository ==="
+          BASE_M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+
+          download_artifact() {
+            local version="$1"
+            local target_dir="$BASE_M2/$version"
+            mkdir -p "$target_dir"
+            local jar_file="$target_dir/android-all-instrumented-$version.jar"
+            local pom_file="$target_dir/android-all-instrumented-$version.pom"
+            local base_url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$version"
+
+            echo "Pre-fetching $version..."
+            if [ ! -f "$jar_file" ] || [ $(wc -c < "$jar_file" 2>/dev/null || echo 0) -lt 1000000 ]; then
+              curl -fSL --retry 3 --connect-timeout 20 --max-time 180 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar" || echo "Warning: jar download failed for $version"
+            fi
+            if [ ! -f "$pom_file" ]; then
+              curl -fSL --retry 3 --connect-timeout 20 --max-time 30 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || echo "Warning: pom download failed for $version"
+            fi
+          }
+
+          download_artifact "14-robolectric-10818077-i7"
+          download_artifact "8.0.0_r4-robolectric-r1-i7"
+          download_artifact "8.1.0-robolectric-4611349-i7"
+
+          echo "=== Cached Robolectric artifacts in ~/.m2 ==="
+          find "$BASE_M2" -type f -exec ls -lh {} +
+
       - name: Execute Build Pipeline (Unit Tests -> Lint -> Assemble Debug APK)
         run: |
           mkdir -p "$RUNNER_TEMP"
