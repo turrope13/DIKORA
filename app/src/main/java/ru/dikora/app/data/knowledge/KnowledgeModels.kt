@@ -5,7 +5,7 @@ import java.util.Locale
 enum class KnowledgeCategory(val label: String) {
     FISH("Рыбы"), BIRDS("Птицы"), MAMMALS("Звери"), PLANTS("Растения"), TRACKS("Следы и признаки"),
     GEAR("Снаряжение"), GUIDES("Практические руководства"), SEASONAL("Сезонный календарь"),
-    SAFETY("Безопасность"), REGULATIONS("Правила охоты и рыбалки")
+    SAFETY("Безопасность"), REGULATIONS("Правила охоты и рыбалки"), FUNGI("Грибы")
 }
 
 enum class KnowledgeSourceStatus(val label: String) {
@@ -29,7 +29,7 @@ enum class KnowledgeMaterialType(val label: String) {
 
 /** A presentation classification derived from the existing V1 category; no catalog data is invented. */
 fun KnowledgeCategory.materialType(): KnowledgeMaterialType = when (this) {
-    KnowledgeCategory.FISH, KnowledgeCategory.BIRDS, KnowledgeCategory.MAMMALS, KnowledgeCategory.PLANTS -> KnowledgeMaterialType.SPECIES_PROFILE
+    KnowledgeCategory.FISH, KnowledgeCategory.BIRDS, KnowledgeCategory.MAMMALS, KnowledgeCategory.PLANTS, KnowledgeCategory.FUNGI -> KnowledgeMaterialType.SPECIES_PROFILE
     KnowledgeCategory.TRACKS -> KnowledgeMaterialType.IDENTIFICATION_GUIDE
     KnowledgeCategory.GEAR -> KnowledgeMaterialType.GEAR_GUIDE
     KnowledgeCategory.GUIDES -> KnowledgeMaterialType.PRACTICAL_GUIDE
