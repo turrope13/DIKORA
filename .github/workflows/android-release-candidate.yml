@@ -108,7 +108,8 @@ jobs:
         run: |
           echo "=== Verifying Gradle Task Graph via --dry-run ==="
           TASK_GRAPH=$(./gradlew --dry-run --console=plain :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug)
-          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package(Debug|Release)|bundle(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
+          printf '%s\n' "$TASK_GRAPH"
+          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package[^[:space:]]*(Debug|Release)|bundle[^[:space:]]*(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
           if [ -n "$FORBIDDEN" ]; then
             echo "::error title=Forbidden Task Detected::Forbidden assemble/package/bundle task in graph: $FORBIDDEN"
             exit 1
