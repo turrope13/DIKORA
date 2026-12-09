@@ -884,7 +884,7 @@ class BackupArchiveTest {
                     "name": "Озеро Щучье",
                     "note": "Отличная стоянка",
                     "createdAt": 1700000000000,
-                    "category": "FISHING_SPOT",
+                    "category": "FISHING",
                     "latitude": 60.123,
                     "longitude": 30.456,
                     "photoFileNames": ["photo1.jpg"],
@@ -909,7 +909,7 @@ class BackupArchiveTest {
                     {
                         "id": "gear-item-1",
                         "name": "Спиннинг Shimano",
-                        "category": "ROD",
+                        "category": "RODS",
                         "direction": "FISHING",
                         "condition": "EXCELLENT",
                         "quantity": 1,
@@ -1047,7 +1047,7 @@ class BackupArchiveTest {
             "stores": {
                 "dikora_community": {
                     "community_v1": {
-                        "value": "{\"profile\":{\"id\":\"prof-1\",\"displayName\":\"Рыбак\",\"bio\":\"Охотник и рыбак\",\"region\":\"Карелия\",\"createdAt\":1700000000000,\"visibility\":\"PUBLIC\"},\"drafts\":[{\"id\":\"draft-1\",\"title\":\"Отчёт о поездке\",\"body\":\"Было супер!\",\"type\":\"USEFUL_NOTE\",\"happenedAt\":1700000000000,\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"visibility\":\"PERSONAL\",\"status\":\"DRAFT\",\"photoPrivacyConfirmed\":true,\"coordinateDisclosureConfirmed\":true}],\"settings\":{}}"
+                        "value": "{\"profile\":{\"id\":\"local-community-profile\",\"displayName\":\"Рыбак\",\"bio\":\"Охотник и рыбак\",\"region\":\"Карелия\",\"createdAt\":1700000000000,\"visibility\":\"PUBLIC\"},\"drafts\":[{\"id\":\"draft-1\",\"title\":\"Отчёт о поездке\",\"body\":\"Было супер!\",\"type\":\"USEFUL_NOTE\",\"happenedAt\":1700000000000,\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"visibility\":\"PERSONAL\",\"status\":\"DRAFT\",\"photoPrivacyConfirmed\":true,\"coordinateDisclosureConfirmed\":true}],\"settings\":{}}"
                     }
                 }
             }
@@ -1244,7 +1244,7 @@ class BackupArchiveTest {
         safetyStorage.update { ru.dikora.app.data.safety.SafetySnapshot(plans = listOf(SafetyPlan("existing-safe", "Старый план", ru.dikora.app.data.safety.SafetyTripType.FISHING, "", null, "", "", "", ru.dikora.app.data.safety.SafetyPlanStatus.ACTIVE, System.currentTimeMillis(), System.currentTimeMillis())), contacts = emptyList(), checklists = emptyList()) }
 
         val communityStorage = SharedPreferencesCommunityStorage(context)
-        communityStorage.update { ru.dikora.app.data.community.CommunitySnapshot(profile = ru.dikora.app.data.community.CommunityProfile("prof-orig", "Оригинал", null, "", emptyList(), "", System.currentTimeMillis(), CommunityProfileVisibility.DEVICE_ONLY), drafts = listOf(CommunityDraft("existing-draft", "Старый черновик", "Текст", ru.dikora.app.data.community.CommunityPostType.USEFUL_NOTE, emptyList(), emptyList(), System.currentTimeMillis(), null, null, null, null, null, null, "", ru.dikora.app.data.community.CommunityPlaceDisclosure.HIDDEN, ru.dikora.app.data.community.CommunityVisibility.PERSONAL, ru.dikora.app.data.community.CommunityDraftStatus.DRAFT, true, true, null, System.currentTimeMillis(), System.currentTimeMillis())), settings = ru.dikora.app.data.community.CommunitySettings()) }
+        communityStorage.update { ru.dikora.app.data.community.CommunitySnapshot(profile = ru.dikora.app.data.community.CommunityProfile(ru.dikora.app.data.community.CommunityProfile.LOCAL_PROFILE_ID, "Оригинал", null, "", emptyList(), "", System.currentTimeMillis(), CommunityProfileVisibility.DEVICE_ONLY), drafts = listOf(CommunityDraft("existing-draft", "Старый черновик", "Текст", ru.dikora.app.data.community.CommunityPostType.USEFUL_NOTE, emptyList(), emptyList(), System.currentTimeMillis(), null, null, null, null, null, null, "", ru.dikora.app.data.community.CommunityPlaceDisclosure.HIDDEN, ru.dikora.app.data.community.CommunityVisibility.PERSONAL, ru.dikora.app.data.community.CommunityDraftStatus.DRAFT, true, true, null, System.currentTimeMillis(), System.currentTimeMillis())), settings = ru.dikora.app.data.community.CommunitySettings()) }
 
         val aiStorage = SharedPreferencesAiStorage(context)
         aiStorage.update { ru.dikora.app.data.ai.AiSnapshot(conversations = listOf(AiConversation(id = "existing-conv", title = "Старый диалог", messages = emptyList())), preferences = ru.dikora.app.data.ai.AiPreferences()) }

@@ -1378,7 +1378,7 @@ class BackupArchiveManager(private val context: Context) {
 
                     safetyStorage.update { existing ->
                         if (mode == BackupRestoreMode.FULL_REPLACE) {
-                            SafetySnapshot(incomingPlans, incomingContacts, if (incomingChecklists.isNotEmpty()) incomingChecklists else existing.checklists)
+                            SafetySnapshot(incomingPlans, incomingContacts, if (incomingChecklists.size == SafetyChecklistKind.entries.size) incomingChecklists else existing.checklists)
                         } else {
                             val existingPlanIds = existing.plans.map { it.id }.toSet()
                             val existingContactIds = existing.contacts.map { it.id }.toSet()
