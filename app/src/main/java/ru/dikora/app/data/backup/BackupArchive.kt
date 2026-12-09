@@ -1644,7 +1644,7 @@ class BackupArchiveManager(private val context: Context) {
         }
 
         return BackupRestoreOutcome(
-            isSuccess = true,
+            isSuccess = warnings.isEmpty(),
             mode = mode,
             preRestoreBackupPath = safetyBackupPath,
             placesRestored = placesCount,

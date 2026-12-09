@@ -1021,7 +1021,7 @@ class BackupArchiveTest {
             "stores": {
                 "dikora_weather": {
                     "weather_v1": {
-                        "value": "{\"locations\":[{\"id\":\"loc-1\",\"name\":\"Ладога Залив\",\"isFavorite\":true,\"lastUsedAt\":1700000000000}],\"observations\":[{\"id\":\"obs-1\",\"observedAt\":1700000000000,\"locationName\":\"Ладога Залив\",\"kind\":\"MANUAL\",\"temperatureC\":18.5,\"isFavorite\":true,\"createdAt\":1700000000000,\"updatedAt\":1700000000000}],\"forecasts\":[]}"
+                        "value": "{\"locations\":[{\"id\":\"loc-1\",\"name\":\"Ладога Залив\",\"isFavorite\":true,\"lastUsedAt\":1700000000000}],\"observations\":[{\"id\":\"obs-1\",\"observedAt\":1700000000000,\"locationName\":\"Ладога Залив\",\"kind\":\"MANUAL\",\"temperatureC\":18.5,\"comment\":\"Хороший клев\",\"isFavorite\":true,\"createdAt\":1700000000000,\"updatedAt\":1700000000000}],\"forecasts\":[]}"
                     }
                 }
             }
@@ -1034,7 +1034,7 @@ class BackupArchiveTest {
             "stores": {
                 "dikora_safety": {
                     "safety_v1": {
-                        "value": "{\"plans\":[{\"id\":\"safe-plan-1\",\"title\":\"План похода\",\"type\":\"FISHING\",\"status\":\"ACTIVE\",\"createdAt\":1700000000000,\"updatedAt\":1700000000000}],\"contacts\":[{\"id\":\"contact-1\",\"name\":\"Иван\",\"phone\":\"+79991112233\",\"relationship\":\"Брат\"}],\"checklists\":[{\"kind\":\"BEFORE_DEPARTURE\",\"items\":[{\"id\":\"c1\",\"title\":\"Связь\",\"checked\":true}]}]}"
+                        "value": "{\"plans\":[{\"id\":\"safe-plan-1\",\"title\":\"План похода\",\"type\":\"FISHING\",\"status\":\"ACTIVE\",\"createdAt\":1700000000000,\"updatedAt\":1700000000000}],\"contacts\":[{\"id\":\"contact-1\",\"name\":\"Иван\",\"phone\":\"+79991112233\",\"relationship\":\"Брат\"}],\"checklists\":[{\"kind\":\"BEFORE_DEPARTURE\",\"items\":[{\"id\":\"c1\",\"title\":\"Связь\",\"checked\":true}]},{\"kind\":\"EQUIPMENT\",\"items\":[{\"id\":\"c2\",\"title\":\"Аптечка\",\"checked\":true}]},{\"kind\":\"BEFORE_RETURN\",\"items\":[{\"id\":\"c3\",\"title\":\"Сборы\",\"checked\":true}]}]}"
                     }
                 }
             }
@@ -1047,7 +1047,7 @@ class BackupArchiveTest {
             "stores": {
                 "dikora_community": {
                     "community_v1": {
-                        "value": "{\"profile\":{\"id\":\"local-community-profile\",\"displayName\":\"Рыбак\",\"bio\":\"Охотник и рыбак\",\"region\":\"Карелия\",\"createdAt\":1700000000000,\"visibility\":\"PUBLIC\"},\"drafts\":[{\"id\":\"draft-1\",\"title\":\"Отчёт о поездке\",\"body\":\"Было супер!\",\"type\":\"USEFUL_NOTE\",\"happenedAt\":1700000000000,\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"visibility\":\"PERSONAL\",\"status\":\"DRAFT\",\"photoPrivacyConfirmed\":true,\"coordinateDisclosureConfirmed\":true}],\"settings\":{}}"
+                        "value": "{\"profile\":{\"id\":\"local-community-profile\",\"displayName\":\"Рыбак\",\"bio\":\"Охотник и рыбак\",\"interests\":[],\"region\":\"Карелия\",\"createdAt\":1700000000000,\"visibility\":\"DEVICE_ONLY\"},\"drafts\":[{\"id\":\"draft-1\",\"title\":\"Отчёт о поездке\",\"body\":\"Было супер!\",\"type\":\"USEFUL_NOTE\",\"photoFileNames\":[],\"tags\":[],\"happenedAt\":1700000000000,\"createdAt\":1700000000000,\"updatedAt\":1700000000000,\"region\":\"Карелия\",\"placeDisclosure\":\"HIDDEN\",\"visibility\":\"PERSONAL\",\"status\":\"DRAFT\",\"photoPrivacyConfirmed\":true,\"coordinateDisclosureConfirmed\":true}],\"settings\":{}}"
                     }
                 }
             }
@@ -1140,23 +1140,23 @@ class BackupArchiveTest {
         val (jsonEntries, mediaFiles) = createFullElevenModulesPayload()
 
         val outcome = manager.applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.FULL_REPLACE, "safety-backup-path")
-        assertTrue(outcome.isSuccess)
+        assertTrue("Restore outcome failed: warnings=${outcome.warnings}", outcome.isSuccess)
         assertEquals(BackupRestoreMode.FULL_REPLACE, outcome.mode)
         assertEquals("safety-backup-path", outcome.preRestoreBackupPath)
-        assertEquals(1, outcome.placesRestored)
-        assertEquals(1, outcome.gearItemsRestored)
-        assertEquals(1, outcome.gearKitsRestored)
-        assertEquals(1, outcome.plannerPlansRestored)
-        assertEquals(1, outcome.journalOutingsRestored)
-        assertEquals(1, outcome.journalEventsRestored)
-        assertEquals(1, outcome.photosRestored)
-        assertEquals(1, outcome.weatherLocationsRestored)
-        assertEquals(1, outcome.weatherObservationsRestored)
-        assertEquals(1, outcome.safetyPlansRestored)
-        assertEquals(1, outcome.safetyContactsRestored)
-        assertEquals(1, outcome.communityDraftsRestored)
-        assertEquals(1, outcome.aiConversationsRestored)
-        assertEquals(1, outcome.knowledgeRecordsRestored)
+        assertEquals("placesRestored failed, warnings=${outcome.warnings}", 1, outcome.placesRestored)
+        assertEquals("gearItemsRestored failed, warnings=${outcome.warnings}", 1, outcome.gearItemsRestored)
+        assertEquals("gearKitsRestored failed, warnings=${outcome.warnings}", 1, outcome.gearKitsRestored)
+        assertEquals("plannerPlansRestored failed, warnings=${outcome.warnings}", 1, outcome.plannerPlansRestored)
+        assertEquals("journalOutingsRestored failed, warnings=${outcome.warnings}", 1, outcome.journalOutingsRestored)
+        assertEquals("journalEventsRestored failed, warnings=${outcome.warnings}", 1, outcome.journalEventsRestored)
+        assertEquals("photosRestored failed, warnings=${outcome.warnings}", 1, outcome.photosRestored)
+        assertEquals("weatherLocationsRestored failed, warnings=${outcome.warnings}", 1, outcome.weatherLocationsRestored)
+        assertEquals("weatherObservationsRestored failed, warnings=${outcome.warnings}", 1, outcome.weatherObservationsRestored)
+        assertEquals("safetyPlansRestored failed, warnings=${outcome.warnings}", 1, outcome.safetyPlansRestored)
+        assertEquals("safetyContactsRestored failed, warnings=${outcome.warnings}", 1, outcome.safetyContactsRestored)
+        assertEquals("communityDraftsRestored failed, warnings=${outcome.warnings}", 1, outcome.communityDraftsRestored)
+        assertEquals("aiConversationsRestored failed, warnings=${outcome.warnings}", 1, outcome.aiConversationsRestored)
+        assertEquals("knowledgeRecordsRestored failed, warnings=${outcome.warnings}", 1, outcome.knowledgeRecordsRestored)
 
         // Verify MAP & Viewport
         val places = (LocalStore(context).loadPlaces() as PlaceLoadResult.Success).places
@@ -1241,7 +1241,8 @@ class BackupArchiveTest {
         weatherStorage.update { ru.dikora.app.data.weather.WeatherSnapshot(locations = listOf(WeatherLocation("existing-loc", "Старая локация", null, null, null, false, System.currentTimeMillis())), observations = emptyList(), forecasts = emptyList()) }
 
         val safetyStorage = SharedPreferencesSafetyStorage(context)
-        safetyStorage.update { ru.dikora.app.data.safety.SafetySnapshot(plans = listOf(SafetyPlan("existing-safe", "Старый план", ru.dikora.app.data.safety.SafetyTripType.FISHING, "", null, "", "", "", ru.dikora.app.data.safety.SafetyPlanStatus.ACTIVE, System.currentTimeMillis(), System.currentTimeMillis())), contacts = emptyList(), checklists = emptyList()) }
+        val safetyRes = safetyStorage.update { ru.dikora.app.data.safety.SafetySnapshot(plans = listOf(SafetyPlan("existing-safe", "Старый план", ru.dikora.app.data.safety.SafetyTripType.FISHING, "", null, "", "", "", ru.dikora.app.data.safety.SafetyPlanStatus.ACTIVE, System.currentTimeMillis(), System.currentTimeMillis())), contacts = emptyList()) }
+        assertTrue("Pre-populating safety failed: $safetyRes", safetyRes is SafetyWriteResult.Success)
 
         val communityStorage = SharedPreferencesCommunityStorage(context)
         communityStorage.update { ru.dikora.app.data.community.CommunitySnapshot(profile = ru.dikora.app.data.community.CommunityProfile(ru.dikora.app.data.community.CommunityProfile.LOCAL_PROFILE_ID, "Оригинал", null, "", emptyList(), "", System.currentTimeMillis(), CommunityProfileVisibility.DEVICE_ONLY), drafts = listOf(CommunityDraft("existing-draft", "Старый черновик", "Текст", ru.dikora.app.data.community.CommunityPostType.USEFUL_NOTE, emptyList(), emptyList(), System.currentTimeMillis(), null, null, null, null, null, null, "", ru.dikora.app.data.community.CommunityPlaceDisclosure.HIDDEN, ru.dikora.app.data.community.CommunityVisibility.PERSONAL, ru.dikora.app.data.community.CommunityDraftStatus.DRAFT, true, true, null, System.currentTimeMillis(), System.currentTimeMillis())), settings = ru.dikora.app.data.community.CommunitySettings()) }
@@ -1254,49 +1255,49 @@ class BackupArchiveTest {
 
         val (jsonEntries, mediaFiles) = createFullElevenModulesPayload()
         val outcome = manager.applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, null)
-        assertTrue(outcome.isSuccess)
+        assertTrue("Merge restore failed: warnings=${outcome.warnings}", outcome.isSuccess)
         assertEquals(BackupRestoreMode.MERGE_ADD_NEW, outcome.mode)
 
         // Verify MAP has both existing and incoming
         val places = (localStore.loadPlaces() as PlaceLoadResult.Success).places
-        assertTrue(places.any { it.id == "existing-place" })
-        assertTrue(places.any { it.id == "place-1" })
+        assertTrue("MAP existing-place missing, places=$places", places.any { it.id == "existing-place" })
+        assertTrue("MAP place-1 missing, places=$places", places.any { it.id == "place-1" })
 
         // Verify GEAR has both existing and incoming
         val gear = (gearStorage.load() as GearLoadResult.Success).snapshot
-        assertTrue(gear.items.any { it.id == "existing-gear" })
-        assertTrue(gear.items.any { it.id == "gear-item-1" })
+        assertTrue("GEAR existing-gear missing, items=${gear.items}", gear.items.any { it.id == "existing-gear" })
+        assertTrue("GEAR gear-item-1 missing, items=${gear.items}", gear.items.any { it.id == "gear-item-1" })
 
         // Verify PLANNER has both
         val plans = (PlannerRepository(plannerStorage).load() as PlannerLoadResult.Success).plans
-        assertTrue(plans.any { it.id == "existing-plan" })
-        assertTrue(plans.any { it.id == "plan-1" })
+        assertTrue("PLANNER existing-plan missing, plans=$plans", plans.any { it.id == "existing-plan" })
+        assertTrue("PLANNER plan-1 missing, plans=$plans", plans.any { it.id == "plan-1" })
 
         // Verify WEATHER has both
         val weather = weatherStorage.load() as WeatherLoadResult.Success
-        assertTrue(weather.locations.any { it.id == "existing-loc" })
-        assertTrue(weather.locations.any { it.id == "loc-1" })
+        assertTrue("WEATHER existing-loc missing, locs=${weather.locations}", weather.locations.any { it.id == "existing-loc" })
+        assertTrue("WEATHER loc-1 missing, locs=${weather.locations}", weather.locations.any { it.id == "loc-1" })
 
         // Verify SAFETY has both
         val safety = (safetyStorage.load() as SafetyLoadResult.Success).snapshot
-        assertTrue(safety.plans.any { it.id == "existing-safe" })
-        assertTrue(safety.plans.any { it.id == "safe-plan-1" })
+        assertTrue("SAFETY existing-safe missing, plans=${safety.plans}", safety.plans.any { it.id == "existing-safe" })
+        assertTrue("SAFETY safe-plan-1 missing, plans=${safety.plans}", safety.plans.any { it.id == "safe-plan-1" })
 
         // Verify COMMUNITY has both drafts
         val community = (communityStorage.load() as CommunityLoadResult.Success).snapshot
-        assertTrue(community.drafts.any { it.id == "existing-draft" })
-        assertTrue(community.drafts.any { it.id == "draft-1" })
+        assertTrue("COMMUNITY existing-draft missing, drafts=${community.drafts}", community.drafts.any { it.id == "existing-draft" })
+        assertTrue("COMMUNITY draft-1 missing, drafts=${community.drafts}", community.drafts.any { it.id == "draft-1" })
 
         // Verify INTELLIGENCE has both
         val ai = (aiStorage.load() as AiLoadResult.Success).snapshot
-        assertTrue(ai.conversations.any { it.id == "existing-conv" })
-        assertTrue(ai.conversations.any { it.id == "conv-1" })
+        assertTrue("AI existing-conv missing, convs=${ai.conversations}", ai.conversations.any { it.id == "existing-conv" })
+        assertTrue("AI conv-1 missing, convs=${ai.conversations}", ai.conversations.any { it.id == "conv-1" })
 
         // Verify KNOWLEDGE has both
         val knowledgeRes = knowledgeStorage.load() as KnowledgePersonalLoadResult.Success
         val knowledge = knowledgeRes.records
-        assertTrue(knowledge.any { it.articleId == "existing-art" })
-        assertTrue(knowledge.any { it.articleId == "art-1" })
+        assertTrue("KNOWLEDGE existing-art missing, records=$knowledge", knowledge.any { it.articleId == "existing-art" })
+        assertTrue("KNOWLEDGE art-1 missing, records=$knowledge", knowledge.any { it.articleId == "art-1" })
     }
 
     @Test
