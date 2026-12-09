@@ -288,22 +288,42 @@ jobs:
             local output_file="$MODEL_DIR/out_${label}.txt"
             local raw_log="$MODEL_DIR/log_${label}.txt"
             START_INFER=$(date +%s%N)
+            set +e
             "$LLAMA_CLI" \
               -m "$MODEL_FILE" \
               -p "<|im_start|>system\nТы — русскоязычный бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке и охоте.<|im_end|>\n<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n" \
               -n 64 \
-              --threads 4 \
+              -c 1024 \
+              --threads 2 \
               --temp 0.3 \
-              2>"$raw_log" | tee "$output_file"
+              -e \
+              --simple-io \
+              --no-display-prompt \
+              > "$output_file" 2> "$raw_log"
+            CLI_EXIT=$?
+            set -e
             END_INFER=$(date +%s%N)
             DIFF_MS=$(( (END_INFER - START_INFER) / 1000000 ))
-            echo "Inference duration: ${DIFF_MS} ms"
-            
+            echo "Inference duration: ${DIFF_MS} ms (Exit code: $CLI_EXIT)"
+
+            if [ "$CLI_EXIT" -ne 0 ]; then
+              echo "ERROR: llama-cli failed with exit code $CLI_EXIT!"
+              echo "=== llama-cli stderr ==="
+              cat "$raw_log"
+              exit "$CLI_EXIT"
+            fi
+
+            echo "=== Generated Output ==="
+            cat "$output_file"
+            echo ""
+
             local clean_text=$(cat "$output_file" | tr '\n' ' ' | sed 's/|/\\|/g' | cut -c 1-200)
             echo "| $label | $prompt | $clean_text | ${DIFF_MS} ms |" >> $GITHUB_STEP_SUMMARY
 
             if ! grep -q -E "[а-яА-ЯёЁ]" "$output_file"; then
               echo "ERROR: Output does not contain Russian text!"
+              echo "=== Stderr Log ==="
+              cat "$raw_log"
               exit 1
             fi
             echo "Query $label successfully generated Russian response."
