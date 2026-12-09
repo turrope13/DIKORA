@@ -173,7 +173,7 @@ object AiModelRegistry {
         downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
         license = "Apache-2.0",
         commercialUsePermitted = true,
-        description = "Компактная быстрая модель для устройств с 3–4 ГБ RAM. Отличный базовый русский язык, мгновенная генерация."
+        description = "Компактная быстрая модель для устройств с 3–4 ГБ RAM. Поддерживает русский язык; скорость зависит от устройства."
     )
 
     val QWEN_2_5_1_5B = AiModelMetadata(
@@ -542,6 +542,9 @@ class AiModelDownloadManager(
             }
 
             val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+            if (tempFile.exists() && tempFile.length() >= metadata.downloadSizeBytes) {
+                if (!tempFile.delete()) throw java.io.IOException("Не удалось удалить некорректный временный файл модели.")
+            }
             val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
 
             val neededBytes = (metadata.downloadSizeBytes - existingBytes).coerceAtLeast(0L) + 200 * 1024 * 1024L // 200 MB reserve
@@ -567,6 +570,7 @@ class AiModelDownloadManager(
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 requestMethod = "GET"
+                setRequestProperty("Accept-Encoding", "identity")
                 instanceFollowRedirects = true
                 if (canResume) {
                     setRequestProperty("Range", "bytes=$existingBytes-")
@@ -586,7 +590,10 @@ class AiModelDownloadManager(
             var totalRead = if (appendMode) existingBytes else 0L
 
             if (!appendMode && tempFile.exists()) {
-                tempFile.delete()
+                if (!tempFile.delete()) throw java.io.IOException("Не удалось очистить временный файл модели.")
+                if (modelManager.checkAvailableStorageBytes() < metadata.downloadSizeBytes + 200 * 1024 * 1024L) {
+                    throw java.io.IOException("Недостаточно места для повторной полной загрузки модели.")
+                }
                 totalRead = 0L
             }
 
