@@ -26,6 +26,12 @@ internal class RestoreOperationJournal(directory: File) {
     }
 
     private fun readLocked(): Record? {
+        // AtomicFile may discard an unfinished .new file during openRead.
+        // Without a committed base or legacy backup, its presence is ambiguous.
+        val base = file.baseFile
+        if (!base.exists() && !File(base.path + ".bak").exists() && File(base.path + ".new").exists()) {
+            throw IOException("Uncommitted restore journal")
+        }
         val input = try {
             file.openRead()
         } catch (e: java.io.FileNotFoundException) {
@@ -48,7 +54,9 @@ internal class RestoreOperationJournal(directory: File) {
         val fields = bytes.toString(Charsets.UTF_8).split('|')
         if (fields.size != 3 || fields[0] != "1") throw IOException("Invalid restore journal")
         return try {
-            Record(UUID.fromString(fields[1]), RestoreJournalPhase.valueOf(fields[2]))
+            val id = UUID.fromString(fields[1])
+            if (id.toString() != fields[1]) throw IOException("Noncanonical restore identifier")
+            Record(id, RestoreJournalPhase.valueOf(fields[2]))
         } catch (e: IllegalArgumentException) {
             throw IOException("Invalid restore journal", e)
         }
