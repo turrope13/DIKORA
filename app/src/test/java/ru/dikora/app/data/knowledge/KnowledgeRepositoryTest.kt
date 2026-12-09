@@ -43,6 +43,36 @@ class KnowledgeRepositoryTest {
     }
 
     @Test
+    fun catalogueUpgradeKeepsBundledArchiveFlagsAndPersonalNotes() {
+        repository.setFavorite("fish-perch-eu", true).getOrThrow()
+        repository.saveNote("fish-perch-eu", "Личная заметка").getOrThrow()
+        val archived = catalog.articles.first().copy(isArchived = true)
+        repository.updateCatalog(catalog.copy(revision = 2, articles = listOf(archived))).getOrThrow()
+        val result = repository.openArticle(archived.id).getOrThrow()
+        assertTrue(result.article.isArchived)
+        assertTrue(result.personal.isFavorite)
+        assertEquals("Личная заметка", result.personal.note)
+    }
+
+    @Test
+    fun offlineIdentifierExplainsKnownAndUnknownTraitsAndComparisonIsBounded() {
+        val template = catalog.articles.first().copy(
+            summary = "Тёмные полосы на боках", regions = setOf(KnowledgeRegion.NORTHWEST)
+        )
+        val entry = KnowledgeEntry(template, KnowledgePersonalRecord(template.id))
+        val archived = entry.copy(article = template.copy(id = "archived", isArchived = true))
+        val candidates = identifyKnowledgeCandidates(
+            listOf(entry, archived), "темные полосы, красный хвост", KnowledgeCategory.FISH, KnowledgeRegion.NORTHWEST
+        )
+        assertEquals(listOf("темные полосы"), candidates.single().matchedTraits)
+        assertEquals(listOf("красный хвост"), candidates.single().unconfirmedTraits)
+        assertTrue(candidates.single().regionRecorded)
+        val selected = listOf("a", "b", "c", "d")
+        assertEquals(selected, toggleKnowledgeComparison(selected, "e"))
+        assertEquals(listOf("a", "c", "d"), toggleKnowledgeComparison(selected, "b"))
+    }
+
+    @Test
     fun russianCatalogFacetsAndPhotosAreConsistent() {
         val bundled = AssetKnowledgeCatalogProvider(context).load().getOrThrow()
         assertEquals(KnowledgeCategory.entries.toSet(), bundled.articles.map { it.category }.toSet())
@@ -59,11 +89,21 @@ class KnowledgeRepositoryTest {
             val row = credits.getJSONObject(entry.article.id)
             assertEquals(path, row.getString("assetPath"))
             assertTrue(row.getBoolean("identityReviewed"))
-            val bytes = context.assets.open(path).use { it.readBytes() }
-            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-            assertEquals(hash, row.getString("sha256"))
+            val gallery = row.optJSONArray("gallery")
+            val photos = listOf(row) + List(gallery?.length() ?: 0) { i -> checkNotNull(gallery).getJSONObject(i) }
+            assertEquals(photos.size, photos.map { it.getString("assetPath") }.toSet().size)
+            for (photo in photos) {
+                val bytes = context.assets.open(photo.getString("assetPath")).use { it.readBytes() }
+                val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                assertEquals(hash, photo.getString("sha256"))
+                assertTrue(photo.getString("licenseUrl").startsWith("https://creativecommons.org/"))
+            }
         }
         assertTrue(credits.length() > 0)
+        val steller = searchKnowledge(entries, query = "Eumetopias jubatus", regionQuery = "Камчатский край").single()
+        assertEquals(setOf(KnowledgeEvidenceKind.TAXONOMY, KnowledgeEvidenceKind.RUSSIAN_OCCURRENCES),
+            steller.article.evidence.map { it.kind }.toSet())
+        assertEquals(KnowledgeSourceStatus.PARTIALLY_VERIFIED, steller.article.sourceStatus)
 
         val persisted = SharedPreferencesKnowledgeCatalogStorage(context)
         assertEquals(KnowledgeWriteResult.Updated, persisted.replace(bundled))

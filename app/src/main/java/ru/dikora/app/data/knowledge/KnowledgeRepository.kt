@@ -90,7 +90,7 @@ class KnowledgeRepository(
             return Result.failure(IllegalArgumentException("Каталог содержит пустые или повторяющиеся ID материалов."))
         }
         val merged = incoming.copy(
-            articles = incoming.articles.map { it.copy(catalogRevision = incoming.revision, isArchived = false) } +
+            articles = incoming.articles.map { it.copy(catalogRevision = incoming.revision) } +
                 current?.articles.orEmpty().filterNot { it.id in incomingIds }.map { it.copy(isArchived = true) }
         )
         return when (val write = catalogStorage.replace(merged)) {

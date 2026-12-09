@@ -30,6 +30,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -65,6 +74,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -110,6 +120,7 @@ import ru.dikora.app.data.export.knowledgePersonalExportRecord
 import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.knowledge.recentKnowledge
 import ru.dikora.app.data.knowledge.KnowledgeRegion
+import ru.dikora.app.data.knowledge.toggleKnowledgeComparison
 import ru.dikora.app.data.knowledge.searchKnowledge
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -130,7 +141,8 @@ fun KnowledgeScreen(
     onOpenSafety: () -> Unit = {},
     initialArticleId: String? = null,
     onInitialArticleConsumed: () -> Unit = {},
-    recordInitialArticleView: Boolean = true
+    recordInitialArticleView: Boolean = true,
+    onAskArticle: ((ru.dikora.app.data.knowledge.KnowledgeArticle) -> Unit)? = null
 ) {
     val applicationContext = LocalContext.current.applicationContext
     var textScalePercent by remember(applicationContext) {
@@ -154,6 +166,14 @@ fun KnowledgeScreen(
     var materialTypeFilter by rememberSaveable { mutableStateOf<KnowledgeMaterialType?>(null) }
     var sourceStatusFilter by rememberSaveable { mutableStateOf<KnowledgeSourceStatus?>(null) }
     var selectedRegion by rememberSaveable { mutableStateOf<KnowledgeRegion?>(null) }
+    var comparisonIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var identifierOpen by rememberSaveable { mutableStateOf(false) }
+    var comparisonOpen by rememberSaveable { mutableStateOf(false) }
+    var compactCards by rememberSaveable { mutableStateOf(false) }
+    val catalogueScroll = rememberLazyListState()
+    fun toggleComparison(id: String) {
+        comparisonIds = ArrayList(toggleKnowledgeComparison(comparisonIds, id))
+    }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     var withPhoto by rememberSaveable { mutableStateOf(false) }
     var regionMenu by remember { mutableStateOf(false) }
@@ -416,6 +436,19 @@ fun KnowledgeScreen(
         initialArticleNotice = null
         onInitialArticleConsumed()
     }
+    val comparisonEntries = remember(comparisonIds, allEntries) {
+        val byId = allEntries.associateBy { it.article.id }
+        comparisonIds.mapNotNull(byId::get)
+    }
+    if (identifierOpen) {
+        KnowledgeIdentifierDialog(allEntries, selectedRegion, onDismiss = { identifierOpen = false }) { entry ->
+            identifierOpen = false
+            openArticle(entry, followArticleTrail = false)
+        }
+    }
+    if (comparisonOpen && comparisonEntries.size >= 2) {
+        KnowledgeComparisonDialog(comparisonEntries, onDismiss = { comparisonOpen = false })
+    }
     val selectedEntry = allEntries.firstOrNull { it.article.id == selectedArticleId }
     val selectedCollection = collections?.firstOrNull { it.id == selectedCollectionId }
     val recommendations = selectedEntry?.let { recommendKnowledgeEntries(it, allEntries) }.orEmpty()
@@ -633,6 +666,12 @@ fun KnowledgeScreen(
         if (selectedEntry != null) {
             KnowledgeReader(
                 entry = selectedEntry,
+                onAskArticle = if (selectedEntry.article.isArchived || selectedEntry.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN) null
+                    else onAskArticle?.let { ask -> { ask(selectedEntry.article) } },
+                comparisonSelected = selectedEntry.article.id in comparisonIds,
+                comparisonCount = comparisonEntries.size,
+                onToggleComparison = { toggleComparison(selectedEntry.article.id) },
+                onCompare = { comparisonOpen = true },
                 textScalePercent = textScalePercent,
                 onTextScalePercentChange = ::updateTextScalePercent,
                 recommendations = recommendations,
@@ -703,7 +742,12 @@ fun KnowledgeScreen(
                 if (loadError == null) DikoraLoadingState("Открываем библиотеку")
                 else DikoraErrorState(loadError.orEmpty(), onRetry = ::reload, modifier = Modifier.padding(DikoraTokens.pageGutter))
             }
-            else -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
+            else -> LazyColumn(
+                state = catalogueScroll,
+                modifier = Modifier.weight(1f).padding(horizontal = DikoraTokens.pageGutter)
+            ) {
+                item(key = "catalog-header") {
+                    Column {
                 Text("Каталог v$catalogRevision", modifier = Modifier.padding(vertical = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 loadError?.let { Text("$it Показаны последние доступные материалы.", modifier = Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 catalogWarning?.let { Text("Локальная копия каталога повреждена; показан встроенный каталог, исходные данные не изменены.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -738,17 +782,40 @@ fun KnowledgeScreen(
                             TextButton(onClick = ::resetBrowseState) { Text("Сбросить поиск и фильтры") }
                         }
                     }
-                    visibleEntries.forEach { entry ->
-                        KnowledgeArticleCard(
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { identifierOpen = true }) { Text("Определитель") }
+                        FilterChip(selected = compactCards, onClick = { compactCards = !compactCards }, label = { Text("Компактно") })
+                        TextButton(onClick = { comparisonOpen = true }, enabled = comparisonEntries.size >= 2) {
+                            Text("Сравнить · ${comparisonEntries.size}/4")
+                        }
+                    }
+                }
+                    }
+                }
+                if (showArticleResults) {
+                    items(visibleEntries, key = { "article:${it.article.id}" }) { entry ->
+                        Column {
+                        if (compactCards) {
+                            TextButton(onClick = { openArticle(entry, followArticleTrail = false) }) {
+                                Text(entry.article.title, style = MaterialTheme.typography.titleSmall)
+                            }
+                        } else KnowledgeArticleCard(
                             entry = entry,
                             repository = repository,
                             personalWritable = personalWarning == null,
                             onOpen = { openArticle(entry, followArticleTrail = false) },
                             onFavorite = { favorite -> mutate({ repository.setFavorite(entry.article.id, favorite).getOrThrow() }) }
                         )
+                        val selected = entry.article.id in comparisonIds
+                        TextButton(
+                            onClick = { toggleComparison(entry.article.id) },
+                            enabled = selected || comparisonIds.size < 4
+                        ) { Text(if (selected) "Убрать из сравнения" else "Добавить к сравнению") }
                         Spacer(Modifier.height(9.dp))
+                        }
                     }
-                } else {
+                } else item(key = "catalog-home") {
+                  Column {
                     Card(
                         shape = DikoraTokens.cardRadius,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
@@ -760,6 +827,7 @@ fun KnowledgeScreen(
                             Text("Статус проверки указан в каждой статье.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                     }
+                    TextButton(onClick = { identifierOpen = true }) { Text("Определитель по признакам") }
                     Text("РАЗДЕЛЫ", modifier = Modifier.padding(top = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     Text(
                         "Подборки могут пересекаться: статья может встретиться в нескольких разделах, но остаётся одной записью.",
@@ -827,6 +895,9 @@ fun KnowledgeScreen(
                     )
                 }
 
+                  }
+                item(key = "catalog-personal") {
+                  Column {
                 val currentArticleIds = allEntries.mapTo(mutableSetOf()) { it.article.id }
                 val retiredRecords = rawPersonalRecords.filterNot { it.articleId in currentArticleIds }
                 if (retiredRecords.isNotEmpty()) {
@@ -846,6 +917,8 @@ fun KnowledgeScreen(
                     }
                 }
                 Spacer(Modifier.height(88.dp))
+                  }
+                }
             }
         }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -1610,6 +1683,11 @@ private fun TextStyle.scaledKnowledgeText(percent: Int): TextStyle {
 @Composable
 private fun KnowledgeReader(
     entry: KnowledgeEntry,
+    onAskArticle: (() -> Unit)?,
+    comparisonSelected: Boolean,
+    comparisonCount: Int,
+    onToggleComparison: () -> Unit,
+    onCompare: () -> Unit,
     textScalePercent: Int,
     onTextScalePercentChange: (Int) -> Unit,
     recommendations: List<KnowledgeEntry>,
@@ -1636,36 +1714,33 @@ private fun KnowledgeReader(
     val article = entry.article
     val readerScroll = androidx.compose.runtime.key(article.id) { rememberScrollState() }
     Column(Modifier.fillMaxSize().verticalScroll(readerScroll).padding(horizontal = DikoraTokens.pageGutter)) {
-        article.imageAssetPath?.let { path ->
-            var photoExpanded by remember(article.id, path) { mutableStateOf(false) }
-            KnowledgeAssetImage(path, Modifier.fillMaxWidth().height(220.dp).clickable { photoExpanded = true })
-            TextButton(onClick = { photoExpanded = true }) { Text("Увеличить фотографию") }
-            KnowledgePhotoCredit(article.id, path)
-            if (photoExpanded) {
-                AlertDialog(
-                    onDismissRequest = { photoExpanded = false },
-                    title = { Text(article.title) },
-                    text = {
-                        DikoraAssetImage(
-                            assetPath = path,
-                            contentDescription = "Иллюстрация: ${article.title}",
-                            modifier = Modifier.fillMaxWidth().height(320.dp),
-                            contentScale = ContentScale.Fit,
-                            shape = DikoraTokens.subtleRadius,
-                            fallbackIcon = Icons.Rounded.MenuBook
-                        )
-                    },
-                    confirmButton = { TextButton(onClick = { photoExpanded = false }) { Text("Закрыть") } }
-                )
-            }
-        }
+        article.imageAssetPath?.let { path -> KnowledgeGallery(article.id, article.title, path) }
         Text(article.category.materialType().label.uppercase(Locale("ru")) + " · " + article.category.label, modifier = Modifier.padding(top = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         Text(article.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(article.summary, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(if (article.isOfflineAvailable) "Полный материал включён в приложение и доступен офлайн." else "Для полного материала может потребоваться сеть.", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         article.scientificName?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+        if (article.subjects.isNotEmpty()) {
+            Text("Субъекты в записях наблюдений: ${article.subjects.joinToString()}", style = MaterialTheme.typography.bodySmall)
+        }
         if (article.isArchived) Text("Это архивная версия каталога. Проверь актуальные сведения по указанному источнику.", modifier = Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            TextButton(onClick = onToggleComparison, enabled = comparisonSelected || comparisonCount < 4) {
+                Text(if (comparisonSelected) "Убрать из сравнения" else "Добавить к сравнению")
+            }
+            TextButton(onClick = onCompare, enabled = comparisonCount >= 2) { Text("Сравнить · $comparisonCount/4") }
+        }
+        article.evidence.forEach { row ->
+            if (row.sourceUrl.isOpenableKnowledgeSource()) {
+                TextButton(onClick = { sourceOpenError = runCatching { uriHandler.openUri(row.sourceUrl) }.isFailure }) {
+                    Text("${row.kind.label} · ${row.checkedOn}")
+                }
+            }
+        }
+        if (onAskArticle != null) {
+            TextButton(onClick = onAskArticle) { Text("Задать вопрос по статье") }
+        }
         KnowledgeVerificationNotice(article)
         Text(
             article.verifiedAt?.let { "Дата последней проверки: ${formatKnowledgeDate(it)}" } ?: "Дата проверки не указана",
@@ -1956,41 +2031,133 @@ private fun categoryIcon(category: KnowledgeCategory): ImageVector = when (categ
 
 private fun formatKnowledgeDate(millis: Long): String = SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(millis))
 
+private data class KnowledgePhoto(
+    val path: String, val author: String, val license: String,
+    val source: String, val licenseUrl: String, val description: String
+)
+
 @Composable
-private fun KnowledgePhotoCredit(articleId: String, assetPath: String) {
+private fun KnowledgeGallery(articleId: String, title: String, primary: String) {
     val context = LocalContext.current.applicationContext
-    val uriHandler = LocalUriHandler.current
-    val credit by produceState<List<String>?>(null, context, articleId, assetPath) {
+    val fallback = remember(primary) { KnowledgePhoto(primary, "", "", "", "", title) }
+    val photos by produceState(listOf(fallback), context, articleId, primary) {
         value = withContext(Dispatchers.IO) {
             try {
-                val root = context.assets.open("knowledge/photo-credits.json").bufferedReader(Charsets.UTF_8).use {
-                    org.json.JSONObject(it.readText())
+                context.assets.open("knowledge/photo-credits.json").bufferedReader(Charsets.UTF_8).use {
+                    val root = org.json.JSONObject(it.readText())
+                    val row = root.getJSONObject(articleId)
+                    fun photo(obj: org.json.JSONObject) = KnowledgePhoto(
+                        obj.getString("assetPath"), obj.getString("author"), obj.getString("license"),
+                        obj.getString("sourceUrl"), obj.getString("licenseUrl"), obj.getString("description")
+                    )
+                    val cover = photo(row).takeIf { it.path == primary } ?: fallback
+                    val additional = row.optJSONArray("gallery")
+                    (listOf(cover) + List(additional?.length() ?: 0) { i -> photo(checkNotNull(additional).getJSONObject(i)) })
+                        .distinctBy(KnowledgePhoto::path)
                 }
-                val row = root.optJSONObject(articleId)
-                if (row == null || row.optString("assetPath") != assetPath) null
-                else listOf("author", "license", "sourceUrl", "licenseUrl", "description").map { row.optString(it) }
-                    .takeIf { fields -> fields.all { it.isNotBlank() } }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                null
+                listOf(fallback)
             }
         }
     }
-    val fields = credit
-    if (fields != null) {
-        var linkError by remember(articleId, assetPath) { mutableStateOf(false) }
-        Text("Фото: ${fields[0]} · ${fields[1]}", style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(fields[4], style = MaterialTheme.typography.bodySmall)
-        listOf("Источник фотографии" to fields[2], "Условия лицензии" to fields[3]).forEach { (label, url) ->
-            if (url.isOpenableKnowledgeSource()) {
-                TextButton(onClick = { linkError = runCatching { uriHandler.openUri(url) }.isFailure }) { Text(label) }
+    var expanded by rememberSaveable(articleId, primary) { mutableStateOf(false) }
+    var selected by rememberSaveable(articleId, primary) { mutableIntStateOf(0) }
+    KnowledgeAssetImage(primary, Modifier.fillMaxWidth().height(220.dp).clickable { expanded = true })
+    TextButton(onClick = { selected = 0; expanded = true }) { Text("Фотографии · ${photos.size}") }
+    PhotoAttribution(photos.first())
+    if (expanded) Dialog(onDismissRequest = { expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val page = selected.coerceIn(0, photos.lastIndex)
+        val current = photos[page]
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { expanded = false }) { Text("Закрыть") }
+                }
+                androidx.compose.runtime.key(current.path) {
+                    var zoom by remember { mutableStateOf(1f) }
+                    var translation by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                    val transform = rememberTransformableState { change, pan, _ ->
+                        zoom = (zoom * change).coerceIn(1f, 4f)
+                        translation = if (zoom == 1f) androidx.compose.ui.geometry.Offset.Zero else translation + pan
+                    }
+                    Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().transformable(transform)) {
+                        DikoraAssetImage(
+                            assetPath = current.path, contentDescription = current.description,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                scaleX = zoom
+                                scaleY = zoom
+                                translationX = translation.x
+                                translationY = translation.y
+                            }, contentScale = ContentScale.Fit,
+                            fallbackIcon = Icons.Rounded.MenuBook, shape = DikoraTokens.subtleRadius
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { selected = page - 1 }, enabled = page > 0) { Text("Назад") }
+                    Text("${page + 1} из ${photos.size}", modifier = Modifier.padding(vertical = 12.dp))
+                    TextButton(onClick = { selected = page + 1 }, enabled = page < photos.lastIndex) { Text("Далее") }
+                }
+                Column(Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState())) { PhotoAttribution(current) }
             }
         }
-        if (linkError) Text("Не удалось открыть ссылку.", color = MaterialTheme.colorScheme.error)
-    } else {
-        Text("Сведения об авторстве фотографии не загружены.", style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PhotoAttribution(photo: KnowledgePhoto) {
+    val handler = LocalUriHandler.current
+    var linkError by remember(photo.path) { mutableStateOf(false) }
+    if (photo.author.isBlank()) return
+    Text("Фото: ${photo.author} · ${photo.license}", style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(photo.description, style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        for ((label, url) in listOf("Источник" to photo.source, "Лицензия" to photo.licenseUrl)) {
+            if (url.isOpenableKnowledgeSource()) {
+                TextButton(onClick = { linkError = runCatching { handler.openUri(url) }.isFailure }) { Text(label) }
+            }
+        }
+    }
+    if (linkError) Text("Не удалось открыть ссылку.", color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+private fun KnowledgeComparisonDialog(entries: List<KnowledgeEntry>, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Сравнение видов", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text("Закрыть") }
+                }
+                Text("Сравнение помогает изучать признаки. Оно не подтверждает определение, безопасность или съедобность.",
+                    style = MaterialTheme.typography.bodySmall)
+                Row(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    for (entry in entries) {
+                        val article = entry.article
+                        Column(Modifier.width(220.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            article.imageAssetPath?.let { KnowledgeAssetImage(it, Modifier.fillMaxWidth().height(130.dp)) }
+                            Text(article.title, style = MaterialTheme.typography.titleMedium)
+                            article.scientificName?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
+                            Text(article.sourceStatus.label, style = MaterialTheme.typography.labelSmall)
+                            Text(article.summary, style = MaterialTheme.typography.bodyMedium)
+                            Text("Признаки и описание", style = MaterialTheme.typography.titleSmall)
+                            Text(article.body, style = MaterialTheme.typography.bodySmall)
+                            Text("Распространение", style = MaterialTheme.typography.titleSmall)
+                            Text(article.regionalNotes.ifBlank { "Сведения отсутствуют" }, style = MaterialTheme.typography.bodySmall)
+                            Text("Сезонность", style = MaterialTheme.typography.titleSmall)
+                            Text(article.seasonalNotes.ifBlank { "Сведения отсутствуют" }, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

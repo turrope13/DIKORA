@@ -1337,6 +1337,12 @@ private fun MainShell(
                     },
                     initialArticleId = pendingSearchKnowledgeArticleId ?: pendingAiKnowledgeArticleId,
                     onInitialArticleConsumed = { pendingSearchKnowledgeArticleId = null; pendingAiKnowledgeArticleId = null },
+                    onAskArticle = { article ->
+                        pendingAiKnowledgeArticleId = article.id
+                        aiLaunchContext = AiLaunchContext(AiModule.KNOWLEDGE, article.id, sanitizeAiText(article.title, 100))
+                        pendingAiQuestion = "Что подтверждают источники этой статьи? Укажи, какие сведения требуют проверки."
+                        showAi = true
+                    },
                     recordInitialArticleView = pendingSearchKnowledgeArticleId == null
                 )
             }

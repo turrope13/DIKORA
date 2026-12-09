@@ -47,6 +47,12 @@ fun KnowledgeCategory.materialType(): KnowledgeMaterialType = when (this) {
     KnowledgeCategory.REGULATIONS -> KnowledgeMaterialType.REGULATORY_GUIDE
 }
 
+enum class KnowledgeEvidenceKind(val label: String) {
+    TAXONOMY("Таксономия"), RUSSIAN_OCCURRENCES("Записи присутствия в России")
+}
+
+data class KnowledgeEvidence(val kind: KnowledgeEvidenceKind, val checkedOn: String, val sourceUrl: String)
+
 data class KnowledgeArticle(
     val id: String,
     val title: String,
@@ -64,7 +70,9 @@ data class KnowledgeArticle(
     val catalogRevision: Int,
     val isArchived: Boolean = false,
     val regions: Set<KnowledgeRegion> = emptySet(),
-    val scientificName: String? = null
+    val scientificName: String? = null,
+    val evidence: List<KnowledgeEvidence> = emptyList(),
+    val subjects: Set<String> = emptySet()
 )
 
 data class KnowledgeCatalog(val revision: Int, val articles: List<KnowledgeArticle>)
@@ -144,7 +152,8 @@ fun searchKnowledge(
         .filter { sourceStatus == null || it.article.sourceStatus == sourceStatus }
         .filter { !favoritesOnly || it.personal.isFavorite }
         .filter { !offlineOnly || it.personal.isSavedOffline }
-        .filter { normalizedRegion.isBlank() || normalize(it.article.regionalNotes).contains(normalizedRegion) }
+        .filter { normalizedRegion.isBlank() || normalize(it.article.regionalNotes).contains(normalizedRegion) ||
+            it.article.subjects.any { subject -> normalize(subject).contains(normalizedRegion) } }
         .filter { normalizedSeason.isBlank() || normalize(it.article.seasonalNotes).contains(normalizedSeason) }
         .map { it to if (terms.isEmpty()) 0 else score(it) }
         .filter { it.second >= 0 }
@@ -160,3 +169,9 @@ fun recentKnowledge(entries: List<KnowledgeEntry>, limit: Int = 10): List<Knowle
         .sortedByDescending { it.personal.lastViewedAt }
         .take(limit.coerceAtLeast(0))
         .toList()
+
+fun toggleKnowledgeComparison(ids: List<String>, articleId: String): List<String> = when {
+    articleId in ids -> ids - articleId
+    articleId.isBlank() || ids.size >= 4 -> ids
+    else -> ids + articleId
+}

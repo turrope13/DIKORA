@@ -152,6 +152,22 @@ private fun JSONObject.toArticle(): KnowledgeArticle {
         catalogRevision = requiredInt("catalogRevision"),
         isArchived = getBoolean("isArchived"),
         scientificName = optionalString("scientificName"),
+        subjects = if (!has("subjects")) emptySet() else {
+            val values = optJSONArray("subjects") ?: throw JSONException("Повреждён список субъектов.")
+            buildSet {
+                for (i in 0 until values.length()) {
+                    val subject = values.opt(i) as? String ?: throw JSONException("Повреждено название субъекта.")
+                    if (subject.isBlank() || !add(subject)) throw JSONException("Пустое или повторяющееся название субъекта.")
+                }
+            }
+        },
+        evidence = if (!has("evidence")) emptyList() else {
+            val values = optJSONArray("evidence") ?: throw JSONException("Повреждён перечень проверок.")
+            List(values.length()) { index ->
+                val row = values.optJSONObject(index) ?: throw JSONException("Повреждена запись о проверке.")
+                KnowledgeEvidence(row.enumValue("kind"), row.requiredString("checkedOn"), row.requiredString("sourceUrl"))
+            }
+        },
         regions = if (!has("regions")) emptySet() else {
             val values = optJSONArray("regions") ?: throw JSONException("Повреждён список регионов.")
             buildSet {
@@ -221,6 +237,12 @@ private fun KnowledgeArticle.toJson() = JSONObject()
     .put("sourceTitle", sourceTitle).put("sourceUrl", sourceUrl ?: JSONObject.NULL)
     .put("sourceStatus", sourceStatus.name).put("verifiedAt", verifiedAt ?: JSONObject.NULL)
     .put("scientificName", scientificName ?: JSONObject.NULL)
+    .put("evidence", JSONArray().apply {
+        evidence.forEach { row ->
+            put(JSONObject().put("kind", row.kind.name).put("checkedOn", row.checkedOn).put("sourceUrl", row.sourceUrl))
+        }
+    })
+    .put("subjects", JSONArray().apply { subjects.forEach { put(it) } })
     .put("regions", JSONArray().apply { regions.forEach { put(it.name) } })
     .put("isOfflineAvailable", isOfflineAvailable).put("catalogRevision", catalogRevision).put("isArchived", isArchived)
 
@@ -237,6 +259,11 @@ private fun validateCatalog(catalog: KnowledgeCatalog) {
         require(article.sourceUrl == null || article.sourceUrl.startsWith("https://")) { "Ссылка источника должна использовать HTTPS." }
         require(article.catalogRevision in 1..catalog.revision) { "Версия статьи не соответствует каталогу." }
         require(article.verifiedAt == null || article.verifiedAt > 0L) { "Дата проверки источника указана неверно." }
+        require(article.evidence.map { it.kind }.distinct().size == article.evidence.size) { "Повторяются проверки материала." }
+        for (row in article.evidence) {
+            require(runCatching { java.time.LocalDate.parse(row.checkedOn) }.isSuccess) { "Неверная дата предметной проверки." }
+            require(row.sourceUrl.startsWith("https://")) { "Ссылка проверки должна использовать HTTPS." }
+        }
         if (article.sourceStatus == KnowledgeSourceStatus.VERIFIED) {
             require(article.sourceUrl != null && article.verifiedAt != null) { "Проверенный материал должен иметь ссылку на источник и дату проверки." }
         }

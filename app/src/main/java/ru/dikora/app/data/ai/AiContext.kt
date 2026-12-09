@@ -96,7 +96,9 @@ class AiContextGateway(
                             if (article.isArchived || article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN) return@forEach
                             records += AiLocalRecord(
                                 AiModule.KNOWLEDGE, article.id, article.title,
-                                listOf(article.category.label, article.summary, article.body.take(6_000), article.regionalNotes, article.seasonalNotes).filter(String::isNotBlank).joinToString(" · "),
+                                listOf(article.category.label, article.summary, article.body.take(6_000), article.regionalNotes, article.seasonalNotes,
+                                    article.subjects.joinToString(), article.evidence.joinToString { "${it.kind.label} (${it.checkedOn})" }
+                                ).filter(String::isNotBlank).joinToString(" · "),
                                 "article", article.verifiedAt,
                                 mapOf("status" to article.sourceStatus.label, "archived" to article.isArchived.toString(), "category" to article.category.label, "materialType" to article.category.materialType().label, "source" to article.sourceTitle, "sourceUrl" to article.sourceUrl.orEmpty(), "regional" to article.regionalNotes, "seasonal" to article.seasonalNotes),
                                 article.verifiedAt, article.sourceTitle, article.sourceUrl
