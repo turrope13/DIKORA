@@ -388,7 +388,8 @@ fun AppHeader(title: String, subtitle: String, icon: ImageVector, onBack: () -> 
 @Composable
 fun AppHeader(
     modifier: Modifier = Modifier,
-    onNotificationClick: (() -> Unit)? = null
+    onNotificationClick: (() -> Unit)? = null,
+    hasUnreadNotifications: Boolean = false
 ) {
     Row(
         modifier = modifier
@@ -408,7 +409,8 @@ fun AppHeader(
         Box {
             IconButton(
                 onClick = { onNotificationClick?.invoke() },
-                modifier = Modifier.size(44.dp)
+                enabled = onNotificationClick != null,
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     Icons.Rounded.Notifications,
@@ -417,7 +419,7 @@ fun AppHeader(
                     modifier = Modifier.size(24.dp)
                 )
             }
-            Box(
+            if (hasUnreadNotifications) Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 10.dp, end = 10.dp)
@@ -519,13 +521,13 @@ fun ModuleCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 16.dp, horizontal = 4.dp),
+                .padding(vertical = 16.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Icon(
                 icon,
-                contentDescription = title,
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(DikoraTokens.iconLarge)
             )
@@ -535,7 +537,8 @@ fun ModuleCard(
                 style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }
