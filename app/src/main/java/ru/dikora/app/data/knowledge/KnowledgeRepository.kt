@@ -54,7 +54,10 @@ class KnowledgeRepository(
             is KnowledgeLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
         }
         val viewed = updatePersonal(articleId) { it.copy(lastViewedAt = maxOf(System.currentTimeMillis(), (it.lastViewedAt ?: 0L) + 1L)) }
-        val personal = viewed.getOrElse { return Result.failure(it) }
+        val personal = viewed.getOrElse {
+            // Reading reference material must not depend on a successful history write.
+            loadPersonalRecord(articleId).getOrElse { KnowledgePersonalRecord(articleId) }
+        }
         return Result.success(KnowledgeEntry(article, personal))
     }
 
@@ -131,7 +134,9 @@ class KnowledgeRepository(
         if (articles.none { it.id == articleId }) return Result.failure(IllegalArgumentException("Материал больше не существует."))
         var updatedRecord: KnowledgePersonalRecord? = null
         return when (val write = personalStorage.update { records ->
-            val existing = records.singleOrNull { it.articleId == articleId } ?: KnowledgePersonalRecord(articleId)
+            val matches = records.filter { it.articleId == articleId }
+            require(matches.size <= 1) { "Личная запись имеет неоднозначный ID." }
+            val existing = matches.singleOrNull() ?: KnowledgePersonalRecord(articleId)
             val changed = transform(existing).copy(articleId = articleId)
             updatedRecord = changed
             records.filterNot { it.articleId == articleId } + changed
