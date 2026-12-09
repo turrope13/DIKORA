@@ -330,12 +330,12 @@ fun HomeScreen(
                 shape = DikoraTokens.cardRadiusLarge,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(236.dp)
+                    .heightIn(min = 236.dp)
             ) {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(260.dp)) {
                     DikoraAssetImage(
                         assetPath = "images/home_hero.jpg",
-                        contentDescription = outing?.title ?: "Активный выезд",
+                        contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         shape = DikoraTokens.cardRadiusLarge
                     )
@@ -376,11 +376,11 @@ fun HomeScreen(
                         Spacer(Modifier.weight(1f))
 
                         Text(
-                            text = outing?.title ?: "Лесное озеро",
+                            text = outing?.title ?: "Начать новый выезд",
                             style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp),
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
 
@@ -398,7 +398,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (outing != null) formatHomeDateRange(outing.startedAt, outing.completedAt ?: outing.startedAt) else "12–14 июл. 2025",
+                                text = if (outing != null) formatHomeDateRange(outing.startedAt, outing.completedAt ?: outing.startedAt) else "Новый выезд",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.95f),
                                 fontWeight = FontWeight.Medium
@@ -414,7 +414,7 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = effectivePlace ?: "Карелия",
+                                text = effectivePlace?.takeIf { it.isNotBlank() } ?: if (outing == null) "Выбрать место" else "Место не указано",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.95f),
                                 fontWeight = FontWeight.Medium,
