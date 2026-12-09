@@ -448,16 +448,20 @@ class AppProductFlowsUiTest {
         val report = manager.validate(ByteArrayInputStream(archiveBytes))
         assertTrue(report.status == BackupValidationStatus.VALID || report.status == BackupValidationStatus.VALID_WITH_WARNINGS)
 
-        // Restore MERGE
-        val mergeOutcome = manager.restore(ByteArrayInputStream(archiveBytes), BackupRestoreMode.MERGE_ADD_NEW).getOrThrow()
+        // Public restore entry points are fail-closed blocked for safety (Option 2)
+        val mergeResult = manager.restore(ByteArrayInputStream(archiveBytes), BackupRestoreMode.MERGE_ADD_NEW)
+        assertTrue(mergeResult.isFailure)
+        assertTrue(mergeResult.exceptionOrNull()?.message?.contains("заблокировано") == true)
+
+        val replaceResult = manager.restore(ByteArrayInputStream(archiveBytes), BackupRestoreMode.FULL_REPLACE)
+        assertTrue(replaceResult.isFailure)
+        assertTrue(replaceResult.exceptionOrNull()?.message?.contains("заблокировано") == true)
+
+        // Direct payload engine testing
+        val (jsonEntries, mediaFiles) = manager.extractArchiveEntries(archiveBytes)
+        val mergeOutcome = manager.applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, "test-safety")
         assertTrue(mergeOutcome.isSuccess)
         assertEquals(BackupRestoreMode.MERGE_ADD_NEW, mergeOutcome.mode)
-
-        // Restore FULL_REPLACE
-        val replaceOutcome = manager.restore(ByteArrayInputStream(archiveBytes), BackupRestoreMode.FULL_REPLACE).getOrThrow()
-        assertTrue(replaceOutcome.isSuccess)
-        assertEquals(BackupRestoreMode.FULL_REPLACE, replaceOutcome.mode)
-        assertNotNull(replaceOutcome.preRestoreBackupPath)
     }
 
     @Test

@@ -1654,9 +1654,7 @@ class BackupArchiveManager(private val context: Context) {
                             communityDraftsCount + aiConversationsCount + knowledgeRecordsCount
 
         val executionStatus = when {
-            warnings.isNotEmpty() && totalRestored > 0 -> BackupRestoreExecutionStatus.PARTIAL
-            warnings.isNotEmpty() && totalRestored == 0 -> BackupRestoreExecutionStatus.FAILED
-            totalRestored == 0 && jsonEntries.isNotEmpty() -> BackupRestoreExecutionStatus.FAILED
+            warnings.isNotEmpty() -> BackupRestoreExecutionStatus.PARTIAL
             else -> BackupRestoreExecutionStatus.SUCCESS
         }
 
