@@ -522,62 +522,29 @@ fun HomeScreen(
             }
         }
 
-        // 3. Ряд быстрых переходов к основным разделам
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ModuleCard(
-                    title = "Карта",
-                    icon = Icons.Rounded.Place,
-                    onClick = { onNavigate(AppTab.PLACES) },
-                    modifier = Modifier.weight(1f)
-                )
-                ModuleCard(
-                    title = "Журнал",
-                    icon = Icons.Rounded.MenuBook,
-                    onClick = { onNavigate(AppTab.DIARY) },
-                    modifier = Modifier.weight(1f)
-                )
-                ModuleCard(
-                    title = "Снаряжение",
-                    icon = Icons.Rounded.Build,
-                    onClick = onOpenGear,
-                    modifier = Modifier.weight(1f)
-                )
-                ModuleCard(
-                    title = "Погода",
-                    icon = Icons.Rounded.Cloud,
-                    onClick = onOpenWeather,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            SectionHeader(title = "Исследуй природу")
+            Spacer(Modifier.height(8.dp))
+            HomeFeatureTile("Энциклопедия природы", knowledgeMaterialCount?.let { "$it материалов • офлайн" } ?: "Животные, растения и грибы", Icons.Rounded.MenuBook, onOpenKnowledge, Modifier.fillMaxWidth(), true)
         }
-
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ModuleCard(
-                    title = "Поиск",
-                    icon = Icons.Rounded.Search,
-                    onClick = { onOpenSearch("") },
-                    modifier = Modifier.weight(1f)
-                )
-                ModuleCard(
-                    title = "AI-помощник",
-                    icon = Icons.Rounded.AutoAwesome,
-                    onClick = onOpenAi,
-                    modifier = Modifier.weight(1f)
-                )
-                ModuleCard(
-                    title = "Полевой режим",
-                    icon = Icons.Rounded.Explore,
-                    onClick = { onOpenFieldMode(fieldPlanId, openOuting?.id) },
-                    modifier = Modifier.weight(1f)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HomeFeatureTile("Карты", "Места и маршруты", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }, Modifier.weight(1f))
+                    HomeFeatureTile("Дневник", "Твои выезды", Icons.Rounded.MenuBook, { onNavigate(AppTab.DIARY) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HomeFeatureTile("Погода", "Условия на природе", Icons.Rounded.Cloud, onOpenWeather, Modifier.weight(1f))
+                    HomeFeatureTile("Снаряжение", "Подготовка", Icons.Rounded.Build, onOpenGear, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HomeFeatureTile("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety, Modifier.weight(1f))
+                    HomeFeatureTile("Полевой режим", "В пути", Icons.Rounded.Explore, { onOpenFieldMode(fieldPlanId, openOuting?.id) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HomeFeatureTile("Поиск", "По всему приложению", Icons.Rounded.Search, { onOpenSearch("") }, Modifier.weight(1f))
+                    HomeFeatureTile("Помощник ИИ", "Локальные знания", Icons.Rounded.AutoAwesome, onOpenAi, Modifier.weight(1f))
+                }
             }
         }
 
@@ -1898,3 +1865,35 @@ private fun AddTripDialog(selectedKind: TripKind, onDismiss: () -> Unit, onSave:
 }
 
 private fun formatDate(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale("ru")).format(Date(millis))
+
+@Composable
+private fun HomeFeatureTile(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    featured: Boolean = false
+) {
+    val colors = MaterialTheme.colorScheme
+    val foreground = if (featured) colors.onPrimaryContainer else colors.onSurface
+    Card(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 112.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = if (featured) colors.primaryContainer else colors.surface),
+        border = BorderStroke(1.dp, colors.outlineVariant)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(12.dp), color = if (featured) colors.primary else colors.secondaryContainer) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.padding(9.dp).size(24.dp), tint = if (featured) colors.onPrimary else colors.onSecondaryContainer)
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = foreground)
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = foreground)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (featured) foreground else colors.onSurfaceVariant)
+        }
+    }
+}
