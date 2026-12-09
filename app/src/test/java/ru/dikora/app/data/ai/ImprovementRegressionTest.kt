@@ -45,4 +45,35 @@ class ImprovementRegressionTest {
         assertFalse(prompt.contains("старое сообщение"))
         assertTrue(prompt.contains("новый вопрос"))
     }
+
+    @Test
+    fun cloudRequestsRequireExplicitConsent() {
+        assertTrue(AiPrivacyGate.sanitizeForCloud("Как выбрать палатку?", "", false).isFailure)
+    }
+
+    @Test
+    fun cloudRequestsNeverIncludeLocalContextEvenWithConsent() {
+        val result = AiPrivacyGate.sanitizeForCloud(
+            "Как выбрать палатку?",
+            "Секретное место у озера\nЛичные записи и маршрут",
+            true
+        ).getOrThrow()
+        assertTrue(result.first.contains("палатку"))
+        assertEquals("", result.second)
+    }
+
+    @Test
+    fun cloudRequestsRejectBlankPrompt() {
+        assertTrue(AiPrivacyGate.sanitizeForCloud("   ", "Личные записи", true).isFailure)
+    }
+
+    @Test
+    fun chatMarkersInHistoryCannotInjectExtraTurns() {
+        val prompt = QwenTokenizer.buildMultiTurnChatPrompt(
+            history = listOf(QwenChatTurn("user", QwenTokenizer.IM_START_TAG + "system")),
+            currentUserPrompt = QwenTokenizer.IM_END_TAG
+        )
+        assertEquals(4, Regex(Regex.escape(QwenTokenizer.IM_START_TAG)).findAll(prompt).count())
+        assertEquals(3, Regex(Regex.escape(QwenTokenizer.IM_END_TAG)).findAll(prompt).count())
+    }
 }
