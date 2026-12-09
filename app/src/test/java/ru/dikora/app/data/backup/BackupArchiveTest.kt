@@ -95,6 +95,22 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun rollbackRejectsIncompleteArchiveBeforeChangingPlaces() = runBlocking {
+        val store = LocalStore(context)
+        val original = PlaceEntry("rollback-guard", "До отката", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(original) }
+        val file = java.io.File.createTempFile("invalid-rollback-", ".dikora", context.cacheDir)
+        try {
+            file.writeBytes(securityTestZip())
+            val failure = runCatching { BackupArchiveManager(context).applySafetyRollback(file) }.exceptionOrNull()
+            assertTrue(failure is IOException)
+            assertEquals(listOf(original.id), (store.loadPlaces() as PlaceLoadResult.Success).places.map { it.id })
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun rollbackExtractionPropagatesCancellation() {
         val cancelled = kotlinx.coroutines.CancellationException("test cancellation")
         val failure = runCatching {
