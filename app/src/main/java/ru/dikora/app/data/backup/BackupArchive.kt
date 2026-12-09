@@ -3016,10 +3016,12 @@ internal object ZipSecurityAuditor {
                 return auditError("Не найдена сигнатура Central Directory (0x02014b50) после локальных записей", structureStatus = BackupVerificationStatus.INVALID)
             }
 
+            val centralNames = HashSet<String>()
             while (true) {
                 checkCancellation()
                 val sig = reader.peekU32() ?: break
                 if (sig != 0x02014b50L) break
+                if (centralHeaders.size >= localHeaders.size) return auditError("Лишние записи Central Directory", structureStatus = BackupVerificationStatus.INVALID)
                 reader.readU32() // consume 0x02014b50
                 val versionMadeBy = reader.readU16()
                 val versionNeeded = reader.readU16()
@@ -3062,25 +3064,25 @@ internal object ZipSecurityAuditor {
                     return auditError("Архив зашифрован (шифрование не поддерживается): $cdName", structureStatus = BackupVerificationStatus.INVALID)
                 }
 
-                if (centralHeaders.any { it.name == cdName }) {
+                if (!centralNames.add(cdName)) {
                     return auditError("В ZIP обнаружен дублирующийся путь в Central Directory: $cdName", structureStatus = BackupVerificationStatus.INVALID)
                 }
 
                 centralHeaders.add(ZipCentralDirectoryHeader(cdName, versionMadeBy, versionNeeded, cdFlags, cdMethod, cdCrc, cdCSize, cdUSize, extAttr, localOffset, cdExtraBytes, cdComment))
             }
 
+            val actualCdSize = reader.position - cdStartOffset
             // 3. Optional Zip64 EOCD Record and Locator
             if (reader.peekU32() == 0x06064b50L) {
                 reader.readU32() // consume 0x06064b50
                 val recordSize = reader.readU64()
-                val remainingBytes = if (recordSize > 44L) (recordSize - 44L).toInt() else 0
-                val skipBuf = ByteArray(44 + remainingBytes)
-                reader.readExact(skipBuf)
+                if (recordSize !in 44L..65536L) return auditError("Недопустимый размер Zip64 EOCD", limitsStatus = BackupVerificationStatus.INVALID)
+                if (!reader.readExact(ByteArray(recordSize.toInt()))) return auditError("Неполная запись Zip64 EOCD", structureStatus = BackupVerificationStatus.INVALID)
             }
             if (reader.peekU32() == 0x07064b50L) {
                 reader.readU32() // consume 0x07064b50
                 val locatorBuf = ByteArray(16)
-                reader.readExact(locatorBuf)
+                if (!reader.readExact(locatorBuf)) return auditError("Неполный Zip64 locator", structureStatus = BackupVerificationStatus.INVALID)
             }
 
             // 4. End of Central Directory (EOCD)
@@ -3097,7 +3099,9 @@ internal object ZipSecurityAuditor {
             val cdOffsetDeclared = reader.readU32()
             val commentLen = reader.readU16()
             val commentBytes = ByteArray(commentLen)
-            reader.readExact(commentBytes)
+            if (!reader.readExact(commentBytes)) return auditError("Неполный комментарий EOCD", structureStatus = BackupVerificationStatus.INVALID)
+            if (diskNumber != 0 || cdStartDisk != 0 || cdEntriesThisDisk != totalCdEntries) return auditError("Многотомные ZIP архивы не поддерживаются", structureStatus = BackupVerificationStatus.INVALID)
+            if (cdSize != actualCdSize && cdSize != 0xFFFFFFFFL) return auditError("Неверный размер Central Directory", structureStatus = BackupVerificationStatus.INVALID)
 
             // 5. Check for trailing garbage
             if (reader.read() != -1) {
@@ -3115,8 +3119,9 @@ internal object ZipSecurityAuditor {
                 return auditError("Несовпадение смещения Central Directory: заявлено $cdOffsetDeclared, фактически $cdStartOffset", structureStatus = BackupVerificationStatus.INVALID)
             }
 
+            val localByName = localHeaders.associateBy { it.name }
             for (central in centralHeaders) {
-                val local = localHeaders.find { it.name == central.name }
+                val local = localByName[central.name]
                     ?: return auditError("Запись ${central.name} есть в Central Directory, но отсутствует в локальных заголовках (shadow entry / ZIP masking)", structureStatus = BackupVerificationStatus.INVALID)
                 val auditEntry = entries[central.name]
                     ?: return auditError("Данные записи ${central.name} не были прочитаны", structureStatus = BackupVerificationStatus.INVALID)
@@ -3136,7 +3141,7 @@ internal object ZipSecurityAuditor {
             }
 
             for (local in localHeaders) {
-                if (centralHeaders.none { it.name == local.name }) {
+                if (local.name !in centralNames) {
                     return auditError("Локальный заголовок ${local.name} отсутствует в Central Directory (shadow entry)", structureStatus = BackupVerificationStatus.INVALID)
                 }
             }
