@@ -3067,6 +3067,8 @@ internal object ZipSecurityAuditor {
                     return auditError("Архив зашифрован (шифрование не поддерживается): $cdName", structureStatus = BackupVerificationStatus.INVALID)
                 }
 
+                if (diskStart != 0) return auditError("Запись ZIP находится на другом диске: $cdName", structureStatus = BackupVerificationStatus.INVALID)
+
                 if (!centralNames.add(cdName)) {
                     return auditError("В ZIP обнаружен дублирующийся путь в Central Directory: $cdName", structureStatus = BackupVerificationStatus.INVALID)
                 }
@@ -3128,6 +3130,10 @@ internal object ZipSecurityAuditor {
                     ?: return auditError("Запись ${central.name} есть в Central Directory, но отсутствует в локальных заголовках (shadow entry / ZIP masking)", structureStatus = BackupVerificationStatus.INVALID)
                 val auditEntry = entries[central.name]
                     ?: return auditError("Данные записи ${central.name} не были прочитаны", structureStatus = BackupVerificationStatus.INVALID)
+
+                if (central.flags != local.flags || central.compressionMethod != local.compressionMethod) {
+                    return auditError("Несовпадение флагов или метода сжатия ZIP для ${central.name}", structureStatus = BackupVerificationStatus.INVALID)
+                }
 
                 if (central.crc32 != auditEntry.crc32) {
                     return auditError("Несовпадение CRC-32 в Central Directory для ${central.name}", crcStatus = BackupVerificationStatus.INVALID)
