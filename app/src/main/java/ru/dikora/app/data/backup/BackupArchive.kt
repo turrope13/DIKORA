@@ -675,7 +675,7 @@ class BackupArchiveManager(private val context: Context) {
         val operationJob = currentCoroutineContext()[Job]
         val input = context.contentResolver.openInputStream(uri)
             ?: return@withContext invalid("Выбранный архив больше недоступен через SAF.")
-        validate(input) { operationJob?.ensureActive(); Unit }
+        input.use { validate(it) { operationJob?.ensureActive(); Unit } }
     }
 
     fun assessRestoreSafety(report: BackupValidationReport): PortableRestorePlan {
@@ -801,7 +801,7 @@ class BackupArchiveManager(private val context: Context) {
             FileInputStream(safetyFile).use { extractArchiveEntries(it) { operationJob?.ensureActive() } }
         }
         val outcome = applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.FULL_REPLACE, safetyFile.absolutePath)
-        if (outcome.status == BackupRestoreExecutionStatus.FAILED) {
+        if (outcome.status != BackupRestoreExecutionStatus.SUCCESS) {
             throw IOException("Откат завершился неудачей: ${outcome.errorMessage ?: outcome.warnings.joinToString("; ")}")
         }
     }
