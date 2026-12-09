@@ -1578,15 +1578,15 @@ private fun KnowledgeReader(
     onOpenJournal: () -> Unit,
     onOpenSafety: () -> Unit
 ) {
-    var note by remember(entry.article.id) { mutableStateOf(entry.personal.note) }
+    var note by rememberSaveable(entry.article.id) { mutableStateOf(entry.personal.note) }
     var sourceOpenError by remember(entry.article.id) { mutableStateOf(false) }
     val uriHandler = LocalUriHandler.current
     val article = entry.article
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
+    val readerScroll = androidx.compose.runtime.key(article.id) { rememberScrollState() }
+    Column(Modifier.fillMaxSize().verticalScroll(readerScroll).padding(horizontal = DikoraTokens.pageGutter)) {
         if (article.imageAssetPath != null) KnowledgeAssetImage(article.imageAssetPath, Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 240.dp))
-        else KnowledgeNoImage("Проверенное изображение к этой статье не приложено.", article.category)
         Text(article.category.materialType().label.uppercase(Locale("ru")) + " · " + article.category.label, modifier = Modifier.padding(top = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Text(article.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(article.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(article.summary, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(if (article.isOfflineAvailable) "Полный материал включён в приложение и доступен офлайн." else "Для полного материала может потребоваться сеть.", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         if (article.isArchived) Text("Это архивная версия каталога. Проверь актуальные сведения по указанному источнику.", modifier = Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -1598,14 +1598,7 @@ private fun KnowledgeReader(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (article.regionalNotes.isNotBlank()) {
-            KnowledgeInfoBlock("Региональные сведения", article.regionalNotes, textScalePercent)
-        }
-        if (article.seasonalNotes.isNotBlank()) {
-            KnowledgeInfoBlock("Сезонные особенности", article.seasonalNotes, textScalePercent)
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.padding(top = 10.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             TextButton(enabled = !busy && personalWarning == null, onClick = { onFavorite(!entry.personal.isFavorite) }) { Text(if (entry.personal.isFavorite) "★ В избранном" else "☆ В избранное") }
             TextButton(enabled = !busy && personalWarning == null, onClick = { onOffline(!entry.personal.isSavedOffline) }) { Text(if (entry.personal.isSavedOffline) "В офлайн-коллекции" else "В офлайн-коллекцию") }
         }
@@ -1616,6 +1609,15 @@ private fun KnowledgeReader(
         ) { Text("Добавить в подборку") }
         KnowledgeTextSizeControls(textScalePercent, onTextScalePercentChange)
         KnowledgeArticleBody(article.body, textScalePercent)
+
+        if (article.regionalNotes.isNotBlank()) {
+            KnowledgeInfoBlock("Региональные сведения", article.regionalNotes, textScalePercent)
+        }
+        if (article.seasonalNotes.isNotBlank()) {
+            KnowledgeInfoBlock("Сезонные особенности", article.seasonalNotes, textScalePercent)
+        }
+
+
 
         if (recommendations.isNotEmpty()) {
             Text("МАТЕРИАЛЫ ПО ЭТОЙ ТЕМЕ", modifier = Modifier.padding(top = 20.dp, bottom = 5.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -1684,7 +1686,7 @@ private fun KnowledgeReader(
             minLines = 3,
             maxLines = 8
         )
-        Button(onClick = { onSaveNote(note) }, enabled = !busy && personalWarning == null, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = DikoraTokens.controlRadius) { Text("Сохранить заметку") }
+        Button(onClick = { onSaveNote(note) }, enabled = !busy && personalWarning == null && note.trim() != entry.personal.note, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), shape = DikoraTokens.controlRadius) { Text("Сохранить заметку") }
         if (previousArticle != null || nextArticle != null) {
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 previousArticle?.let { previous ->
