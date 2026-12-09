@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -23,7 +24,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -92,6 +93,7 @@ fun AiAssistantScreen(
 ) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    val conversationListState = rememberLazyListState()
     var snapshot by remember { mutableStateOf<ru.dikora.app.data.ai.AiSnapshot?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var selectedConversationId by remember { mutableStateOf<String?>(null) }
@@ -147,6 +149,13 @@ fun AiAssistantScreen(
 
     val current = snapshot
     val conversation = current?.conversations?.singleOrNull { it.id == selectedConversationId }
+    val messageCount = conversation?.messages?.size ?: 0
+    LaunchedEffect(conversation?.id, messageCount, processing) {
+        if (processing || messageCount > 0) {
+            // The footer follows all messages and, while generating, the progress card.
+            conversationListState.scrollToItem(messageCount + if (processing) 1 else 0)
+        }
+    }
     fun runWrite(action: () -> AiWriteResult, onDone: (() -> Unit)? = null) {
         if (mutationLoading) return
         mutationLoading = true
@@ -162,14 +171,17 @@ fun AiAssistantScreen(
     fun newConversation(context: AiLaunchContext = launchContext) {
         runWrite({ repository.createConversation(context) }) { selectedConversationId = snapshot?.conversations?.firstOrNull()?.id; question = ""; showHistory = false }
     }
-    fun send(text: String = question) {
+    fun send(text: String = question, fromComposer: Boolean = false) {
         val value = text.trim()
-        if (processing || value.isBlank()) return
+        if (processing || mutationLoading || value.isBlank()) return
+        val submittedDraft = question.takeIf { fromComposer }
+        val mode = selectedMode
         var targetConversationId = selectedConversationId
-        question = ""
+        error = null
         processing = true
         streamingOutput = ""
         activeJob = scope.launch {
+            val responseJob = coroutineContext[Job]
             try {
                 if (targetConversationId == null) {
                     when (val created = withContext(Dispatchers.IO) { repository.createConversation(launchContext) }) {
@@ -183,17 +195,22 @@ fun AiAssistantScreen(
                 }
                 val id = targetConversationId ?: return@launch
                 when (val result = withContext(Dispatchers.IO) {
-                    repository.askStream(id, value, selectedMode) { token ->
+                    repository.askStream(id, value, mode) { token ->
                         scope.launch(Dispatchers.Main) {
-                            streamingOutput = (streamingOutput ?: "") + token
+                            if (activeJob === responseJob && processing) {
+                                streamingOutput = streamingOutput.orEmpty() + token
+                            }
                         }
                     }
                 }) {
-                    is AiWriteResult.Saved -> { snapshot = result.snapshot; error = null }
+                    is AiWriteResult.Saved -> {
+                        snapshot = result.snapshot
+                        if (submittedDraft != null && question == submittedDraft) question = ""
+                    }
                     is AiWriteResult.Failure -> error = result.message
                 }
             } catch (cancelled: CancellationException) {
-                // User cancelled or stopped generation
+                throw cancelled
             } catch (exception: Exception) {
                 error = exception.message ?: "Локальный анализ не выполнен."
             } finally {
@@ -217,16 +234,16 @@ fun AiAssistantScreen(
 
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            DikoraModuleHeader("DIKORA INTELLIGENCE", "Личные данные и проверяемые связи · полностью локально", Icons.Rounded.AutoAwesome, onBack)
+            DikoraModuleHeader("DIKORA INTELLIGENCE", "Ответы, источники и история диалогов", Icons.Rounded.AutoAwesome, onBack)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = { newConversation() }, enabled = !mutationLoading) { Text("＋ Новый диалог") }
-                TextButton(onClick = { showHistory = true }) { Text("История (${current?.conversations?.size ?: 0})") }
+                TextButton(onClick = { newConversation() }, enabled = !mutationLoading && !processing) { Text("＋ Новый диалог") }
+                TextButton(onClick = { showHistory = true }, enabled = !processing && !mutationLoading) { Text("История (${current?.conversations?.size ?: 0})") }
                 TextButton(onClick = { showPrivacy = true }) { Icon(Icons.Rounded.Tune, null); Text("Приватность") }
                 TextButton(onClick = { showInsights = true; loadInsights() }) { Text("Сводка и связи") }
-                TextButton(onClick = { if (conversation != null) runWrite({ repository.clearConversationContext(conversation.id) }) }) { Text("Сбросить контекст") }
+                TextButton(onClick = { if (conversation != null) runWrite({ repository.clearConversationContext(conversation.id) }) }, enabled = conversation != null && !processing && !mutationLoading) { Text("Сбросить контекст") }
             }
             error?.let { AiNotice(it, isError = true) }
-            if (current == null && error == null) {
+            if (current == null && error == null && !processing) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else {
                 val pref = current?.preferences
@@ -268,10 +285,10 @@ fun AiAssistantScreen(
                     }
                 }
             }
-            AiNotice("Локальный помощник: правила и поиск по разрешённым данным устройства. Это не большая языковая модель; ответы ограничены сохранёнными записями. Ничего не отправляется в сеть.")
+            AiNotice("Доступ к личным источникам управляется в «Приватности». Облачные ответы и интернет-поиск зависят от настроек AI.")
                 if (launchContext.module != null) AiNotice("Точка входа: ${launchContext.module.label}${launchContext.title?.let { " · $it" }.orEmpty()}. Контекст читается только при включённом доступе к этому модулю.")
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AiMode.entries.forEach { mode -> FilterChip(selected = selectedMode == mode, onClick = { selectedMode = mode; scope.launch { withContext(Dispatchers.IO) { repository.updatePreferences { it.copy(mode = mode) } }.also { if (it is AiWriteResult.Saved) snapshot = it.snapshot } } }, label = { Text(mode.label) }) }
+                    AiMode.entries.forEach { mode -> FilterChip(selected = selectedMode == mode, enabled = !processing, onClick = { selectedMode = mode; scope.launch { withContext(Dispatchers.IO) { repository.updatePreferences { it.copy(mode = mode) } }.also { if (it is AiWriteResult.Saved) snapshot = it.snapshot } } }, label = { Text(mode.label) }) }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
@@ -282,7 +299,7 @@ fun AiAssistantScreen(
                         "Подбери бюджетный эхолот" to AiMode.GEAR,
                         "Что делать при встрече с медведем?" to AiMode.SAFETY,
                         "Проверь снаряжение к рыбалке" to AiMode.GEAR
-                    ).forEach { (prompt, mode) -> TextButton(onClick = { selectedMode = mode; send(prompt) }, enabled = !processing) { Text(prompt, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+                    ).forEach { (prompt, mode) -> TextButton(onClick = { selectedMode = mode; send(prompt) }, enabled = !processing && !mutationLoading) { Text(prompt, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
                 }
                 actionNotice?.let { notice ->
                     Surface(
@@ -296,7 +313,7 @@ fun AiAssistantScreen(
                         }
                     }
                 }
-                if (conversation == null || conversation.messages.isEmpty()) {
+                if (!processing && messageCount == 0) {
                     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(DikoraTokens.pageGutter)) {
                         Text("Привет!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Text("Задай конкретный вопрос. Я распознаю несколько тематик, ищу локальные записи и показываю источники. При недостатке данных скажу об этом.", style = MaterialTheme.typography.bodyMedium)
@@ -317,8 +334,12 @@ fun AiAssistantScreen(
                         }
                     }
                 } else {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = DikoraTokens.pageGutterCompact), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(conversation.messages, key = AiMessage::id) { message ->
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = DikoraTokens.pageGutterCompact),
+                        state = conversationListState,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (conversation != null) items(conversation.messages, key = AiMessage::id) { message ->
                             AiMessageCard(
                                 message = message,
                                 onCopy = { clipboard.setText(AnnotatedString(message.text)) },
@@ -381,8 +402,11 @@ fun AiAssistantScreen(
                 if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
                     OutlinedTextField(value = question, onValueChange = { question = it.take(AiRepository.MAX_USER_MESSAGE_LENGTH) }, modifier = Modifier.weight(1f), label = { Text("Вопрос · до ${AiRepository.MAX_USER_MESSAGE_LENGTH} символов") }, maxLines = 4, enabled = !processing)
-                    IconButton(onClick = { if (processing) activeJob?.cancel() else send() }, enabled = processing || question.isNotBlank()) {
-                        Icon(if (processing) Icons.Rounded.Stop else Icons.Rounded.Send, if (processing) "Отменить поиск" else "Отправить")
+                    IconButton(
+                        onClick = { if (processing) activeJob?.cancel() else send(fromComposer = true) },
+                        enabled = processing || (!mutationLoading && question.isNotBlank())
+                    ) {
+                        Icon(if (processing) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send, if (processing) "Остановить ответ" else "Отправить")
                     }
                 }
             }
