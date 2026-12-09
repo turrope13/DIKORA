@@ -112,6 +112,8 @@ class SafetyReminderReceiver : BroadcastReceiver() {
             try {
                 val planId = intent?.getStringExtra(SafetyReminderScheduler.EXTRA_PLAN_ID) ?: return@Thread
                 val kind = intent.getStringExtra(SafetyReminderScheduler.EXTRA_KIND) ?: return@Thread
+                if (intent.action != "ru.dikora.app.SAFETY_REMINDER" ||
+                    kind !in setOf(SafetyReminderScheduler.WARNING, SafetyReminderScheduler.DUE)) return@Thread
                 val snapshot = (SharedPreferencesSafetyStorage(context).load() as? SafetyLoadResult.Success)?.snapshot ?: return@Thread
                 val plan = snapshot.plans.singleOrNull { it.id == planId } ?: return@Thread
                 val deadline = plan.returnAt ?: return@Thread
@@ -129,7 +131,9 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                     ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                 ) return@Thread
                 val notificationManager = NotificationManagerCompat.from(context)
-                val openIntent = Intent(context, MainActivity::class.java)
+                val openIntent = Intent(context, MainActivity::class.java).apply {
+                    data = Uri.parse("dikora-safety://open/${Uri.encode(planId)}")
+                }
                 val content = PendingIntent.getActivity(context, planId.hashCode(), openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 val title = if (kind == SafetyReminderScheduler.WARNING) "Скоро контрольное время" else "Проверь возвращение"
                 val notification = NotificationCompat.Builder(context, SafetyReminderScheduler.CHANNEL_ID)
@@ -142,7 +146,7 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .build()
                 try {
-                    notificationManager.notify((planId + kind).hashCode(), notification)
+                    notificationManager.notify("safety:$planId:$kind", 0, notification)
                 } catch (_: SecurityException) {
                     // Permission can be revoked after the check above.
                 } catch (_: Exception) {
