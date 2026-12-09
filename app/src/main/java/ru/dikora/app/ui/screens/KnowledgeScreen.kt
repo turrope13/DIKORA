@@ -837,33 +837,44 @@ fun KnowledgeScreen(
                     )
                     KnowledgeBrowseSection.entries.forEach { section ->
                         val sectionEntries = allEntries.forBrowseSection(section)
-                        val favoriteCount = sectionEntries.count { it.personal.isFavorite }
-                        val recentCount = recentKnowledge(sectionEntries, 30).size
+                        val activeEntries = sectionEntries.filterNot { it.article.isArchived }
+                        val cover = activeEntries.firstOrNull { !it.article.imageAssetPath.isNullOrBlank() }?.article
                         Card(
                             onClick = { selectedSection = section },
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            shape = DikoraTokens.cardRadius,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                            shape = RoundedCornerShape(22.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(15.dp),
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-                                    Icon(categoryIcon(section.categories.first()), contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(12.dp).size(26.dp))
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text(section.description, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(
-                                        "Материалов: ${sectionEntries.size} · избранное: $favoriteCount · недавно: $recentCount",
-                                        modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                val coverPath = cover?.imageAssetPath
+                                if (coverPath != null) {
+                                    DikoraAssetImage(
+                                        assetPath = coverPath,
+                                        contentDescription = cover?.title,
+                                        modifier = Modifier.size(104.dp),
+                                        contentScale = ContentScale.Crop,
+                                        shape = RoundedCornerShape(16.dp),
+                                        fallbackIcon = categoryIcon(section.categories.first())
                                     )
-                                    if (sectionEntries.isEmpty()) Text("Пока нет записей в этой теме.", modifier = Modifier.padding(top = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else {
+                                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(104.dp)) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(categoryIcon(section.categories.first()), contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(38.dp))
+                                        }
+                                    }
                                 }
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(section.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Материалов: ${activeEntries.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                    val favorites = activeEntries.count { it.personal.isFavorite }
+                                    if (favorites > 0) Text("В избранном: $favorites", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
