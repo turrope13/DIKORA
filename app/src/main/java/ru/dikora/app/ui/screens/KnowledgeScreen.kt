@@ -1593,6 +1593,7 @@ private fun KnowledgeReader(
             var photoExpanded by remember(article.id, path) { mutableStateOf(false) }
             KnowledgeAssetImage(path, Modifier.fillMaxWidth().height(220.dp).clickable { photoExpanded = true })
             TextButton(onClick = { photoExpanded = true }) { Text("Увеличить фотографию") }
+            KnowledgePhotoCredit(article.id, path)
             if (photoExpanded) {
                 AlertDialog(
                     onDismissRequest = { photoExpanded = false },
@@ -1901,3 +1902,42 @@ private fun categoryIcon(category: KnowledgeCategory): ImageVector = when (categ
 }
 
 private fun formatKnowledgeDate(millis: Long): String = SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(millis))
+
+@Composable
+private fun KnowledgePhotoCredit(articleId: String, assetPath: String) {
+    val context = LocalContext.current.applicationContext
+    val uriHandler = LocalUriHandler.current
+    val credit by produceState<List<String>?>(null, context, articleId, assetPath) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val root = context.assets.open("knowledge/photo-credits.json").bufferedReader(Charsets.UTF_8).use {
+                    org.json.JSONObject(it.readText())
+                }
+                val row = root.optJSONObject(articleId)
+                if (row == null || row.optString("assetPath") != assetPath) null
+                else listOf("author", "license", "sourceUrl", "licenseUrl", "description").map { row.optString(it) }
+                    .takeIf { fields -> fields.all { it.isNotBlank() } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+    val fields = credit
+    if (fields != null) {
+        var linkError by remember(articleId, assetPath) { mutableStateOf(false) }
+        Text("Фото: ${fields[0]} · ${fields[1]}", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(fields[4], style = MaterialTheme.typography.bodySmall)
+        listOf("Источник фотографии" to fields[2], "Условия лицензии" to fields[3]).forEach { (label, url) ->
+            if (url.isOpenableKnowledgeSource()) {
+                TextButton(onClick = { linkError = runCatching { uriHandler.openUri(url) }.isFailure }) { Text(label) }
+            }
+        }
+        if (linkError) Text("Не удалось открыть ссылку.", color = MaterialTheme.colorScheme.error)
+    } else {
+        Text("Сведения об авторстве фотографии не загружены.", style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
