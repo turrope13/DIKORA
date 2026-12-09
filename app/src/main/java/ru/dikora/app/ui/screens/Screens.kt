@@ -366,13 +366,21 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 1. Верхняя зона с фирменным знаком, названием и уведомлениями
         item {
-            AppHeader(
-                onNotificationClick = onOpenOfflineCenter,
-                actionIcon = Icons.Rounded.CloudOff,
-                actionDescription = "Офлайн-центр"
-            )
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))) {
+                DikoraAssetImage("images/home_hero.jpg", null, Modifier.fillMaxWidth().height(220.dp), shape = RoundedCornerShape(24.dp))
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xCC102B1C)))))
+                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        IconButton(onClick = onOpenOfflineCenter) {
+                            Icon(Icons.Rounded.CloudOff, contentDescription = "Офлайн-центр", tint = Color.White)
+                        }
+                    }
+                    Icon(Icons.Rounded.Terrain, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+                    Text("DIKORA", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("Природа России рядом", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                }
+            }
         }
 
         if (!journalFlowLoaded || plannerResult == null) {
@@ -732,14 +740,21 @@ fun HomeScreen(
             }
         }
 
-        // 6. Нижний информационный баннер с фотографией
         item {
-            InformationBanner(
-                title = "ЛИЧНАЯ ЭКОСИСТЕМА",
-                subtitle = "ДИКОЙ ПРИРОДЫ",
-                assetPath = "images/knowledge_hero.jpg",
-                onClick = onOpenKnowledge
-            )
+            Card(onClick = onOpenKnowledge, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 132.dp)) {
+                    DikoraAssetImage("images/knowledge_hero.jpg", null, Modifier.matchParentSize(), shape = RoundedCornerShape(22.dp))
+                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0x33102216), Color(0xEE102B1C)))))
+                    Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.weight(0.65f))
+                        Column(Modifier.weight(1f)) {
+                            Text("Природа России", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Животные, растения, грибы и места обитания", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White)
+                    }
+                }
+            }
         }
 
         // 7. Все возможности DIKORA — переход ко всем разделам
