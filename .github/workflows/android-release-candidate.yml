@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: dikora-rc-${{ github.ref }}
@@ -402,6 +402,17 @@ jobs:
 
           echo "=== Copying release candidate artifact ==="
           cp "$APK_FILE" "app/build/outputs/apk/debug/DIKORA-1.1.0-debug.apk"
+          mkdir -p release_bin
+          cp "$APK_FILE" "release_bin/DIKORA-1.1.0-debug.apk"
+
+      - name: Stage APK Binary into Git for Dropbox Distribution
+        if: success()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f release_bin/DIKORA-1.1.0-debug.apk
+          git commit -m "chore(release): stage DIKORA-1.1.0-debug.apk binary [skip ci]" || echo "No changes to commit"
+          git push origin HEAD:${{ github.ref }} || echo "Push failed, continuing pipeline"
 
       - name: Upload APK Artifact
         if: always()
