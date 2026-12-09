@@ -971,7 +971,7 @@ private fun ActiveOutingCard(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Text(outing.title, style = MaterialTheme.typography.titleLarge, color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
+            Text(outing.title, style = MaterialTheme.typography.headlineSmall, color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold)
             Text("${outing.kind.label} · ${formatDateTime(outing.startedAt)}", color = colors.onPrimaryContainer.copy(alpha = 0.82f), style = MaterialTheme.typography.bodySmall)
             outing.place?.let { Text("⌖  $it", color = colors.onPrimaryContainer.copy(alpha = 0.82f), style = MaterialTheme.typography.bodySmall) }
             gearSummary(gear)?.let { summary ->
@@ -987,7 +987,7 @@ private fun ActiveOutingCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(
                     onClick = onPauseResume,
-                    modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget),
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                     shape = DikoraTokens.controlRadius
                 ) {
                     Icon(if (outing.status == OutingStatus.ACTIVE) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
@@ -996,7 +996,7 @@ private fun ActiveOutingCard(
                 }
                 OutlinedButton(
                     onClick = onOpen,
-                    modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget),
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                     shape = DikoraTokens.controlRadius
                 ) { Text("Подробнее") }
             }
@@ -1019,14 +1019,14 @@ private fun OutingListCard(
     onToggleFavorite: () -> Unit,
     onOpen: () -> Unit
 ) {
-    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column {
             Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f), DikoraTokens.controlRadius), contentAlignment = Alignment.Center) {
                     Icon(kindIcon(outing.kind), null, tint = MaterialTheme.colorScheme.primary)
                 }
                 Column(Modifier.padding(start = 13.dp).weight(1f)) {
-                    Text(outing.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(outing.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("${formatDateTime(outing.startedAt)}${outing.place?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     gearSummary(gear)?.let { summary ->
                         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
