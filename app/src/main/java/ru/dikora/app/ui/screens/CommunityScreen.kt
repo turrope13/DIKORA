@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -124,12 +125,12 @@ fun CommunityScreen(
     var snapshot by remember { mutableStateOf<CommunitySnapshot?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
-    var section by remember { mutableStateOf(CommunitySection.OVERVIEW) }
-    var draftStatusFilter by remember { mutableStateOf(CommunityDraftStatusFilter.DRAFT) }
-    var draftTypeFilter by remember { mutableStateOf<CommunityPostType?>(null) }
-    var draftPeriodFilter by remember { mutableStateOf(CommunityDraftPeriod.ANY) }
-    var draftsWithPhotosOnly by remember { mutableStateOf(false) }
-    var draftsWithLinksOnly by remember { mutableStateOf(false) }
+    var section by rememberSaveable { mutableStateOf(CommunitySection.OVERVIEW) }
+    var draftStatusFilter by rememberSaveable { mutableStateOf(CommunityDraftStatusFilter.DRAFT) }
+    var draftTypeFilter by rememberSaveable { mutableStateOf<CommunityPostType?>(null) }
+    var draftPeriodFilter by rememberSaveable { mutableStateOf(CommunityDraftPeriod.ANY) }
+    var draftsWithPhotosOnly by rememberSaveable { mutableStateOf(false) }
+    var draftsWithLinksOnly by rememberSaveable { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var bio by remember { mutableStateOf("") }
     var region by remember { mutableStateOf("") }

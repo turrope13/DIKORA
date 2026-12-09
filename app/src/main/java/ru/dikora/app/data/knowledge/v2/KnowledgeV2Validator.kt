@@ -1079,7 +1079,7 @@ object KnowledgeV2Validator {
                     pendingSpace = true
                 } else {
                     if (pendingSpace && isNotEmpty()) append(' ')
-                    append(KnowledgeV2CaseFoldData.mappings[codePoint] ?: String(Character.toChars(codePoint)))
+                    append(KnowledgeV2CaseFoldData[codePoint] ?: String(Character.toChars(codePoint)))
                     pendingSpace = false
                 }
                 index += Character.charCount(codePoint)

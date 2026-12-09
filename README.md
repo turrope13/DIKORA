@@ -13,25 +13,16 @@
 - Внешние API, реклама, телеметрия, облачные модели и платные сервисы не подключены. DIKORA AI 1.0 работает локальными правилами/поиском без LLM; GPS-функции отдельных сценариев запрашивают разрешение только после явного действия пользователя.
 
 
-## Сборка
+## Локальная проверка
 
-Нужны JDK 17, Android SDK Platform 35 и Android SDK Build-Tools, а также Gradle 8.9. Из корня репозитория:
-
-```bash
-gradle testDebugUnitTest lintDebug assembleDebug
-```
-
-GitHub Actions workflow `.github/workflows/android-debug.yml` проверяет Actions/YAML/XML конфигурацию, подготавливает SDK и Gradle 8.9, генерирует wrapper в runner, запускает unit-тесты и Android lint, затем собирает APK и загружает отчёты.
-
-APK после успешной сборки: `app/build/outputs/apk/debug/app-debug.apk`.
-
-Для установки на подключённое Android-устройство с включённой отладкой по USB:
+Рабочая ветка модернизации использует JDK 17, Android SDK Platform 35, Gradle Wrapper 8.9 и Kotlin 2.0.21. Для нативного модуля нужны NDK 26.3.11579264 и CMake 3.22.1.
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+  :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:externalNativeBuildDebug
 ```
 
-Java, Gradle и Android SDK не установлены в локальном Arena-терминале, поэтому локальную CLI-сборку здесь выполнить нельзя. Облачная GitHub Actions-сборка — проверенный способ: APK сохраняется в artifact `dikora-debug-apk` на 7 дней; не следует считать сборку успешной без статуса `success` и подтверждённой загрузки артефакта.
+[Проверка графа Gradle и сохранение изменений](docs/DEVELOPMENT_WORKFLOW.md)
 
 ## Структура
 

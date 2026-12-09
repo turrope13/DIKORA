@@ -42,7 +42,6 @@ import androidx.compose.material3.Text
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.core.view.WindowCompat
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +50,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -166,6 +167,20 @@ private data class FieldModeReturnContext(
     val placeId: String?
 )
 
+private val FieldModeContextSaver = listSaver<FieldModeReturnContext?, String>(
+    save = { route -> route?.let { listOf(it.origin.name, it.planId.orEmpty(), it.outingId.orEmpty(), it.placeId.orEmpty()) }.orEmpty() },
+    restore = { (origin, planId, outingId, placeId) ->
+        FieldModeReturnContext(FieldModeOrigin.valueOf(origin), planId.ifEmpty { null }, outingId.ifEmpty { null }, placeId.ifEmpty { null })
+    }
+)
+
+private val AiLaunchContextSaver = listSaver<AiLaunchContext, String>(
+    save = { listOf(it.module?.name.orEmpty(), it.recordId.orEmpty(), it.title.orEmpty()) },
+    restore = { (module, id, title) ->
+        AiLaunchContext(module.takeIf(String::isNotEmpty)?.let(AiModule::valueOf), id.ifEmpty { null }, title.ifEmpty { null })
+    }
+)
+
 @Composable
 fun DikoraApp() {
     val context = LocalContext.current
@@ -230,7 +245,6 @@ fun DikoraApp() {
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var welcomeDone by remember { mutableStateOf(store.hasCompletedWelcome) }
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
-    var journalDestinationId by rememberSaveable { mutableStateOf<String?>(null) }
     var collectionCreateRetry by remember { mutableStateOf<KnowledgeCollectionCreateRetry?>(null) }
 
     LaunchedEffect(showSplash) {
@@ -255,14 +269,11 @@ fun DikoraApp() {
     ) {
       DikoraTheme(darkTheme = darkTheme) {
         val activity = context as? Activity
-        val colorScheme = MaterialTheme.colorScheme
         SideEffect {
             activity?.window?.let { window ->
-                window.statusBarColor = colorScheme.background.toArgb()
-                window.navigationBarColor = colorScheme.surface.toArgb()
                 WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !darkTheme
-                    isAppearanceLightNavigationBars = !darkTheme
+                    isAppearanceLightStatusBars = !darkTheme && !showSplash
+                    isAppearanceLightNavigationBars = !darkTheme && !showSplash
                 }
             }
         }
@@ -298,12 +309,6 @@ fun DikoraApp() {
                 aiRepository = aiRepository,
                 safetyRepository = safetyRepository,
                 safetyReminderScheduler = safetyReminderScheduler,
-                externalJournalDestinationId = journalDestinationId,
-                onJournalDestinationConsumed = { journalDestinationId = null },
-                onOpenJournalOuting = { id ->
-                    journalDestinationId = id
-                    selectedTab = AppTab.DIARY
-                },
                 darkTheme = darkTheme,
                 onDarkThemeChange = {
                     darkTheme = it
@@ -376,7 +381,7 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
             Spacer(Modifier.height(28.dp))
             androidx.compose.material3.Button(
                 onClick = onContinue,
-                modifier = Modifier.fillMaxWidth().height(DikoraTokens.controlHeight),
+                modifier = Modifier.fillMaxWidth().heightIn(min = DikoraTokens.controlHeight),
                 shape = DikoraTokens.controlRadius
             ) {
                 Text("Продолжить как гость", fontWeight = FontWeight.SemiBold)
@@ -414,74 +419,76 @@ private fun MainShell(
     aiRepository: AiRepository,
     safetyRepository: SafetyRepository,
     safetyReminderScheduler: SafetyReminderScheduler,
-    externalJournalDestinationId: String?,
-    onJournalDestinationConsumed: () -> Unit,
-    onOpenJournalOuting: (String) -> Unit,
     darkTheme: Boolean,
     onDarkThemeChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
-    var journalDestinationId by remember(externalJournalDestinationId) { mutableStateOf(externalJournalDestinationId) }
-    var showGear by remember { mutableStateOf(false) }
-    var showPlanner by remember { mutableStateOf(false) }
-    var showKnowledge by remember { mutableStateOf(false) }
-    var showSafety by remember { mutableStateOf(false) }
-    var showWeather by remember { mutableStateOf(false) }
-    var showCommunity by remember { mutableStateOf(false) }
-    var showControlCenter by remember { mutableStateOf(false) }
-    var returnToControlCenter by remember { mutableStateOf(false) }
-    var showOfflineCenter by remember { mutableStateOf(false) }
-    var returnToOfflineCenter by remember { mutableStateOf(false) }
-    var offlineCenterOriginTab by remember { mutableStateOf(selectedTab) }
+    var journalDestinationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showGear by rememberSaveable { mutableStateOf(false) }
+    var showPlanner by rememberSaveable { mutableStateOf(false) }
+    var showKnowledge by rememberSaveable { mutableStateOf(false) }
+    var showSafety by rememberSaveable { mutableStateOf(false) }
+    var showWeather by rememberSaveable { mutableStateOf(false) }
+    var showCommunity by rememberSaveable { mutableStateOf(false) }
+    var showControlCenter by rememberSaveable { mutableStateOf(false) }
+    var returnToControlCenter by rememberSaveable { mutableStateOf(false) }
+    var showOfflineCenter by rememberSaveable { mutableStateOf(false) }
+    var returnToOfflineCenter by rememberSaveable { mutableStateOf(false) }
+    var offlineCenterOriginTab by rememberSaveable { mutableStateOf(selectedTab) }
     var controlCenterModuleInfo by remember { mutableStateOf(ControlCenterModule.entries.map { ControlCenterModuleInfo(it, state = "Не проверено", detail = "Чтение выполняется при открытии центра управления.") }) }
     var controlCenterStoreStates by remember { mutableStateOf(listOf(ControlCenterStoreState("Локальные хранилища", "Не проверено", "Проверка выполняется при открытии центра управления."))) }
-    var showAi by remember { mutableStateOf(false) }
-    var aiLaunchContext by remember { mutableStateOf(AiLaunchContext()) }
-    var pendingAiQuestion by remember { mutableStateOf<String?>(null) }
-    var pendingAiKnowledgeArticleId by remember { mutableStateOf<String?>(null) }
-    var pendingSearchKnowledgeArticleId by remember { mutableStateOf<String?>(null) }
-    var pendingAiWeatherObservationId by remember { mutableStateOf<String?>(null) }
-    var pendingCommunityOutingId by remember { mutableStateOf<String?>(null) }
-    var pendingCommunityDraftId by remember { mutableStateOf<String?>(null) }
-    var pendingCommunityProfile by remember { mutableStateOf(false) }
-    var pendingWeatherOutingId by remember { mutableStateOf<String?>(null) }
-    var pendingWeatherMapPlaceId by remember { mutableStateOf<String?>(null) }
-    var pendingWeatherPlanId by remember { mutableStateOf<String?>(null) }
-    var showFeatureCatalog by remember { mutableStateOf(false) }
-    var showGlobalSearch by remember { mutableStateOf(false) }
+    var showAi by rememberSaveable { mutableStateOf(false) }
+    var aiLaunchContext by rememberSaveable(stateSaver = AiLaunchContextSaver) { mutableStateOf(AiLaunchContext()) }
+    var pendingAiQuestion by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAiKnowledgeArticleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSearchKnowledgeArticleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAiWeatherObservationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCommunityOutingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCommunityDraftId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCommunityProfile by rememberSaveable { mutableStateOf(false) }
+    var pendingWeatherOutingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingWeatherMapPlaceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingWeatherPlanId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showFeatureCatalog by rememberSaveable { mutableStateOf(false) }
+    var showGlobalSearch by rememberSaveable { mutableStateOf(false) }
     var globalSearchQuery by rememberSaveable { mutableStateOf("") }
-    var globalSearchReturnToCatalog by remember { mutableStateOf(false) }
-    var returnToGlobalSearchFromJournal by remember { mutableStateOf(false) }
-    var returnToGlobalSearchFromPlace by remember { mutableStateOf(false) }
-    var showFieldMode by remember { mutableStateOf(false) }
-    var returnToFieldAfterModule by remember { mutableStateOf(false) }
-    var fieldModeOrigin by remember { mutableStateOf(FieldModeOrigin.SHELL) }
-    var parentFieldModeContext by remember { mutableStateOf<FieldModeReturnContext?>(null) }
-    var fieldModePlanId by remember { mutableStateOf<String?>(null) }
-    var fieldModeOutingId by remember { mutableStateOf<String?>(null) }
-    var fieldModePlaceId by remember { mutableStateOf<String?>(null) }
+    var globalSearchOriginTab by rememberSaveable { mutableStateOf(selectedTab) }
+    var globalSearchReturnToCatalog by rememberSaveable { mutableStateOf(false) }
+    var returnToGlobalSearchFromJournal by rememberSaveable { mutableStateOf(false) }
+    var returnToGlobalSearchFromPlace by rememberSaveable { mutableStateOf(false) }
+    var showFieldMode by rememberSaveable { mutableStateOf(false) }
+    var returnToFieldAfterModule by rememberSaveable { mutableStateOf(false) }
+    var fieldModeOrigin by rememberSaveable { mutableStateOf(FieldModeOrigin.SHELL) }
+    var parentFieldModeContext by rememberSaveable(stateSaver = FieldModeContextSaver) { mutableStateOf<FieldModeReturnContext?>(null) }
+    var fieldModePlanId by rememberSaveable { mutableStateOf<String?>(null) }
+    var fieldModeOutingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var fieldModePlaceId by rememberSaveable { mutableStateOf<String?>(null) }
     var plannerLaunch by remember { mutableStateOf<PlannerJournalLaunch?>(null) }
-    var pendingPlaceId by remember { mutableStateOf<String?>(null) }
-    var pendingPlannerPlanId by remember { mutableStateOf<String?>(null) }
-    var pendingPlannerKitId by remember { mutableStateOf<String?>(null) }
-    var pendingPlannerSection by remember { mutableStateOf<PlannerWorkspaceSection?>(null) }
-    var pendingSafetyPlanId by remember { mutableStateOf<String?>(null) }
+    var pendingPlaceId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPlannerPlanId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPlannerKitId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPlannerSection by rememberSaveable { mutableStateOf<PlannerWorkspaceSection?>(null) }
+    var pendingSafetyPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSafetyPlanDraft by remember { mutableStateOf<SafetyPlanDraft?>(null) }
-    var pendingSafetyOpenChecklists by remember { mutableStateOf(false) }
-    var pendingPlannerSafetyLinkPlanId by remember { mutableStateOf<String?>(null) }
-    var returnToPlannerAfterSafety by remember { mutableStateOf(false) }
-    var returnToPlannerAfterKnowledge by remember { mutableStateOf(false) }
-    var returnToPlannerAfterGear by remember { mutableStateOf(false) }
-    var returnToPlannerAfterWeather by remember { mutableStateOf(false) }
-    var pendingGearItemId by remember { mutableStateOf<String?>(null) }
-    var pendingAiGearKitId by remember { mutableStateOf<String?>(null) }
-    var pendingWeatherForecastLocationId by remember { mutableStateOf<String?>(null) }
-    var journalStartRequest by remember { mutableIntStateOf(0) }
-    var placeLaunchForJournal by remember { mutableStateOf<String?>(null) }
-    var placeCreateRequest by remember { mutableIntStateOf(0) }
-    var gearCreateRequest by remember { mutableIntStateOf(0) }
-    var plannerCreateRequest by remember { mutableIntStateOf(0) }
+    var pendingSafetyOpenChecklists by rememberSaveable { mutableStateOf(false) }
+    var pendingPlannerSafetyLinkPlanId by rememberSaveable { mutableStateOf<String?>(null) }
+    var returnToPlannerAfterSafety by rememberSaveable { mutableStateOf(false) }
+    var returnToPlannerAfterKnowledge by rememberSaveable { mutableStateOf(false) }
+    var returnToPlannerAfterGear by rememberSaveable { mutableStateOf(false) }
+    var returnToPlannerAfterWeather by rememberSaveable { mutableStateOf(false) }
+    var pendingGearItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAiGearKitId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingWeatherForecastLocationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var journalStartRequest by rememberSaveable { mutableIntStateOf(0) }
+    var placeLaunchForJournal by rememberSaveable { mutableStateOf<String?>(null) }
+    var placeCreateRequest by rememberSaveable { mutableIntStateOf(0) }
+    var gearCreateRequest by rememberSaveable { mutableIntStateOf(0) }
+    var plannerCreateRequest by rememberSaveable { mutableIntStateOf(0) }
     var homeRefreshKey by remember { mutableIntStateOf(0) }
+    fun openJournalOuting(id: String) {
+        journalDestinationId = id
+        onSelectTab(AppTab.DIARY)
+    }
     var plannerWeatherLoad by remember(weatherRepository) { mutableStateOf<WeatherLoadResult?>(null) }
     LaunchedEffect(showPlanner, weatherRepository) {
         if (showPlanner) {
@@ -567,6 +574,7 @@ private fun MainShell(
     }
     fun openGlobalSearch(initialQuery: String = "", fromCatalog: Boolean = false) {
         globalSearchQuery = initialQuery
+        globalSearchOriginTab = selectedTab
         globalSearchReturnToCatalog = fromCatalog
         returnToGlobalSearchFromJournal = false
         returnToGlobalSearchFromPlace = false
@@ -580,6 +588,14 @@ private fun MainShell(
             globalSearchReturnToCatalog = false
             showFeatureCatalog = true
         } else homeRefreshKey++
+    }
+    fun returnToGlobalSearch() {
+        returnToGlobalSearchFromJournal = false
+        returnToGlobalSearchFromPlace = false
+        journalDestinationId = null
+        pendingPlaceId = null
+        onSelectTab(globalSearchOriginTab)
+        showGlobalSearch = true
     }
     fun openGlobalSearchResult(result: GlobalSearchResult) {
         globalSearchCoordinator.invalidate()
@@ -693,7 +709,7 @@ private fun MainShell(
         showFieldMode = true
         returnToFieldAfterModule = false
     }
-    val liveOutingEntities by journalRepository.observeOutings().collectAsState(initial = emptyList())
+    val liveOutingEntities by remember(journalRepository) { journalRepository.observeOutings() }.collectAsState(initial = emptyList())
     val liveOutings = remember(liveOutingEntities) {
         liveOutingEntities.map { outing ->
             PlannerOutingSummary(outing.id, outing.title, outing.startedAt, outing.status.label, outing.finalComment, outing.note, outing.completedAt)
@@ -844,6 +860,12 @@ private fun MainShell(
             gearCreateRequest = 0
             returnToPlannerAfterGear = false
             showPlanner = true
+        } else if (showKnowledge && returnToPlannerAfterKnowledge) {
+            showKnowledge = false
+            pendingAiKnowledgeArticleId = null
+            pendingSearchKnowledgeArticleId = null
+            returnToPlannerAfterKnowledge = false
+            showPlanner = true
         } else if (showWeather && returnToPlannerAfterWeather) {
             showWeather = false
             returnToPlannerAfterWeather = false
@@ -852,10 +874,7 @@ private fun MainShell(
             pendingWeatherPlanId = null
             showPlanner = true
         } else if (returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace) {
-            returnToGlobalSearchFromJournal = false
-            returnToGlobalSearchFromPlace = false
-            pendingPlaceId = null
-            showGlobalSearch = true
+            returnToGlobalSearch()
         } else if (showGlobalSearch && !showGear && !showPlanner && !showKnowledge && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog) {
             closeGlobalSearch()
         } else if (hasOverlayOpen) {
@@ -926,7 +945,7 @@ private fun MainShell(
                 PersonalControlCenterScreen(
                     darkTheme = darkTheme,
                     onDarkThemeChange = onDarkThemeChange,
-                    version = "1.1.0",
+                    version = BuildConfig.VERSION_NAME,
                     moduleInfo = controlCenterModuleInfo,
                     storeStates = controlCenterStoreStates,
                     onOpenModule = ::openControlCenterModule,
@@ -1021,10 +1040,18 @@ private fun MainShell(
                 )
             }
         } else if (showCommunity) {
-            val communityPlaceResult = remember(showCommunity, placeRepository) { placeRepository.loadPlaces() }
-            val communityGearResult = remember(showCommunity, gearRepository) { gearRepository.load() }
-            val communityKnowledgeResult = remember(showCommunity, knowledgeRepository) { knowledgeRepository.load() }
-            val communityWeatherResult = remember(showCommunity, weatherRepository) { weatherRepository.load() }
+            val communityPlaceResult by produceState<ru.dikora.app.data.PlaceLoadResult?>(null, placeRepository) {
+                value = withContext(Dispatchers.IO) { placeRepository.loadPlaces() }
+            }
+            val communityGearResult by produceState<ru.dikora.app.data.gear.GearLoadResult?>(null, gearRepository) {
+                value = withContext(Dispatchers.IO) { gearRepository.load() }
+            }
+            val communityKnowledgeResult by produceState<ru.dikora.app.data.knowledge.KnowledgeLoadResult?>(null, knowledgeRepository) {
+                value = withContext(Dispatchers.IO) { knowledgeRepository.load() }
+            }
+            val communityWeatherResult by produceState<WeatherLoadResult?>(null, weatherRepository) {
+                value = withContext(Dispatchers.IO) { weatherRepository.load() }
+            }
             val communityReferences = buildList<CommunityReference> {
                 liveOutingEntities.forEach { outing ->
                     add(CommunityReference(CommunityReferenceKind.OUTING, outing.id, outing.title, outing.kind.label, canSelect = outing.status == ru.dikora.app.data.journal.OutingStatus.COMPLETED))
@@ -1046,10 +1073,10 @@ private fun MainShell(
                 }
             }
             val communitySourceWarnings = buildList {
-                if (communityPlaceResult is ru.dikora.app.data.PlaceLoadResult.Failure) add("MAP: ${communityPlaceResult.message}")
-                if (communityGearResult is ru.dikora.app.data.gear.GearLoadResult.Failure) add("GEAR: ${communityGearResult.message}")
-                if (communityKnowledgeResult is ru.dikora.app.data.knowledge.KnowledgeLoadResult.Failure) add("KNOWLEDGE: ${communityKnowledgeResult.message}")
-                if (communityWeatherResult is WeatherLoadResult.Failure) add("WEATHER: ${communityWeatherResult.message}")
+                (communityPlaceResult as? ru.dikora.app.data.PlaceLoadResult.Failure)?.let { add("MAP: ${it.message}") }
+                (communityGearResult as? ru.dikora.app.data.gear.GearLoadResult.Failure)?.let { add("GEAR: ${it.message}") }
+                (communityKnowledgeResult as? ru.dikora.app.data.knowledge.KnowledgeLoadResult.Failure)?.let { add("KNOWLEDGE: ${it.message}") }
+                (communityWeatherResult as? WeatherLoadResult.Failure)?.let { add("WEATHER: ${it.message}") }
             }
             Box(Modifier.fillMaxSize().padding(padding)) {
                 CommunityScreen(
@@ -1257,7 +1284,7 @@ private fun MainShell(
                     },
                     onOpenJournalOuting = { outingId ->
                         showPlanner = false
-                        onOpenJournalOuting(outingId)
+                        openJournalOuting(outingId)
                     },
                     onOpenGearItem = { itemId ->
                         pendingGearItemId = itemId
@@ -1385,7 +1412,7 @@ private fun MainShell(
                     aiRepository = aiRepository,
                     refreshKey = homeRefreshKey,
                     onNavigate = selectTabFromShell,
-                    onOpenOuting = onOpenJournalOuting,
+                    onOpenOuting = ::openJournalOuting,
                     onOpenPlace = { placeId -> pendingPlaceId = placeId; onSelectTab(AppTab.PLACES) },
                     onCreateOuting = { journalStartRequest++; onSelectTab(AppTab.DIARY) },
                     onOpenPlan = { planId -> pendingPlannerPlanId = planId; showPlanner = true },
@@ -1438,7 +1465,7 @@ private fun MainShell(
                     onOpenPlan = { planId -> pendingPlannerPlanId = planId; showPlanner = true },
                     onOpenGearCatalog = { showGear = true },
                     initialOutingId = journalDestinationId,
-                    onInitialOutingConsumed = { journalDestinationId = null; onJournalDestinationConsumed() },
+                    onInitialOutingConsumed = { journalDestinationId = null },
                     plannerLaunch = plannerLaunch,
                     onPlannerLaunchConsumed = { plannerLaunch = null },
                     initialStartRequest = journalStartRequest,
@@ -1455,17 +1482,14 @@ private fun MainShell(
                     onOpenCommunity = { outingId -> pendingCommunityOutingId = outingId; showCommunity = true },
                     onOpenFieldMode = { outingId -> launchFieldMode(null, outingId, null, FieldModeOrigin.JOURNAL) },
                     onInitialOutingBack = {
-                        if (returnToGlobalSearchFromJournal) {
-                            returnToGlobalSearchFromJournal = false
-                            showGlobalSearch = true
-                        }
+                        if (returnToGlobalSearchFromJournal) returnToGlobalSearch()
                     }
                 )
                 AppTab.PLACES -> PlacesScreen(
                     repository = placeRepository,
                     historySource = placeVisitHistorySource,
                     placeVisitStore = placeVisitStore,
-                    onOpenOuting = onOpenJournalOuting,
+                    onOpenOuting = ::openJournalOuting,
                     onCreateOutingAtPlace = { placeId ->
                         placeLaunchForJournal = placeId
                         journalStartRequest++
@@ -1479,10 +1503,7 @@ private fun MainShell(
                     onOpenFieldMode = { placeId, outingId -> launchFieldMode(null, outingId, placeId, FieldModeOrigin.PLACES) },
                     onInitialPlaceBack = {
                         pendingPlaceId = null
-                        if (returnToGlobalSearchFromPlace) {
-                            returnToGlobalSearchFromPlace = false
-                            showGlobalSearch = true
-                        }
+                        if (returnToGlobalSearchFromPlace) returnToGlobalSearch()
                     }
                 )
                 AppTab.PROFILE -> ProfileScreen(

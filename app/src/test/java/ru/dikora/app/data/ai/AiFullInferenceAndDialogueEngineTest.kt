@@ -265,20 +265,13 @@ class AiFullInferenceAndDialogueEngineTest {
     // 6. Internet Intelligence Live Search & Error Resilience
     // -------------------------------------------------------------
     @Test
-    fun testInternetSearchEngineLiveQueryAndOfflineBehavior() = runBlocking {
+    fun testWebSearchReportsOfflineWithoutOpeningAConnection() = runBlocking {
         val search = InternetSearchEngine()
-
-        // 1. Offline mode returns honest offline status without throwing
         val offlineReport = search.searchLiveWeb("щука обыкновенная", isOnline = false)
         assertFalse(offlineReport.isOnline)
         assertTrue(offlineReport.results.isEmpty())
         assertTrue(offlineReport.statusMessage.contains("офлайн"))
-
-        // 2. Product search with budget
-        val productReport = search.searchProducts("найди палатку до 15000 рублей", isOnline = true, existingGear = emptyList())
-        assertFalse(productReport.items.isEmpty())
-        assertTrue(productReport.items.all { (it.priceRub ?: 0) <= 15000 })
-        assertTrue(productReport.disclaimers.any { it.contains("Данные получены:") })
+        assertFalse(offlineReport.isError)
     }
 
     // -------------------------------------------------------------

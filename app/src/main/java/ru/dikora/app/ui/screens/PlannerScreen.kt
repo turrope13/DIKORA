@@ -70,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -188,21 +189,21 @@ fun PlannerScreen(
     var gearError by remember { mutableStateOf<String?>(null) }
     var showEditor by remember { mutableStateOf(false) }
     var editingPlan by remember { mutableStateOf<PlannerPlan?>(null) }
-    var selectedPlanId by remember { mutableStateOf<String?>(null) }
-    var gearKitFilterId by remember { mutableStateOf<String?>(null) }
+    var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
+    var gearKitFilterId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingPlan by remember { mutableStateOf<PlannerPlan?>(null) }
     var startingPlan by remember { mutableStateOf<PlannerPlan?>(null) }
     var checklistEditor by remember { mutableStateOf<PlannerChecklistEntry?>(null) }
     var creatingChecklistKind by remember { mutableStateOf<PlannerChecklistKind?>(null) }
     var deletingChecklistEntry by remember { mutableStateOf<PlannerChecklistEntry?>(null) }
-    var typeFilter by remember { mutableStateOf<PlannerTripType?>(null) }
-    var statusFilter by remember { mutableStateOf<PlannerStatus?>(null) }
+    var typeFilter by rememberSaveable { mutableStateOf<PlannerTripType?>(null) }
+    var statusFilter by rememberSaveable { mutableStateOf<PlannerStatus?>(null) }
     var showStatusFilter by remember { mutableStateOf(false) }
-    var workspaceSection by remember { mutableStateOf(PlannerWorkspaceSection.UPCOMING) }
-    var query by remember { mutableStateOf("") }
-    var period by remember { mutableStateOf(PlannerPeriod.ANY) }
-    var sort by remember { mutableStateOf(PlannerPlanSort.DATE) }
-    var groupByMonth by remember { mutableStateOf(true) }
+    var workspaceSection by rememberSaveable { mutableStateOf(PlannerWorkspaceSection.UPCOMING) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var period by rememberSaveable { mutableStateOf(PlannerPeriod.ANY) }
+    var sort by rememberSaveable { mutableStateOf(PlannerPlanSort.DATE) }
+    var groupByMonth by rememberSaveable { mutableStateOf(true) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showPeriodMenu by remember { mutableStateOf(false) }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -1179,7 +1180,7 @@ private fun PlannerPlanEditorDialog(
     var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
     var type by remember(initial?.id) { mutableStateOf(initial?.type ?: PlannerTripType.FISHING) }
     var startsAt by remember(initial?.id) { mutableStateOf(initial?.startsAt ?: System.currentTimeMillis()) }
-    var durationHours by remember(initial?.id) { mutableStateOf(((initial?.durationMinutes ?: 240) / 60).coerceAtLeast(1).toString()) }
+    var durationMinutes by rememberSaveable(initial?.id) { mutableStateOf((initial?.durationMinutes ?: 240).toString()) }
     var placeId by remember(initial?.id) { mutableStateOf(initial?.placeId) }
     var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
     var goals by remember(initial?.id) { mutableStateOf(initial?.goals.orEmpty()) }
@@ -1189,8 +1190,8 @@ private fun PlannerPlanEditorDialog(
     var showStatusMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
-    val parsedHours = durationHours.toIntOrNull()
-    val valid = title.isNotBlank() && parsedHours != null && parsedHours in 1..8760
+    val parsedMinutes = durationMinutes.toIntOrNull()?.takeIf { it in 1..525_600 }
+    val valid = title.isNotBlank() && parsedMinutes != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1207,7 +1208,15 @@ private fun PlannerPlanEditorDialog(
                 OutlinedButton(onClick = { showTimePicker = true }, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
                     Icon(Icons.Rounded.Schedule, null); Spacer(Modifier.width(6.dp)); Text("Изменить время")
                 }
-                OutlinedTextField(value = durationHours, onValueChange = { durationHours = it.filter(Char::isDigit).take(5) }, label = { Text("Продолжительность, часов") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = durationMinutes,
+                    onValueChange = { durationMinutes = it.filter(Char::isDigit).take(6) },
+                    label = { Text("Продолжительность, минут") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = durationMinutes.isNotBlank() && parsedMinutes == null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 Box {
                     OutlinedButton(onClick = { showPlaceMenu = true }, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
                         Icon(Icons.Rounded.Place, null); Spacer(Modifier.width(6.dp)); Text(placeId?.let { id -> places.firstOrNull { it.id == id }?.name ?: "Место недоступно" } ?: "Выбрать место (необязательно)", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1255,10 +1264,11 @@ private fun PlannerPlanEditorDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = valid, onClick = {
+            TextButton(enabled = valid, onClick = savePlan@{
+                val minutes = parsedMinutes ?: return@savePlan
                 onSave(PlannerPlanDraft(
                     id = initial?.id, title = title, type = type, startsAt = startsAt,
-                    durationMinutes = (parsedHours ?: 1) * 60, placeId = placeId,
+                    durationMinutes = minutes, placeId = placeId,
                     notes = notes, goals = goals, status = status, gearKitIds = selectedKitIds,
                     checklist = initial?.checklist.orEmpty()
                 ))

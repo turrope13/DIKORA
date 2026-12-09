@@ -1,6 +1,7 @@
 package ru.dikora.app.data.journal
 
 import android.Manifest
+import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -20,6 +21,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.UUID
@@ -172,10 +174,15 @@ class JournalRepositoryTest {
     }
 
     @Test
-    fun appDoesNotRequestInternetPermissionForOfflineJournal() {
-        @Suppress("DEPRECATION")
-        val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
-        assertFalse(info.requestedPermissions.orEmpty().contains(Manifest.permission.INTERNET))
+    fun journalCreatesAndReadsOutingsWithoutInternetPermission() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).denyPermissions(Manifest.permission.INTERNET)
+        assertEquals(PackageManager.PERMISSION_DENIED, app.checkSelfPermission(Manifest.permission.INTERNET))
+
+        val outing = repository.startOuting(OutingKind.REST, "Автономный выезд", 1_700_000_000_000, null, null)
+        assertEquals(outing.id, repository.observeOpenOuting().first()?.id)
+        repository.completeOuting(outing.id, null)
+        assertEquals(OutingStatus.COMPLETED, repository.observeOutings().first().single().status)
     }
 
     @Test

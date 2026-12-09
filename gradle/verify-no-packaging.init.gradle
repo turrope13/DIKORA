@@ -1,0 +1,11 @@
+gradle.taskGraph.whenReady { graph ->
+    def packagingTasks = graph.allTasks.findAll { task ->
+        task.name ==~ /(?i)assemble.*/ ||
+            task.class.name ==~ /.*(PackageAndroidArtifact|PackageApplication|PackageBundleTask|FinalizeBundleTask).*/ ||
+            task.name ==~ /(?i)(package(debug|release)(androidtest)?|bundle(debug|release)|sign(debug|release)bundle)/
+    }
+
+    if (!packagingTasks.isEmpty()) {
+        throw new GradleException("The DIKORA verification graph contains packaging tasks: ${packagingTasks*.path}")
+    }
+}

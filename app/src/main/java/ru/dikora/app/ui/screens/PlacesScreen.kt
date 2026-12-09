@@ -80,6 +80,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -165,26 +166,29 @@ fun PlacesScreen(
     onOpenFieldMode: (String, String) -> Unit = { _, _ -> },
     onInitialPlaceBack: () -> Unit = {}
 ) {
-    val outings by historySource.observeOutings().collectAsState(initial = emptyList())
+    val outings by remember(historySource) { historySource.observeOutings() }.collectAsState(initial = emptyList())
     var visitLinks by remember(placeVisitStore) { mutableStateOf<PlaceVisitLoadResult?>(null) }
     LaunchedEffect(placeVisitStore, outings) {
         visitLinks = withContext(Dispatchers.IO) { placeVisitStore.load() }
     }
     var loadResult by remember(repository) { mutableStateOf<PlaceLoadResult?>(null) }
     var isLoadingPlaces by remember(repository) { mutableStateOf(true) }
-    var searchText by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<PlaceCategory?>(null) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var coordinatesOnly by remember { mutableStateOf(false) }
-    var historyFilter by remember { mutableStateOf(PlaceHistoryFilter.ALL) }
-    var sortOption by remember { mutableStateOf(PlaceSortOption.NEWEST) }
-    var compactCards by remember { mutableStateOf(false) }
-    var showMapOverview by remember { mutableStateOf(false) }
+    var searchText by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf<PlaceCategory?>(null) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var coordinatesOnly by rememberSaveable { mutableStateOf(false) }
+    var historyFilter by rememberSaveable { mutableStateOf(PlaceHistoryFilter.ALL) }
+    var sortOption by rememberSaveable { mutableStateOf(PlaceSortOption.NEWEST) }
+    var compactCards by rememberSaveable { mutableStateOf(false) }
+    var showMapOverview by rememberSaveable { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var editingPlace by remember { mutableStateOf<PlaceEntry?>(null) }
-    var selectedPlace by remember { mutableStateOf<PlaceEntry?>(null) }
-    var initialSearchPlaceId by remember { mutableStateOf<String?>(null) }
+    var selectedPlaceId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedPlace = selectedPlaceId?.let { id ->
+        (loadResult as? PlaceLoadResult.Success)?.places?.singleOrNull { it.id == id }
+    }
+    var initialSearchPlaceId by rememberSaveable { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -199,8 +203,8 @@ fun PlacesScreen(
     var mapPendingVerification by remember { mutableStateOf<OfflineMapCatalogEntry?>(null) }
     var showMapCatalog by remember { mutableStateOf(false) }
     var showLayerControls by remember { mutableStateOf(false) }
-    var showPlaceLayer by remember { mutableStateOf(true) }
-    var showUserLayer by remember { mutableStateOf(true) }
+    var showPlaceLayer by rememberSaveable { mutableStateOf(true) }
+    var showUserLayer by rememberSaveable { mutableStateOf(true) }
     var mapViewport by remember { mutableStateOf<MapViewport?>(null) }
     var mapUserPosition by remember { mutableStateOf<MapUserPosition?>(null) }
     var mapGpsMessage by remember { mutableStateOf<String?>(null) }
@@ -210,7 +214,7 @@ fun PlacesScreen(
     var mapGpsBusy by remember { mutableStateOf(false) }
     var mapSelectedClusterIndex by remember { mutableStateOf(0) }
     var editingInitialCoordinates by remember { mutableStateOf<PlaceCoordinates?>(null) }
-    var showPlaceDetail by remember { mutableStateOf(false) }
+    var showPlaceDetail by rememberSaveable { mutableStateOf(false) }
     val mapFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             importingMap = true
@@ -311,29 +315,28 @@ fun PlacesScreen(
     LaunchedEffect(initialPlaceId, loadResult) {
         val targetId = initialPlaceId ?: return@LaunchedEffect
         val loadedPlaces = (loadResult as? PlaceLoadResult.Success)?.places ?: return@LaunchedEffect
-        selectedPlace = loadedPlaces.singleOrNull { it.id == targetId }
-        initialSearchPlaceId = selectedPlace?.id
+        selectedPlaceId = loadedPlaces.singleOrNull { it.id == targetId }?.id
+        initialSearchPlaceId = selectedPlaceId
         showPlaceDetail = false
         showMapOverview = true
-        if (selectedPlace == null) message = "Место MAP больше не найдено или его ID неоднозначен. Запись и связи не изменены."
+        if (selectedPlaceId == null) message = "Место MAP больше не найдено или его ID неоднозначен. Запись и связи не изменены."
         onInitialPlaceConsumed()
     }
     fun closePlaceDetail() {
-        val returnToSearch = selectedPlace?.id != null && selectedPlace?.id == initialSearchPlaceId
+        val returnToSearch = selectedPlaceId != null && selectedPlaceId == initialSearchPlaceId
         showPlaceDetail = false
-        selectedPlace = null
+        selectedPlaceId = null
         initialSearchPlaceId = null
         if (returnToSearch) onInitialPlaceBack()
     }
-    BackHandler(enabled = showPlaceDetail || selectedPlace != null || showEditor) {
+    BackHandler(enabled = showPlaceDetail || selectedPlaceId != null || showEditor) {
         when {
             showEditor -> {
                 showEditor = false
                 editingPlace = null
                 editingInitialCoordinates = null
             }
-            showPlaceDetail -> closePlaceDetail()
-            selectedPlace != null -> selectedPlace = null
+            else -> closePlaceDetail()
         }
     }
     LaunchedEffect(initialCreateRequest, loadResult) {
@@ -341,7 +344,7 @@ fun PlacesScreen(
             showMapOverview = false
             editingPlace = null
             editingInitialCoordinates = null
-            selectedPlace = null
+            selectedPlaceId = null
             showEditor = true
             onInitialCreateConsumed()
         }
@@ -430,7 +433,7 @@ fun PlacesScreen(
         if (showMapOverview) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)) {
-                    val selectedMapPlace = selectedPlace?.let { selected -> places.singleOrNull { it.id == selected.id } }
+                    val selectedMapPlace = selectedPlace
                     val viewportHeight = (LocalConfiguration.current.screenHeightDp.dp - 250.dp).coerceAtLeast(360.dp)
                     Box(
                         Modifier.fillMaxWidth().height(viewportHeight)
@@ -447,7 +450,7 @@ fun PlacesScreen(
                                         onPlaceSelected = { placeId ->
                                             val place = places.singleOrNull { it.id == placeId }
                                             if (place != null && place.id in uniqueLivePlaceIds) {
-                                                selectedPlace = place
+                                                selectedPlaceId = place.id
                                                 showPlaceDetail = false
                                                 val lat = place.latitude
                                                 val lon = place.longitude
@@ -533,7 +536,7 @@ fun PlacesScreen(
                                             Text(place.name.ifBlank { "Место без названия" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text("${place.category.label}${if (place.isFavorite) " · ★ Избранное" else ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                                         }
-                                        IconButton(onClick = { selectedPlace = null }) {
+                                        IconButton(onClick = ::closePlaceDetail) {
                                             Icon(Icons.Rounded.Close, contentDescription = "Закрыть карточку места")
                                         }
                                     }
@@ -565,7 +568,7 @@ fun PlacesScreen(
                                         }
                                         androidx.compose.material3.OutlinedButton(
                                             onClick = {
-                                                selectedPlace = null
+                                                selectedPlaceId = null
                                                 editingPlace = place
                                                 editingInitialCoordinates = null
                                                 showEditor = true
@@ -754,7 +757,7 @@ fun PlacesScreen(
                             PlaceQuickChip(place, "Избранное") {
                                 scope.launch {
                                     visitLinks = withContext(Dispatchers.IO) { placeVisitStore.load() }
-                                    selectedPlace = place
+                                    selectedPlaceId = place.id
                                     showPlaceDetail = true
                                 }
                             }
@@ -768,7 +771,7 @@ fun PlacesScreen(
                             PlaceQuickChip(place, "${formatPlaceDate(lastVisitedAtByPlaceId[place.id] ?: place.createdAt)}") {
                                 scope.launch {
                                     visitLinks = withContext(Dispatchers.IO) { placeVisitStore.load() }
-                                    selectedPlace = place
+                                    selectedPlaceId = place.id
                                     showPlaceDetail = true
                                 }
                             }
@@ -796,7 +799,7 @@ fun PlacesScreen(
                             onOpen = {
                                 scope.launch {
                                     visitLinks = withContext(Dispatchers.IO) { placeVisitStore.load() }
-                                    selectedPlace = place
+                                    selectedPlaceId = place.id
                                     showPlaceDetail = true
                                 }
                             },
@@ -825,7 +828,7 @@ fun PlacesScreen(
                 showEditor = false
                 editingInitialCoordinates = null
                 reload()
-                selectedPlace = outcome.place
+                selectedPlaceId = outcome.place.id
                 showPlaceDetail = true
                 if (outcome.photosLeftBehind > 0) {
                     message = "Место сохранено, но ${outcome.photosLeftBehind} старых фото не удалось удалить. Они остались в закрытом хранилище приложения."
@@ -973,7 +976,7 @@ fun PlacesScreen(
     }
     if (showPlaceDetail) selectedPlace?.let { place ->
         PlaceDetailDialog(
-            place = (places.firstOrNull { it.id == place.id } ?: place),
+            place = place,
             repository = repository,
             visitLinks = visitLinks,
             placeVisitStore = placeVisitStore,
@@ -994,14 +997,14 @@ fun PlacesScreen(
             onDismiss = ::closePlaceDetail,
             onEdit = { latest ->
                 showPlaceDetail = false
-                selectedPlace = null
+                selectedPlaceId = null
                 editingPlace = latest
                 editingInitialCoordinates = null
                 showEditor = true
             },
             onDeleted = { outcome ->
                 showPlaceDetail = false
-                selectedPlace = null
+                selectedPlaceId = null
                 reload()
                 if (outcome.photosLeftBehind > 0) {
                     message = "Место удалено, но ${outcome.photosLeftBehind} фото не удалось удалить. Файлы остались в закрытом хранилище приложения."

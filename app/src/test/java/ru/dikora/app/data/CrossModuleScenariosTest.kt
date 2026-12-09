@@ -15,10 +15,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import ru.dikora.app.data.community.CommunityPhotoStore
+import ru.dikora.app.data.community.CommunityRepository
+import ru.dikora.app.data.community.SharedPreferencesCommunityStorage
 import ru.dikora.app.data.gear.GearCategory
 import ru.dikora.app.data.gear.GearCondition
 import ru.dikora.app.data.gear.GearDirection
 import ru.dikora.app.data.gear.GearDraft
+import ru.dikora.app.data.gear.GearFavoriteStore
 import ru.dikora.app.data.gear.GearKitDraft
 import ru.dikora.app.data.gear.GearLoadResult
 import ru.dikora.app.data.gear.GearPhotoStorage
@@ -27,18 +31,32 @@ import ru.dikora.app.data.gear.SharedPreferencesGearStorage
 import ru.dikora.app.data.journal.JournalDatabase
 import ru.dikora.app.data.journal.JournalEventDraft
 import ru.dikora.app.data.journal.JournalEventType
+import ru.dikora.app.data.journal.JournalFavoriteStore
 import ru.dikora.app.data.journal.JournalPhotoStore
 import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.data.journal.OutingKind
 import ru.dikora.app.data.journal.OutingStatus
 import ru.dikora.app.data.journal.StoredJournalPhoto
+import ru.dikora.app.data.knowledge.AssetKnowledgeCatalogProvider
+import ru.dikora.app.data.knowledge.KnowledgeRepository
+import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgeCatalogStorage
+import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgePersonalStorage
 import ru.dikora.app.data.planner.PlannerChecklistKind
+import ru.dikora.app.data.planner.PlannerFavoriteStore
 import ru.dikora.app.data.planner.PlannerLoadResult
 import ru.dikora.app.data.planner.PlannerPlanDraft
 import ru.dikora.app.data.planner.PlannerRepository
 import ru.dikora.app.data.planner.PlannerStatus
+import ru.dikora.app.data.planner.PlannerTripLinksStore
 import ru.dikora.app.data.planner.PlannerTripType
 import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
+import ru.dikora.app.data.safety.SafetyRepository
+import ru.dikora.app.data.safety.SharedPreferencesSafetyStorage
+import ru.dikora.app.data.search.GlobalSearchCoordinator
+import ru.dikora.app.data.search.GlobalSearchTarget
+import ru.dikora.app.data.weather.SharedPreferencesWeatherStorage
+import ru.dikora.app.data.weather.WeatherPhotoStore
+import ru.dikora.app.data.weather.WeatherRepository
 import java.io.File
 import java.util.UUID
 
@@ -79,6 +97,37 @@ class CrossModuleScenariosTest {
     @After
     fun tearDown() {
         if (::journalDb.isInitialized) journalDb.close()
+    }
+
+    @Test
+    fun globalSearchRefreshUsesCurrentPlaceIds() = runBlocking {
+        val places = LocalPlaceRepository(localStore, InternalPlacePhotoStorage(context))
+        val coordinator = GlobalSearchCoordinator(
+            journalRepo, JournalFavoriteStore(context), places, placeVisitStore,
+            gearRepo, GearFavoriteStore(context), plannerRepo, PlannerFavoriteStore(context),
+            PlannerTripLinksStore(context),
+            KnowledgeRepository(
+                SharedPreferencesKnowledgeCatalogStorage(context),
+                SharedPreferencesKnowledgePersonalStorage(context),
+                AssetKnowledgeCatalogProvider(context)
+            ),
+            WeatherRepository(SharedPreferencesWeatherStorage(context), WeatherPhotoStore(context)),
+            SafetyRepository(SharedPreferencesSafetyStorage(context)),
+            CommunityRepository(SharedPreferencesCommunityStorage(context), CommunityPhotoStore(context))
+        )
+        val oldPlace = PlaceEntry("old", "Тестовая переправа", "", 1000L)
+        val newPlace = oldPlace.copy(id = "new", name = "Тестовая переправа верхняя")
+        assertTrue(localStore.updatePlaces { listOf(oldPlace) } is PlaceUpdateResult.Updated)
+        val first = coordinator.search("Тестовая переправа").results
+            .single { it.target == GlobalSearchTarget.MAP_PLACE }
+        assertEquals(oldPlace.id, first.recordId)
+
+        assertTrue(localStore.updatePlaces { listOf(newPlace) } is PlaceUpdateResult.Updated)
+        coordinator.invalidate()
+
+        val refreshed = coordinator.search("Тестовая переправа").results
+            .single { it.target == GlobalSearchTarget.MAP_PLACE }
+        assertEquals(newPlace.id, refreshed.recordId)
     }
 
     @Test

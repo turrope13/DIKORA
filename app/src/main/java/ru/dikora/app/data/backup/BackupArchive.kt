@@ -1124,7 +1124,7 @@ class BackupArchiveManager(private val context: Context) {
                     if (mode == BackupRestoreMode.FULL_REPLACE) {
                         tlEditor.putString("trip_links_v1", tripLinksVal)
                     } else {
-                        val existingObj = runCatching { JSONObject(tlPrefs.getString("trip_links_v1", "{\"links\":[]}")) }.getOrDefault(JSONObject().put("links", JSONArray()))
+                        val existingObj = runCatching { JSONObject(tlPrefs.getString("trip_links_v1", null) ?: "{\"links\":[]}") }.getOrDefault(JSONObject().put("links", JSONArray()))
                         val existingArr = existingObj.optJSONArray("links") ?: JSONArray()
                         val existingOutingIds = (0 until existingArr.length()).mapNotNull { existingArr.optJSONObject(it)?.optString("outingId") }.toSet()
                         val incomingObj = runCatching { JSONObject(tripLinksVal) }.getOrDefault(JSONObject().put("links", JSONArray()))
@@ -1216,7 +1216,7 @@ class BackupArchiveManager(private val context: Context) {
                     if (mode == BackupRestoreMode.FULL_REPLACE) {
                         jgEditor.putString("outing_gear_v1", outingGearVal)
                     } else {
-                        val existingObj = runCatching { JSONObject(jgPrefs.getString("outing_gear_v1", "{\"version\":1,\"outings\":[]}")) }.getOrDefault(JSONObject().put("version", 1).put("outings", JSONArray()))
+                        val existingObj = runCatching { JSONObject(jgPrefs.getString("outing_gear_v1", null) ?: "{\"version\":1,\"outings\":[]}") }.getOrDefault(JSONObject().put("version", 1).put("outings", JSONArray()))
                         val existingArr = existingObj.optJSONArray("outings") ?: JSONArray()
                         val existingOutingIds = (0 until existingArr.length()).mapNotNull { existingArr.optJSONObject(it)?.optString("outingId") }.toSet()
                         val incomingObj = runCatching { JSONObject(outingGearVal) }.getOrDefault(JSONObject().put("version", 1).put("outings", JSONArray()))

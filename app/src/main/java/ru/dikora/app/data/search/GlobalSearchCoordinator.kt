@@ -107,10 +107,11 @@ class GlobalSearchCoordinator(
     private val communityRepository: CommunityRepository
 ) {
     private val sourceMutex = Mutex()
-    @Volatile private var cachedReads: SearchReads? = null
-    @Volatile private var sourceEpoch: Long = 0L
+    private val cacheLock = Any()
+    private var cachedReads: SearchReads? = null
+    private var sourceEpoch: Long = 0L
 
-    fun invalidate() {
+    fun invalidate() = synchronized(cacheLock) {
         sourceEpoch++
         cachedReads = null
     }
@@ -379,8 +380,10 @@ class GlobalSearchCoordinator(
     }
 
     private suspend fun readSources(forceRefresh: Boolean): SearchReads = sourceMutex.withLock {
-        if (!forceRefresh) cachedReads?.let { return@withLock it }
-        val epochAtStart = sourceEpoch
+        val epochAtStart = synchronized(cacheLock) {
+            if (!forceRefresh) cachedReads?.let { return@withLock it }
+            sourceEpoch
+        }
         val loaded = supervisorScope {
             val journal = async(Dispatchers.IO) { readJournal() }
             val places = async(Dispatchers.IO) { readPlaces() }
@@ -394,7 +397,9 @@ class GlobalSearchCoordinator(
             val community = async(Dispatchers.IO) { readCommunity() }
             SearchReads(journal.await(), places.await(), placeLinks.await(), gear.await(), planner.await(), tripLinks.await(), knowledge.await(), weather.await(), safety.await(), community.await())
         }
-        if (sourceEpoch == epochAtStart) cachedReads = loaded
+        synchronized(cacheLock) {
+            if (sourceEpoch == epochAtStart) cachedReads = loaded
+        }
         loaded
     }
 
@@ -510,12 +515,11 @@ class GlobalSearchCoordinator(
     ): GlobalSearchResult? {
         if (id.isBlank()) return null
         val safeTitle = sanitizeText(title).ifBlank { "Запись без названия" }
-        val safeFields = fields.map(::sanitizeText)
         val normalizedTitle = normalize(safeTitle)
         val relevance = when {
             normalizedTitle == query -> 0
             normalizedTitle.startsWith(query) -> 1
-            safeFields.any { normalize(it).contains(query) } -> 2
+            fields.any { normalize(sanitizeText(it)).contains(query) } -> 2
             else -> return null
         }
         return GlobalSearchResult(

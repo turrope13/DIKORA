@@ -1,5 +1,8 @@
 package ru.dikora.app.ui.map
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -13,6 +16,12 @@ import ru.dikora.app.data.GpsFixPolicy
 import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceCoordinates
 import ru.dikora.app.data.PlaceEntry
+import ru.dikora.app.data.map.OfflineMapCatalog
+import ru.dikora.app.data.map.OfflineMapState
+import ru.dikora.app.data.map.OfflineMapVerificationResult
+import java.io.File
+import java.util.Properties
+import java.util.UUID
 
 /**
  * Stage 36 MAP 4.2: Comprehensive test suite for MAP offline architecture,
@@ -23,6 +32,59 @@ import ru.dikora.app.data.PlaceEntry
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class MapOfflineModuleTest {
+
+    @Test
+    fun catalogReportsMissingOrModifiedFilesAndClearsInvalidActiveSelection() = runBlocking {
+        val (catalog, file) = registeredMap()
+        val id = file.nameWithoutExtension
+        assertEquals(id, catalog.snapshot().activeMapId)
+
+        file.appendText("добавленные байты")
+        val modified = catalog.snapshot()
+        assertNull(modified.activeMapId)
+        assertEquals(file.length(), modified.totalBytes)
+        assertEquals(OfflineMapState.OPEN_FAILED, modified.entries.single().state)
+        assertNull(catalog.fileFor(id))
+        assertTrue(catalog.activate(id).isFailure)
+
+        assertTrue(file.delete())
+        val missing = catalog.snapshot()
+        assertEquals(0L, missing.totalBytes)
+        assertEquals(OfflineMapState.OPEN_FAILED, missing.entries.single().state)
+        assertTrue(catalog.remove(id).isSuccess)
+        assertTrue(catalog.snapshot().entries.isEmpty())
+    }
+
+    @Test
+    fun verifyDetectsChangedContentWithMatchingFileLength() = runBlocking {
+        val (catalog, file) = registeredMap()
+        val result = catalog.verify(file.nameWithoutExtension)
+        assertTrue(result is OfflineMapVerificationResult.Failed)
+        assertTrue((result as OfflineMapVerificationResult.Failed).reason.contains("SHA-256"))
+        assertNull(catalog.snapshot().activeMapId)
+    }
+
+    private fun registeredMap(): Pair<OfflineMapCatalog, File> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(context.filesDir, "offline-map-catalog")
+        assertTrue(root.isDirectory || root.mkdirs())
+        val id = UUID.randomUUID().toString()
+        val file = File(root, "$id.map").apply {
+            writeBytes(OfflineMapCatalog.MAPSFORGE_MAGIC_STRING.toByteArray(Charsets.US_ASCII) + ByteArray(32))
+        }
+        val index = Properties().apply {
+            setProperty("count", "1")
+            setProperty("activeMapId", id)
+            setProperty("entry.0.id", id)
+            setProperty("entry.0.name", "Test.map")
+            setProperty("entry.0.bytes", file.length().toString())
+            setProperty("entry.0.sha256", "0".repeat(64))
+            setProperty("entry.0.imported", "1")
+            setProperty("entry.0.state", OfflineMapState.RENDERER_OPENED.name)
+        }
+        File(root, "catalog.properties").outputStream().use { index.store(it, null) }
+        return OfflineMapCatalog(context) to file
+    }
 
     @Test
     fun placeOverlayProvider_preservesStableIdsAndTitles() {

@@ -72,6 +72,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -144,22 +145,23 @@ fun GearScreen(
     var loadError by remember(repository) { mutableStateOf<String?>(null) }
     var loading by remember(repository) { mutableStateOf(true) }
     var photoBytes by remember(repository) { mutableLongStateOf(0L) }
-    var showKits by remember { mutableStateOf(false) }
-    var initialKitQuery by remember { mutableStateOf("") }
+    var showKits by rememberSaveable { mutableStateOf(false) }
+    var initialKitQuery by rememberSaveable { mutableStateOf("") }
     var editingItem by remember { mutableStateOf<GearItem?>(null) }
     var creatingItem by remember { mutableStateOf(false) }
-    var selectedItem by remember { mutableStateOf<GearItem?>(null) }
+    var selectedItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedItem = selectedItemId?.let { id -> snapshot?.items?.singleOrNull { it.id == id } }
     var editingKit by remember { mutableStateOf<GearKit?>(null) }
     var creatingKit by remember { mutableStateOf(false) }
     var deletingKit by remember { mutableStateOf<GearKit?>(null) }
-    var query by remember { mutableStateOf("") }
-    var direction by remember { mutableStateOf<GearDirection?>(null) }
-    var category by remember { mutableStateOf<GearCategory?>(null) }
-    var conditionFilter by remember { mutableStateOf<GearCondition?>(null) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var recentlyAddedOnly by remember { mutableStateOf(false) }
-    var groupByCategory by remember { mutableStateOf(false) }
-    var sort by remember { mutableStateOf(GearSort.NAME) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var direction by rememberSaveable { mutableStateOf<GearDirection?>(null) }
+    var category by rememberSaveable { mutableStateOf<GearCategory?>(null) }
+    var conditionFilter by rememberSaveable { mutableStateOf<GearCondition?>(null) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var recentlyAddedOnly by rememberSaveable { mutableStateOf(false) }
+    var groupByCategory by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(GearSort.NAME) }
     var showSortMenu by remember { mutableStateOf(false) }
     var mutationInProgress by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -224,8 +226,8 @@ fun GearScreen(
     LaunchedEffect(initialItemId, snapshot) {
         val targetId = initialItemId ?: return@LaunchedEffect
         val loaded = snapshot ?: return@LaunchedEffect
-        selectedItem = loaded.items.singleOrNull { it.id == targetId }
-        if (selectedItem == null) snackbar.showSnackbar("Предмет GEAR не найден. Данные и связи не изменены.")
+        selectedItemId = loaded.items.singleOrNull { it.id == targetId }?.id
+        if (selectedItemId == null) snackbar.showSnackbar("Предмет GEAR не найден. Данные и связи не изменены.")
         onInitialItemConsumed()
     }
     LaunchedEffect(initialKitId, snapshot) {
@@ -240,7 +242,7 @@ fun GearScreen(
         if (initialCreateRequest > 0 && snapshot != null && loadError == null) {
             showKits = false
             editingItem = null
-            selectedItem = null
+            selectedItemId = null
             creatingItem = true
             onInitialCreateConsumed()
         }
@@ -390,7 +392,7 @@ fun GearScreen(
                                             .onFailure { favoriteError = it.message ?: "Не удалось сохранить избранное." }
                                     }
                                 },
-                                onClick = { selectedItem = item }
+                                onClick = { selectedItemId = item.id }
                             )
                             Spacer(Modifier.height(DikoraTokens.spaceSmall))
                         }
@@ -448,7 +450,7 @@ fun GearScreen(
         )
     }
     if (editingItem == null && selectedItem != null) {
-        val item = selectedItem!!
+        val item = selectedItem
         GearItemDetailsDialog(
             item = item,
             kits = kits.filter { item.id in it.itemIds },
@@ -469,8 +471,8 @@ fun GearScreen(
             onMaintenanceAdded = ::reload,
             onOpenRelatedPlans = onOpenRelatedPlans,
             onOpenRelatedOuting = onOpenRelatedOuting,
-            onDismiss = { selectedItem = null },
-            onEdit = { editingItem = item; selectedItem = null },
+            onDismiss = { selectedItemId = null },
+            onEdit = { editingItem = item; selectedItemId = null },
             onDelete = {
                 runMutation({
                     val result = repository.deleteItem(item.id).getOrThrow()
@@ -478,7 +480,7 @@ fun GearScreen(
                         snackbar.showSnackbar("Удалено из комплектов: ${result.kitsUpdated.joinToString()}")
                     }
                     if (result.photosLeftBehind > 0) snackbar.showSnackbar("Фото осталось в закрытом хранилище: не удалось удалить файл.")
-                }) { selectedItem = null }
+                }) { selectedItemId = null }
             }
         )
     }

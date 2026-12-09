@@ -1,6 +1,9 @@
 package ru.dikora.app.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
@@ -142,6 +145,15 @@ class AppProductFlowsUiTest {
         assertEquals("Профиль", AppTab.PROFILE.title)
 
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun appAllowsHttpsModelDownloadAndDisablesCleartextAndSystemBackup() {
+        val app = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+        assertTrue(Manifest.permission.INTERNET in app.requestedPermissions.orEmpty())
+        val flags = checkNotNull(app.applicationInfo).flags
+        assertEquals(0, flags and ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC)
+        assertEquals(0, flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
     }
 
     @Test

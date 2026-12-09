@@ -90,6 +90,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
@@ -190,11 +191,11 @@ fun JournalScreen(
     onOpenFieldMode: (String) -> Unit = {},
     onInitialOutingBack: () -> Unit = {}
 ) {
-    val outings by repository.observeOutings().collectAsState(initial = emptyList())
+    val outings by remember(repository) { repository.observeOutings() }.collectAsState(initial = emptyList())
     val savedPlacesResult = remember(placeRepository) { placeRepository.loadPlaces() }
     val savedPlaces = (savedPlacesResult as? PlaceLoadResult.Success)?.places.orEmpty()
-    var selectedOutingId by remember { mutableStateOf<String?>(null) }
-    var initialSearchOutingId by remember { mutableStateOf<String?>(null) }
+    var selectedOutingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var initialSearchOutingId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(initialOutingId) {
         if (initialOutingId != null) {
             selectedOutingId = initialOutingId
@@ -209,7 +210,7 @@ fun JournalScreen(
         if (returnToSearch) onInitialOutingBack()
     }
     BackHandler(enabled = selectedOutingId != null, onBack = ::closeOutingDetail)
-    val openOuting by repository.observeOpenOuting().collectAsState(initial = null)
+    val openOuting by remember(repository) { repository.observeOpenOuting() }.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var gearRecordsResult by remember(journalGearRepository) { mutableStateOf<JournalGearListResult?>(null) }
@@ -1102,7 +1103,7 @@ private fun JournalDetailScreen(
     onBack: () -> Unit,
     perform: (JournalAction, (() -> Unit)?) -> Unit
 ) {
-    val detail by repository.observeOutingWithEvents(outingId).collectAsState(initial = null)
+    val detail by remember(repository, outingId) { repository.observeOutingWithEvents(outingId) }.collectAsState(initial = null)
     var editingOuting by remember { mutableStateOf(false) }
     var showFinish by remember { mutableStateOf(false) }
     var showDeleteOuting by remember { mutableStateOf(false) }

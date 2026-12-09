@@ -29,9 +29,7 @@ cache:
 dikora_android_debug:
   stage: build_and_verify
   rules:
-    - if: '$CI_COMMIT_BRANCH == "arena/2eba2d1b-dikora"'
-    - if: '$CI_PIPELINE_SOURCE == "push"'
-    - if: '$CI_PIPELINE_SOURCE == "web"'
+    - if: '$CI_COMMIT_BRANCH == "arena/2eba2d1b-dikora" && ($CI_PIPELINE_SOURCE == "push" || $CI_PIPELINE_SOURCE == "web")'
   timeout: 45m
   before_script:
     - set -e

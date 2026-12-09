@@ -38,6 +38,7 @@ data class DikoraExportAttachment(val source: DikoraExportSource, val archivePat
 
 enum class SafExportOutcome { CANCELLED, DESTINATION_SELECTED }
 
+@ConsistentCopyVisibility
 data class PreparedDikoraExport internal constructor(
     val record: DikoraExportRecord,
     internal val imageValidations: Map<String, ValidatedExportImage>

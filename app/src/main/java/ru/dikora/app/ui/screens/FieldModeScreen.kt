@@ -176,7 +176,7 @@ fun FieldModeScreen(
     onOpenWeather: (String?, String?, String?) -> Unit,
     onOpenKnowledge: (String?) -> Unit
 ) {
-    val outings by journalRepository.observeOutings().collectAsState(initial = emptyList())
+    val outings by remember(journalRepository) { journalRepository.observeOutings() }.collectAsState(initial = emptyList())
     var data by remember { mutableStateOf<FieldModeData?>(null) }
     var retry by remember { mutableStateOf(0) }
     var preciseCoordinatesVisible by remember(initialPlaceId) { mutableStateOf(false) }

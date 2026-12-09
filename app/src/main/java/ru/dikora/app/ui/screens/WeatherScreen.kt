@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -135,17 +136,17 @@ fun WeatherScreen(
     var snapshot by remember(repository) { mutableStateOf<WeatherSnapshot?>(null) }
     var loadError by remember(repository) { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }
-    var selectedLocationId by remember { mutableStateOf<String?>(null) }
-    var selectedSection by remember { mutableStateOf(WeatherSection.NOW) }
-    var search by remember { mutableStateOf("") }
-    var focusedObservationId by remember { mutableStateOf<String?>(null) }
+    var selectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSection by rememberSaveable { mutableStateOf(WeatherSection.NOW) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var focusedObservationId by rememberSaveable { mutableStateOf<String?>(null) }
     var historyFrom by remember { mutableStateOf<LocalDate?>(null) }
     var historyTo by remember { mutableStateOf<LocalDate?>(null) }
-    var historyLocationId by remember { mutableStateOf<String?>(null) }
-    var favoriteHistoryOnly by remember { mutableStateOf(false) }
+    var historyLocationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var favoriteHistoryOnly by rememberSaveable { mutableStateOf(false) }
     var historyPlaceMenu by remember { mutableStateOf(false) }
-    var outingFilter by remember { mutableStateOf(initialOutingId) }
-    var planFilter by remember { mutableStateOf(initialPlanId) }
+    var outingFilter by rememberSaveable { mutableStateOf(initialOutingId) }
+    var planFilter by rememberSaveable { mutableStateOf(initialPlanId) }
     var observationToEdit by remember { mutableStateOf<WeatherObservation?>(null) }
     var observationPhoto by remember { mutableStateOf<String?>(null) }
     var showObservationForm by remember { mutableStateOf(false) }

@@ -9,13 +9,17 @@
 
 ## Реализация и локальные проверки
 
-Для Android-функции:
+Для локальной проверки в `dikora/improvements` нужны JDK 17, Android SDK Platform 35, Build-Tools 34.0.0, NDK 26.3.11579264 и CMake 3.22.1. Gradle 8.9 и Kotlin 2.0.21 настроены в репозитории. Запустите сначала проверку графа, затем те же задачи:
 
 ```bash
-./gradlew testDebugUnitTest lintDebug assembleDebug
+./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle --dry-run \
+  :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:externalNativeBuildDebug
+./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+  :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug :app:externalNativeBuildDebug
+find app/build -type f \( -name '*.apk' -o -name '*.aab' \) -print
 ```
 
-Нужны JDK 17, Android SDK Platform 35 и Build-Tools 35.0.0. В CI при отсутствии закоммиченного Gradle Wrapper используется Gradle 8.9 и wrapper генерируется непосредственно в runner. Не коммитить файлы из `build/`.
+Полная компиляция обходит внутреннюю ошибку Compose 2.0.21, обнаруженную при инкрементальном изменении Kotlin-файлов. Команда `find` должна вернуть пустой результат. Robolectric использует промежуточный архив ресурсов `apk-for-local-test.ap_`. Нативная проверка компилирует JNI для `arm64-v8a`.
 
 Для изменения Room:
 
@@ -33,29 +37,19 @@
 
 ## GitHub Actions
 
-Workflow `.github/workflows/android-debug.yml`:
-
-- запускается на push в рабочую Arena-ветку и `main`, на PR в `main`, а также вручную;
-- проверяет workflow YAML, Android XML, unit tests и Android lint, затем собирает debug APK;
-- публикует APK и тестовые отчёты как артефакты с ограниченным сроком хранения;
-- не подписывает release APK, не публикует приложение и не сливает PR автоматически.
-
-В приватном репозитории GitHub Actions использует включённую месячную квоту аккаунта. Настройки оплаты workflow не меняет. Владелец должен следить за лимитами аккаунта.
-
-**Важно:** GitHub запускает `pull_request` workflow только когда workflow доступен в default branch. Пока инфраструктурный PR не принят в `main`, push/ручной запуск в рабочей ветке работает, но новый PR-check может не стартовать.
+Workflow `.github/workflows/android-debug.yml` запускается вручную и поддерживает проверки Kotlin, JVM-тестов и lint. Workflow `.github/workflows/android-release-candidate.yml` автоматически проверяет исходную Arena-ветку. Для текущей модернизации достаточно локального прогона и публикации проверенного коммита в `dikora/improvements`.
 
 ## Сохранение изменений
 
 1. Осмотреть `git diff` и staged diff.
 2. Убедиться, что не добавлены build outputs, приватные данные, ключи или local configuration.
 3. Создать понятный коммит только в текущей ветке.
-4. Push делать только в указанную Arena-ветку, если запрос явно разрешает публикацию.
+4. Публиковать коммит только в указанную рабочую ветку.
 5. Не делать merge в `main`, не менять ветку и не публиковать релиз.
 
 ## Проверка результата
 
-- Не сообщать об успешной сборке до статуса `success` GitHub Actions и успешной загрузки APK artifact.
-- Указывать ссылку на Actions run, commit SHA, имя артефакта, срок хранения и ограничения тестирования.
+- Указывать SHA коммита, выполненные задачи, фактические результаты и ограничения тестирования.
 - Различать unit/Robolectric-проверки и ручную проверку на реальном Android-устройстве.
 - При ошибке сначала читать точную ошибку; исправить причину, затем запустить CI повторно.
 

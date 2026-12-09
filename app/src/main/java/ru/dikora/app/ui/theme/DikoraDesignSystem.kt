@@ -1092,7 +1092,7 @@ fun DikoraBottomNavigation(
                 NavigationBarItem(
                     selected = selected,
                     onClick = { onSelectTab(tab) },
-                    icon = { Icon(tab.icon, contentDescription = tab.title) },
+                    icon = { Icon(tab.icon, contentDescription = null) },
                     label = {
                         Text(
                             tab.title,

@@ -165,7 +165,7 @@ object AiModelRegistry {
         downloadSizeBytes = 491_400_032L, // 491,400,032 bytes (~468.6 MiB / ~491.4 MB, verified from official LFS pointer)
         requiredRamBytes = 850_000_000L,   // ~850 MB active RAM (Weights + KV-Cache)
         sha256Checksum = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
-        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
         license = "Apache-2.0",
         commercialUsePermitted = true,
         description = "Компактная быстрая модель для устройств с 3–4 ГБ RAM. Поддерживает русский язык; скорость зависит от устройства."
@@ -176,10 +176,10 @@ object AiModelRegistry {
         name = "Qwen2.5-1.5B-Instruct (INT4)",
         architecture = "Qwen2ForCausalLM",
         quantizedFormat = "GGUF Q4_K_M",
-        downloadSizeBytes = 986_515_456L, // ~940 MB
+        downloadSizeBytes = 1_117_320_736L, // ~1065.6 MiB, from the official LFS pointer
         requiredRamBytes = 1_650_000_000L, // ~1.65 GB active RAM
-        sha256Checksum = "cca93b74d6e9f1681283a0ad453e9619a9a95780521e42880c5a242f2bf83f60",
-        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        sha256Checksum = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+        downloadUrl = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
         license = "Apache-2.0",
         commercialUsePermitted = true,
         description = "Продвинутая модель с глубоким пониманием сложных outdoor-инструкций. Рекомендуется для устройств от 6 ГБ RAM."

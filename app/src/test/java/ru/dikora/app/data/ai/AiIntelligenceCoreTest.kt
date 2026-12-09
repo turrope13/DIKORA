@@ -782,34 +782,19 @@ class AiIntelligenceCoreTest {
     }
 
     @Test
-    fun testInternetSearchReturnsTruthfulPricingTimestampsAndSources() {
+    fun testProductSearchPreservesBudgetAndReportsMissingPriceProvider() {
         val search = InternetSearchEngine()
+        val query = "найди катушку до 3000 рублей"
 
-        // 1. Online search with budget scenario
-        val onlineReport = search.searchProducts(
-            query = "найди катушку до 3000 рублей",
-            isOnline = true,
-            existingGear = emptyList()
-        )
-        assertFalse(onlineReport.items.isEmpty())
-        assertTrue(onlineReport.items.all { (it.priceRub ?: 0) <= 3000 })
-        val best = onlineReport.items.first()
-        assertTrue(best.priceRub != null)
-        assertTrue(best.deliveryCostRub != null)
-        assertEquals(best.priceRub!! + best.deliveryCostRub!!, best.totalPriceRub)
-        assertTrue(best.storeName.isNotBlank())
-        assertTrue(best.productUrl.startsWith("http"))
-        assertTrue(onlineReport.disclaimers.any { it.contains("Данные получены:") })
-        assertTrue(onlineReport.disclaimers.any { it.contains("без учёта доставки") })
+        val onlineReport = search.searchProducts(query, isOnline = true)
+        assertEquals(3000, onlineReport.budgetRub)
+        assertTrue(onlineReport.items.isEmpty())
+        assertTrue(onlineReport.comparisonSummary.contains("источник цен"))
 
-        // 2. Offline search reports honestly without hallucinating
-        val offlineReport = search.searchProducts(
-            query = "подбери эхолот",
-            isOnline = false,
-            existingGear = emptyList()
-        )
+        val offlineReport = search.searchProducts(query, isOnline = false)
+        assertEquals(3000, offlineReport.budgetRub)
         assertTrue(offlineReport.items.isEmpty())
-        assertTrue(offlineReport.comparisonSummary.contains("недоступен") || offlineReport.comparisonSummary.contains("офлайн"))
+        assertTrue(offlineReport.comparisonSummary.contains("офлайн"))
     }
 
     @Test

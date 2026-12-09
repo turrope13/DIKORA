@@ -66,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -137,20 +138,20 @@ fun KnowledgeScreen(
     var rawPersonalRecords by remember(repository) { mutableStateOf<List<KnowledgePersonalRecord>>(emptyList()) }
     var catalogWarning by remember(repository) { mutableStateOf<String?>(null) }
     var loadError by remember(repository) { mutableStateOf<String?>(null) }
-    var selectedArticleId by remember { mutableStateOf<String?>(null) }
+    var selectedArticleId by rememberSaveable { mutableStateOf<String?>(null) }
     var initialArticleNotice by remember { mutableStateOf<String?>(null) }
     var articleTrail by remember { mutableStateOf<List<String>>(emptyList()) }
     var articleNavigationInProgress by remember { mutableStateOf(false) }
-    var selectedSection by remember { mutableStateOf<KnowledgeBrowseSection?>(null) }
-    var query by remember { mutableStateOf("") }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var offlineOnly by remember { mutableStateOf(false) }
-    var recentOnly by remember { mutableStateOf(false) }
-    var materialTypeFilter by remember { mutableStateOf<KnowledgeMaterialType?>(null) }
-    var sourceStatusFilter by remember { mutableStateOf<KnowledgeSourceStatus?>(null) }
-    var regionQuery by remember { mutableStateOf("") }
-    var seasonQuery by remember { mutableStateOf("") }
-    var showAdvancedFilters by remember { mutableStateOf(false) }
+    var selectedSection by rememberSaveable { mutableStateOf<KnowledgeBrowseSection?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var offlineOnly by rememberSaveable { mutableStateOf(false) }
+    var recentOnly by rememberSaveable { mutableStateOf(false) }
+    var materialTypeFilter by rememberSaveable { mutableStateOf<KnowledgeMaterialType?>(null) }
+    var sourceStatusFilter by rememberSaveable { mutableStateOf<KnowledgeSourceStatus?>(null) }
+    var regionQuery by rememberSaveable { mutableStateOf("") }
+    var seasonQuery by rememberSaveable { mutableStateOf("") }
+    var showAdvancedFilters by rememberSaveable { mutableStateOf(false) }
     var showMaterialTypeMenu by remember { mutableStateOf(false) }
     var showSourceStatusMenu by remember { mutableStateOf(false) }
     val searchHistoryStore = remember(applicationContext) { KnowledgeSearchHistoryStore(applicationContext) }
@@ -162,7 +163,7 @@ fun KnowledgeScreen(
     var collectionMutationInProgress by remember { mutableStateOf(false) }
     var collectionActionMessage by remember { mutableStateOf<String?>(null) }
     var collectionActionUncertain by remember { mutableStateOf(false) }
-    var selectedCollectionId by remember { mutableStateOf<String?>(null) }
+    var selectedCollectionId by rememberSaveable { mutableStateOf<String?>(null) }
     var collectionEditorOpen by remember { mutableStateOf(false) }
     var editingCollection by remember { mutableStateOf<KnowledgeCollection?>(null) }
     var reopenAddDialogAfterCreate by remember { mutableStateOf(false) }

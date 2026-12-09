@@ -63,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -121,7 +122,7 @@ fun SafetyScreen(
     val snackbar = remember { SnackbarHostState() }
     var snapshot by remember { mutableStateOf<SafetySnapshot?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var section by remember { mutableStateOf(SafetySection.PLANS) }
+    var section by rememberSaveable { mutableStateOf(SafetySection.PLANS) }
     var planToEdit by remember { mutableStateOf<SafetyPlan?>(null) }
     var planPrefill by remember { mutableStateOf<SafetyPlanDraft?>(null) }
     var showPlanForm by remember { mutableStateOf(false) }

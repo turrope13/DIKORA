@@ -80,14 +80,19 @@ class OfflineMapCatalog(context: Context) {
     private val resolver: ContentResolver = context.applicationContext.contentResolver
     private val root = File(context.applicationContext.filesDir, "offline-map-catalog")
     private val index = File(root, "catalog.properties")
-    private val lock = Any()
     private val maxImportBytes = 2L * 1024L * 1024L * 1024L
 
     suspend fun snapshot(): OfflineMapCatalogSnapshot = withContext(Dispatchers.IO) {
-        synchronized(lock) {
+        synchronized(indexLock) {
             val data = readIndex()
-            val entries = data.entries.filter { ownedFile(it.id).isFile }
-                .sortedByDescending(OfflineMapCatalogEntry::importedAtEpochMillis)
+            val entries = data.entries.map { entry ->
+                val file = ownedFile(entry.id)
+                when {
+                    !file.isFile -> entry.copy(byteCount = 0L, state = OfflineMapState.OPEN_FAILED, stateMessage = "Локальный файл карты отсутствует.")
+                    file.length() != entry.byteCount -> entry.copy(byteCount = file.length(), state = OfflineMapState.OPEN_FAILED, stateMessage = "Размер файла изменился. Проверьте карту.")
+                    else -> entry
+                }
+            }.sortedByDescending(OfflineMapCatalogEntry::importedAtEpochMillis)
             val active = data.activeMapId?.takeIf { id ->
                 entries.any { it.id == id && (it.state == OfflineMapState.RENDERER_OPENED || it.state == OfflineMapState.RENDER_VERIFIED) }
             }
@@ -96,15 +101,15 @@ class OfflineMapCatalog(context: Context) {
     }
 
     suspend fun fileFor(id: String): File? = withContext(Dispatchers.IO) {
-        synchronized(lock) {
+        synchronized(indexLock) {
             val data = readIndex()
             data.entries.firstOrNull { it.id == id && (it.state == OfflineMapState.RENDERER_OPENED || it.state == OfflineMapState.RENDER_VERIFIED) }
-                ?.let { ownedFile(id).takeIf(File::isFile) }
+                ?.let { entry -> ownedFile(id).takeIf { it.isFile && it.length() == entry.byteCount } }
         }
     }
 
     suspend fun verify(id: String): OfflineMapVerificationResult = withContext(Dispatchers.IO) {
-        val entry = synchronized(lock) {
+        val entry = synchronized(indexLock) {
             val current = readIndex()
             val found = current.entries.firstOrNull { it.id == id }
                 ?: return@withContext OfflineMapVerificationResult.Failed(
@@ -117,9 +122,21 @@ class OfflineMapCatalog(context: Context) {
         try {
             val file = ownedFile(id)
             require(file.isFile) { "Файл карты отсутствует в локальном хранилище." }
+            require(file.length() == entry.byteCount) { "Размер файла карты изменился после импорта." }
             require(isMapsforgeHeader(file)) {
                 "Файл не содержит сигнатуру Mapsforge binary OSM. Возможно, файл повреждён или не является картой Mapsforge."
             }
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            require(digest.digest().toHex() == entry.sha256) { "Контрольная сумма SHA-256 изменилась после импорта." }
             val mapFile = MapFile(file)
             val metadata = try {
                 val info = mapFile.mapFileInfo
@@ -153,7 +170,7 @@ class OfflineMapCatalog(context: Context) {
 
                 val verifiedState = if (testRead != null) OfflineMapState.RENDER_VERIFIED else OfflineMapState.RENDERER_OPENED
                 val stateMsg = if (testRead != null) {
-                    "Mapsforge v${info.fileVersion}: заголовок и блоки данных проверены (рендеринг подтверждён)."
+                    "Mapsforge v${info.fileVersion}: прочитан заголовок и доступен тестовый блок карты."
                 } else {
                     "Mapsforge v${info.fileVersion}: заголовок прочитан, но тестовые блоки данных не вернули геометрию."
                 }
@@ -175,14 +192,14 @@ class OfflineMapCatalog(context: Context) {
             } finally {
                 mapFile.close()
             }
-            synchronized(lock) {
+            synchronized(indexLock) {
                 val latest = readIndex()
                 val updatedEntries = latest.entries.map { if (it.id == id) metadata else it }
                 writeIndex(latest.copy(entries = updatedEntries))
             }
             OfflineMapVerificationResult.Opened(metadata)
         } catch (cancelled: CancellationException) {
-            synchronized(lock) {
+            synchronized(indexLock) {
                 val latest = readIndex()
                 writeIndex(latest.copy(entries = latest.entries.map {
                     if (it.id == id) entry.copy(state = OfflineMapState.CANDIDATE, stateMessage = "Проверка отменена.") else it
@@ -194,7 +211,7 @@ class OfflineMapCatalog(context: Context) {
                 state = OfflineMapState.OPEN_FAILED,
                 stateMessage = failure.message ?: "Mapsforge не смог открыть карту."
             )
-            synchronized(lock) {
+            synchronized(indexLock) {
                 val latest = readIndex()
                 val active = latest.activeMapId.takeUnless { it == id }
                 writeIndex(latest.copy(
@@ -208,14 +225,15 @@ class OfflineMapCatalog(context: Context) {
 
     suspend fun activate(id: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            synchronized(lock) {
+            synchronized(indexLock) {
                 val data = readIndex()
                 val selected = data.entries.firstOrNull { it.id == id }
                     ?: error("Карта больше не найдена в каталоге.")
                 check(selected.state == OfflineMapState.RENDERER_OPENED || selected.state == OfflineMapState.RENDER_VERIFIED) {
                     "Сначала проверьте карту движком Mapsforge."
                 }
-                check(ownedFile(id).isFile) { "Файл карты отсутствует в локальном хранилище." }
+                val file = ownedFile(id)
+                check(file.isFile && file.length() == selected.byteCount) { "Файл карты отсутствует или изменился. Проверьте карту." }
                 writeIndex(data.copy(activeMapId = id))
             }
         }
@@ -223,7 +241,7 @@ class OfflineMapCatalog(context: Context) {
 
     suspend fun deactivate(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            synchronized(lock) {
+            synchronized(indexLock) {
                 val data = readIndex()
                 writeIndex(data.copy(activeMapId = null))
             }
@@ -232,12 +250,12 @@ class OfflineMapCatalog(context: Context) {
 
     suspend fun remove(id: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            synchronized(lock) {
+            synchronized(indexLock) {
                 require(runCatching { UUID.fromString(id) }.isSuccess) { "Некорректный идентификатор каталога." }
                 val data = readIndex()
                 require(data.entries.any { it.id == id }) { "Карта больше не найдена в локальном каталоге." }
                 val file = ownedFile(id)
-                require(file.isFile && file.delete()) { "Не удалось удалить файл из каталога карт." }
+                require(!file.exists() || (file.isFile && file.delete())) { "Не удалось удалить файл из каталога карт." }
                 writeIndex(data.copy(entries = data.entries.filterNot { it.id == id }, activeMapId = data.activeMapId.takeUnless { it == id }))
             }
         }
@@ -253,7 +271,7 @@ class OfflineMapCatalog(context: Context) {
         if (declaredSize != null && declaredSize > maxImportBytes) {
             return@withContext OfflineMapImportResult.Rejected("Файл больше допустимого лимита 2 ГиБ.")
         }
-        if (!root.exists() && !root.mkdirs()) {
+        if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) {
             return@withContext OfflineMapImportResult.Rejected("Не удалось создать локальный каталог карт.")
         }
         val availableBeforeCopy = root.usableSpace
@@ -295,11 +313,17 @@ class OfflineMapCatalog(context: Context) {
                 return@withContext OfflineMapImportResult.Rejected("Размер источника изменился или файл был прочитан не полностью.")
             }
             val id = UUID.randomUUID().toString()
-            promoteAtomically(temp, ownedFile(id))
+            val file = ownedFile(id)
             val entry = OfflineMapCatalogEntry(id, displayName, copied, digest.digest().toHex(), System.currentTimeMillis())
-            synchronized(lock) {
+            synchronized(indexLock) {
                 val latest = readIndex()
-                writeIndex(latest.copy(entries = latest.entries + entry))
+                promoteAtomically(temp, file)
+                try {
+                    writeIndex(latest.copy(entries = latest.entries + entry))
+                } catch (failure: Exception) {
+                    file.delete()
+                    throw failure
+                }
             }
             OfflineMapImportResult.Imported(entry)
         } catch (cancelled: CancellationException) {
@@ -420,6 +444,8 @@ class OfflineMapCatalog(context: Context) {
     private fun ByteArray.toHex(): String = joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
     companion object {
+        private val indexLock = Any()
+
         const val MAPSFORGE_MAGIC_STRING = "mapsforge binary OSM"
 
         /** Validates whether the given file starts with the Mapsforge binary map signature. */
