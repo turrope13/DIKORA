@@ -1167,22 +1167,25 @@ class CloudAiProvider(
         context: String,
         userApiKey: String,
         isConsentGranted: Boolean
-    ): Result<String> {
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (!modelName.endsWith(":free")) {
+            return@withContext Result.failure(IllegalStateException("DIKORA разрешает только модели с обозначением :free."))
+        }
         if (userApiKey.isBlank()) {
-            return Result.failure(IllegalStateException("Облачный API-ключ не введён."))
+            return@withContext Result.failure(IllegalStateException("Облачный API-ключ не введён."))
         }
 
         val sanitized = AiPrivacyGate.sanitizeForCloud(prompt, context, isConsentGranted)
         if (sanitized.isFailure) {
-            return Result.failure(sanitized.exceptionOrNull()!!)
+            return@withContext Result.failure(sanitized.exceptionOrNull()!!)
         }
 
         val (cleanPrompt, cleanContext) = sanitized.getOrThrow()
 
         var activeConnection: HttpURLConnection? = null
-        return try {
+        return@withContext try {
             val url = URL(providerEndpoint)
-            require(url.protocol.equals("https", ignoreCase = true)) { "Облачный API требует HTTPS." }
+            require(url.protocol.equals("https", ignoreCase = true) && url.host.equals("openrouter.ai", ignoreCase = true) && url.userInfo == null && (url.port == -1 || url.port == 443)) { "Разрешён только официальный HTTPS API OpenRouter." }
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = "POST"
@@ -1210,14 +1213,25 @@ class CloudAiProvider(
 
             val responseCode = conn.responseCode
             if (responseCode == 429) {
-                return Result.failure(IllegalStateException("Превышен бесплатный лимит запросов облачного провайдера (Rate Limit 429)."))
+                return@withContext Result.failure(IllegalStateException("Превышен бесплатный лимит запросов облачного провайдера (Rate Limit 429)."))
             } else if (responseCode == 401 || responseCode == 403) {
-                return Result.failure(IllegalStateException("Ошибка авторизации облачного API: ключ некорректен или сервис заблокирован в вашем регионе ($responseCode)."))
+                return@withContext Result.failure(IllegalStateException("Ошибка авторизации облачного API: ключ некорректен или сервис заблокирован в вашем регионе ($responseCode)."))
             } else if (responseCode != 200) {
-                return Result.failure(IllegalStateException("Сервер вернул код $responseCode."))
+                return@withContext Result.failure(IllegalStateException("Сервер вернул код $responseCode."))
             }
 
-            val responseStr = conn.inputStream.bufferedReader().use { it.readText() }
+            val responseStr = conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val result = StringBuilder()
+                val buffer = CharArray(4096)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    if (result.length + count > 262_144) throw java.io.IOException("Ответ облачного API слишком большой.")
+                    result.append(buffer, 0, count)
+                }
+                result.toString()
+            }
             val json = JSONObject(responseStr)
             val choices = json.optJSONArray("choices")
             if (choices != null && choices.length() > 0) {
