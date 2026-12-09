@@ -65,6 +65,47 @@ import java.util.zip.ZipOutputStream
 class BackupArchiveTest {
     private val context: Context get() = org.robolectric.RuntimeEnvironment.getApplication()
 
+    private fun securityTestZip(): ByteArray = ByteArrayOutputStream().also { output ->
+        ZipOutputStream(output).use { zip ->
+            zip.putNextEntry(ZipEntry("data/test.json"))
+            zip.write("{}".toByteArray())
+            zip.closeEntry()
+        }
+    }.toByteArray()
+
+    @Test fun securityAuditorAcceptsOrdinaryZip() {
+        assertTrue(ZipSecurityAuditor.audit(ByteArrayInputStream(securityTestZip())).success)
+    }
+
+    @Test fun securityAuditorRejectsTruncatedEndComment() {
+        val bytes = securityTestZip()
+        bytes[bytes.size - 2] = 4
+        assertFalse(ZipSecurityAuditor.audit(ByteArrayInputStream(bytes)).success)
+    }
+
+    @Test fun securityAuditorRejectsWrongCentralDirectorySize() {
+        val bytes = securityTestZip()
+        val offset = bytes.size - 22 + 12
+        bytes[offset] = (bytes[offset].toInt() xor 1).toByte()
+        assertFalse(ZipSecurityAuditor.audit(ByteArrayInputStream(bytes)).success)
+    }
+
+    @Test fun securityAuditorRejectsMultiDiskArchive() {
+        val bytes = securityTestZip()
+        bytes[bytes.size - 22 + 4] = 1
+        assertFalse(ZipSecurityAuditor.audit(ByteArrayInputStream(bytes)).success)
+    }
+
+    @Test fun securityAuditorRejectsOversizedZip64Record() {
+        val bytes = securityTestZip()
+        val eocd = bytes.size - 22
+        val maliciousRecord = byteArrayOf(0x50, 0x4b, 0x06, 0x06, 0, 0, 0, 0x40, 0, 0, 0, 0)
+        val changed = bytes.copyOfRange(0, eocd) + maliciousRecord + bytes.copyOfRange(eocd, bytes.size)
+        val result = ZipSecurityAuditor.audit(ByteArrayInputStream(changed))
+        assertFalse(result.success)
+        assertEquals(BackupVerificationStatus.INVALID, result.limitsStatus)
+    }
+
     @Test fun writesAndVerifiesVersionedManifestAndAllRequiredModules() {
         val manager = BackupArchiveManager(context)
         val archive = write(manager, validPlan())
