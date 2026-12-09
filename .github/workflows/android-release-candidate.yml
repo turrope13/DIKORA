@@ -107,7 +107,8 @@ jobs:
       - name: Verify Gradle task graph (ensure NO assemble or APK task is invoked)
         run: |
           echo "=== Verifying Gradle Task Graph via --dry-run ==="
-          FORBIDDEN=$(./gradlew --dry-run :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug | grep -E '(:app:assemble|:app:package(Debug|Release)$|:app:bundle(Debug|Release)$)' || true)
+          TASK_GRAPH=$(./gradlew --dry-run --console=plain :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug)
+          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package(Debug|Release)|bundle(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
           if [ -n "$FORBIDDEN" ]; then
             echo "::error title=Forbidden Task Detected::Forbidden assemble/package/bundle task in graph: $FORBIDDEN"
             exit 1
