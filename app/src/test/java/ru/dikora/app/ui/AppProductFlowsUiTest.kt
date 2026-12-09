@@ -474,7 +474,7 @@ class AppProductFlowsUiTest {
                 seasonalNotes = "Активна весной и осенью.",
                 sourceTitle = "Официальный атлас пресноводных рыб",
                 sourceUrl = null,
-                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED,
                 verifiedAt = System.currentTimeMillis(),
                 isOfflineAvailable = true,
                 catalogRevision = 1
@@ -490,7 +490,7 @@ class AppProductFlowsUiTest {
                 seasonalNotes = "Ранняя весна, поздняя осень.",
                 sourceTitle = "МЧС России",
                 sourceUrl = null,
-                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED,
                 verifiedAt = System.currentTimeMillis(),
                 isOfflineAvailable = true,
                 catalogRevision = 1
@@ -540,7 +540,7 @@ class AppProductFlowsUiTest {
                 seasonalNotes = "Активна весной и осенью.",
                 sourceTitle = "Атлас рыб",
                 sourceUrl = null,
-                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED,
                 verifiedAt = 1000L,
                 isOfflineAvailable = true,
                 catalogRevision = 1
@@ -556,7 +556,7 @@ class AppProductFlowsUiTest {
                 seasonalNotes = "Спит зимой в берлоге.",
                 sourceTitle = "Охотминимум",
                 sourceUrl = null,
-                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED,
                 verifiedAt = 1000L,
                 isOfflineAvailable = true,
                 catalogRevision = 1
@@ -572,7 +572,7 @@ class AppProductFlowsUiTest {
                 seasonalNotes = "Навигационный период.",
                 sourceTitle = "Правила ГИМС",
                 sourceUrl = null,
-                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED,
                 verifiedAt = 1000L,
                 isOfflineAvailable = true,
                 catalogRevision = 1
@@ -654,7 +654,7 @@ class AppProductFlowsUiTest {
     @Test
     fun offlineOperationWithoutInternetGuaranteed() = runBlocking {
         // Places:
-        val place = placeRepo.savePlace(PlaceDraft(id = null, name = "Офлайн точка", description = "Без интернета", createdAt = System.currentTimeMillis(), category = PlaceCategory.CAMP, latitude = 60.0, longitude = 30.0)).getOrThrow().place
+        val place = placeRepo.savePlace(PlaceDraft(id = null, name = "Офлайн точка", description = "Без интернета", createdAt = System.currentTimeMillis(), category = PlaceCategory.CAMP, latitude = 60.0, longitude = 30.0, photoFileNames = emptyList(), isFavorite = false)).getOrThrow().place
         assertNotNull(place.id)
 
         // Journal:
