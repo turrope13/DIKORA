@@ -166,13 +166,13 @@ fun KnowledgeScreen(
     var materialTypeFilter by rememberSaveable { mutableStateOf<KnowledgeMaterialType?>(null) }
     var sourceStatusFilter by rememberSaveable { mutableStateOf<KnowledgeSourceStatus?>(null) }
     var selectedRegion by rememberSaveable { mutableStateOf<KnowledgeRegion?>(null) }
-    var comparisonIds by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var comparisonIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var identifierOpen by rememberSaveable { mutableStateOf(false) }
     var comparisonOpen by rememberSaveable { mutableStateOf(false) }
     var compactCards by rememberSaveable { mutableStateOf(false) }
     val catalogueScroll = rememberLazyListState()
     fun toggleComparison(id: String) {
-        comparisonIds = ArrayList(toggleKnowledgeComparison(comparisonIds, id))
+        comparisonIds = toggleKnowledgeComparison(comparisonIds, id)
     }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     var withPhoto by rememberSaveable { mutableStateOf(false) }
