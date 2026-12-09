@@ -118,23 +118,23 @@ object DikoraPalette {
 
 object DikoraTokens {
     val pageGutter = 16.dp
-    val pageGutterCompact = 16.dp
+    val pageGutterCompact = 12.dp
     val headerGutter = 16.dp
     val spaceTight = 4.dp
     val spaceSmall = 8.dp
     val spaceMedium = 16.dp
     val spaceLarge = 20.dp
     val spaceXLarge = 28.dp
-    val controlHeight = 52.dp
+    val controlHeight = 56.dp
     val heroMinimumHeight = 236.dp
     val touchTarget = 48.dp
     val iconSmall = 18.dp
     val iconMedium = 24.dp
     val iconLarge = 28.dp
-    val cardRadius = RoundedCornerShape(20.dp)
+    val cardRadius = RoundedCornerShape(18.dp)
     val cardRadiusLarge = RoundedCornerShape(24.dp)
     val tileRadius = RoundedCornerShape(18.dp)
-    val controlRadius = RoundedCornerShape(14.dp)
+    val controlRadius = RoundedCornerShape(16.dp)
     val subtleRadius = RoundedCornerShape(12.dp)
     val heroRadius = RoundedCornerShape(24.dp)
     val pillRadius = CircleShape
@@ -150,8 +150,8 @@ fun DikoraModuleHeader(title: String, subtitle: String, icon: ImageVector, onBac
             Icon(Icons.Rounded.ArrowBack, contentDescription = "Назад")
         }
         Column(Modifier.weight(1f).padding(start = DikoraTokens.spaceTight)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.7.sp)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(DikoraTokens.iconMedium))
     }
@@ -267,7 +267,7 @@ fun DikoraEmptyState(icon: ImageVector, title: String, body: String, modifier: M
             }
             Spacer(Modifier.size(DikoraTokens.spaceSmall))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(body, modifier = Modifier.padding(top = DikoraTokens.spaceTight), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Text(body, modifier = Modifier.padding(top = DikoraTokens.spaceTight), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 }
