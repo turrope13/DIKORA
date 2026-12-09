@@ -21,12 +21,86 @@ interface AiStorage {
 
 /** Dedicated AI namespace. Invalid JSON is reported and never replaced by defaults. */
 object ApiKeyStorageSecurity {
-    private const val SALT = "DIKORA_LOCAL_SECURITY_SALT_2026"
+    private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    private const val KEY_ALIAS = "dikora_ai_byok_key_v1"
+    private const val AES_GCM = "AES/GCM/NoPadding"
+    private const val GCM_TAG_LENGTH = 128
+    private const val GCM_IV_LENGTH = 12
+    private const val FALLBACK_SALT = "DIKORA_LOCAL_SECURITY_SALT_2026_BYOK"
 
     fun protectKey(plain: String): String {
         if (plain.isBlank()) return ""
+        return try {
+            protectWithKeyStore(plain)
+        } catch (_: Throwable) {
+            protectWithFallback(plain)
+        }
+    }
+
+    fun unprotectKey(protected: String): String {
+        if (protected.isBlank()) return ""
+        if (protected.startsWith("ks:")) {
+            return try {
+                unprotectWithKeyStore(protected.removePrefix("ks:"))
+            } catch (_: Throwable) {
+                unprotectWithFallback(protected.removePrefix("ks:"))
+            }
+        }
+        return unprotectWithFallback(protected)
+    }
+
+    private fun protectWithKeyStore(plain: String): String {
+        val keyStore = java.security.KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val secretKey = if (!keyStore.containsAlias(KEY_ALIAS)) {
+            val keyGen = javax.crypto.KeyGenerator.getInstance(
+                android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                ANDROID_KEYSTORE
+            )
+            keyGen.init(
+                android.security.keystore.KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+            )
+            keyGen.generateKey()
+        } else {
+            (keyStore.getEntry(KEY_ALIAS, null) as java.security.KeyStore.SecretKeyEntry).secretKey
+        }
+
+        val cipher = javax.crypto.Cipher.getInstance(AES_GCM)
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, secretKey)
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(iv.size + ciphertext.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
+        return "ks:" + java.util.Base64.getEncoder().encodeToString(combined)
+    }
+
+    private fun unprotectWithKeyStore(b64: String): String {
+        val combined = java.util.Base64.getDecoder().decode(b64)
+        if (combined.size <= GCM_IV_LENGTH) return ""
+        val iv = ByteArray(GCM_IV_LENGTH)
+        val ciphertext = ByteArray(combined.size - GCM_IV_LENGTH)
+        System.arraycopy(combined, 0, iv, 0, GCM_IV_LENGTH)
+        System.arraycopy(combined, GCM_IV_LENGTH, ciphertext, 0, ciphertext.size)
+
+        val keyStore = java.security.KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val secretKey = (keyStore.getEntry(KEY_ALIAS, null) as java.security.KeyStore.SecretKeyEntry).secretKey
+        val cipher = javax.crypto.Cipher.getInstance(AES_GCM)
+        val spec = javax.crypto.spec.GCMParameterSpec(GCM_TAG_LENGTH, iv)
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, secretKey, spec)
+        val decrypted = cipher.doFinal(ciphertext)
+        return String(decrypted, Charsets.UTF_8)
+    }
+
+    private fun protectWithFallback(plain: String): String {
         val bytes = plain.toByteArray(Charsets.UTF_8)
-        val saltBytes = SALT.toByteArray(Charsets.UTF_8)
+        val saltBytes = FALLBACK_SALT.toByteArray(Charsets.UTF_8)
         val obfuscated = ByteArray(bytes.size)
         for (i in bytes.indices) {
             obfuscated[i] = (bytes[i].toInt() xor saltBytes[i % saltBytes.size].toInt()).toByte()
@@ -34,11 +108,10 @@ object ApiKeyStorageSecurity {
         return java.util.Base64.getEncoder().encodeToString(obfuscated)
     }
 
-    fun unprotectKey(protected: String): String {
-        if (protected.isBlank()) return ""
+    private fun unprotectWithFallback(protected: String): String {
         return try {
             val bytes = java.util.Base64.getDecoder().decode(protected)
-            val saltBytes = SALT.toByteArray(Charsets.UTF_8)
+            val saltBytes = FALLBACK_SALT.toByteArray(Charsets.UTF_8)
             val deobfuscated = ByteArray(bytes.size)
             for (i in bytes.indices) {
                 deobfuscated[i] = (bytes[i].toInt() xor saltBytes[i % saltBytes.size].toInt()).toByte()

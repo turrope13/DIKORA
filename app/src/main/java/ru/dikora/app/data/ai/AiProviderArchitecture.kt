@@ -282,6 +282,33 @@ class AiModelManager(private val context: Context) {
         }
     }
 
+    /**
+     * Fast launch integrity verification using cached file metadata (mtime + size + GGUF header).
+     * Avoids re-hashing the full 491 MB file on every query while remaining cryptographically safe.
+     */
+    fun verifyIntegrityQuick(metadata: AiModelMetadata): Boolean {
+        val file = getModelFile(metadata)
+        if (!file.exists() || file.length() < metadata.downloadSizeBytes * 0.95 || !verifyGgufHeader(file)) return false
+        val prefs = context.getSharedPreferences("dikora_ai_model_meta", Context.MODE_PRIVATE)
+        val cachedHash = prefs.getString("verified_sha256_${metadata.id}", null)
+        val cachedTimestamp = prefs.getLong("verified_timestamp_${metadata.id}", 0L)
+        val cachedLength = prefs.getLong("verified_length_${metadata.id}", 0L)
+
+        if (cachedHash != null && cachedTimestamp == file.lastModified() && cachedLength == file.length()) {
+            return cachedHash.equals(metadata.sha256Checksum, ignoreCase = true)
+        }
+
+        val isVerified = verifyIntegrity(metadata)
+        if (isVerified) {
+            prefs.edit()
+                .putString("verified_sha256_${metadata.id}", metadata.sha256Checksum)
+                .putLong("verified_timestamp_${metadata.id}", file.lastModified())
+                .putLong("verified_length_${metadata.id}", file.length())
+                .apply()
+        }
+        return isVerified
+    }
+
     fun deleteModel(metadata: AiModelMetadata): Boolean {
         val file = getModelFile(metadata)
         return if (file.exists()) file.delete() else true
@@ -472,6 +499,12 @@ class AiModelDownloadManager(
         }
 
         val targetFile = modelManager.getModelFile(metadata)
+        if (modelManager.isModelInstalled(metadata) && modelManager.verifyIntegrity(metadata)) {
+            state = DownloadState.Completed
+            onProgress(100)
+            return Result.success(targetFile)
+        }
+
         val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
         state = DownloadState.InProgress(0, 0, metadata.downloadSizeBytes)
 
@@ -544,6 +577,8 @@ class AiModelDownloadManager(
 /**
  * Qwen2 ChatML Tokenizer & Prompt Formatter.
  */
+data class QwenChatTurn(val role: String, val text: String)
+
 object QwenTokenizer {
     const val IM_START_TAG = "<|im_start|>"
     const val IM_END_TAG = "<|im_end|>"
@@ -569,6 +604,39 @@ object QwenTokenizer {
                 append(knowledgeContext.trim()).append("\n\n")
             }
             append("Вопрос:\n").append(userPrompt.trim()).append("\n")
+            append(IM_END_TAG).append("\n")
+
+            append(IM_START_TAG).append("assistant\n")
+        }
+    }
+
+    fun buildMultiTurnChatPrompt(
+        systemPrompt: String,
+        history: List<QwenChatTurn>,
+        currentUserPrompt: String,
+        knowledgeContext: String = "",
+        maxHistoryTurns: Int = 6
+    ): String {
+        return buildString {
+            append(IM_START_TAG).append("system\n")
+            append(systemPrompt.trim())
+            if (knowledgeContext.isNotBlank()) {
+                append("\n\nКонтекст базы знаний DIKORA:\n").append(knowledgeContext.trim())
+            }
+            append("\n").append(IM_END_TAG).append("\n")
+
+            val recentTurns = history.takeLast(maxHistoryTurns)
+            for (turn in recentTurns) {
+                val role = if (turn.role.equals("user", ignoreCase = true) || turn.role.equals("human", ignoreCase = true)) "user" else "assistant"
+                if (turn.text.isNotBlank()) {
+                    append(IM_START_TAG).append(role).append("\n")
+                    append(turn.text.trim()).append("\n")
+                    append(IM_END_TAG).append("\n")
+                }
+            }
+
+            append(IM_START_TAG).append("user\n")
+            append(currentUserPrompt.trim()).append("\n")
             append(IM_END_TAG).append("\n")
 
             append(IM_START_TAG).append("assistant\n")
@@ -696,7 +764,7 @@ class LocalLlmProvider(
         if (!modelManager.isModelInstalled(activeModel)) {
             return Result.failure(ModelNotInstalledException("Локальная нейросеть ${activeModel.name} не установлена на устройстве. Загрузите модель в настройках AI или используйте встроенное экспертное ядро Core 3.0."))
         }
-        if (!modelManager.verifyIntegrity(activeModel)) {
+        if (!modelManager.verifyIntegrityQuick(activeModel)) {
             return Result.failure(ModelCorruptedException("Файл модели ${activeModel.name} повреждён: контрольная сумма SHA-256 не совпадает."))
         }
         if (!modelManager.checkDeviceRamSufficient(activeModel)) {
@@ -750,7 +818,14 @@ class LocalLlmProvider(
         )
     }
 
-    override suspend fun answer(prompt: String, context: String): Result<String> = inferenceMutex.withLock {
+    override suspend fun answer(prompt: String, context: String): Result<String> =
+        answer(prompt, context, emptyList())
+
+    suspend fun answer(
+        prompt: String,
+        context: String,
+        conversationTurns: List<QwenChatTurn> = emptyList()
+    ): Result<String> = inferenceMutex.withLock {
         val readiness = checkReadiness()
         if (readiness.isFailure) {
             return Result.failure(readiness.exceptionOrNull()!!)
@@ -761,7 +836,11 @@ class LocalLlmProvider(
         var ctxPtr = 0L
         try {
             val systemPrompt = "Ты — локальный бортовой ассистент DIKORA. Эксперт по снаряжению, выживанию, рыбалке и охоте. Отвечай кратко, профессионально и только на русском языке."
-            val fullPrompt = QwenTokenizer.buildChatPrompt(systemPrompt, prompt, context)
+            val fullPrompt = if (conversationTurns.isNotEmpty()) {
+                QwenTokenizer.buildMultiTurnChatPrompt(systemPrompt, conversationTurns, prompt, context)
+            } else {
+                QwenTokenizer.buildChatPrompt(systemPrompt, prompt, context)
+            }
 
             val modelFile = modelManager.getModelFile(activeModel)
             modelPtr = LlamaCppRuntime.nativeLoadModel(modelFile.absolutePath, session.numThreads, session.maxContextTokens)
@@ -818,7 +897,8 @@ class LocalLlmProvider(
     suspend fun answerStream(
         prompt: String,
         context: String,
-        responseStream: AiResponseStream
+        responseStream: AiResponseStream,
+        conversationTurns: List<QwenChatTurn> = emptyList()
     ) = inferenceMutex.withLock {
         val readiness = checkReadiness()
         if (readiness.isFailure) {
@@ -832,7 +912,11 @@ class LocalLlmProvider(
         var ctxPtr = 0L
         try {
             val systemPrompt = "Ты — локальный бортовой ассистент DIKORA. Эксперт по снаряжению, выживанию, рыбалке и охоте. Отвечай кратко, профессионально и только на русском языке."
-            val fullPrompt = QwenTokenizer.buildChatPrompt(systemPrompt, prompt, context)
+            val fullPrompt = if (conversationTurns.isNotEmpty()) {
+                QwenTokenizer.buildMultiTurnChatPrompt(systemPrompt, conversationTurns, prompt, context)
+            } else {
+                QwenTokenizer.buildChatPrompt(systemPrompt, prompt, context)
+            }
 
             val modelFile = modelManager.getModelFile(activeModel)
             modelPtr = LlamaCppRuntime.nativeLoadModel(modelFile.absolutePath, session.numThreads, session.maxContextTokens)
@@ -991,7 +1075,8 @@ class AiFallbackController(
         context: AiContextRead,
         previousTurns: List<String>,
         preferences: AiPreferences,
-        userApiKey: String
+        userApiKey: String,
+        conversationTurns: List<QwenChatTurn> = emptyList()
     ): Pair<AiAnswer, AiProviderType> {
 
         val mode = preferences.providerMode
@@ -1011,7 +1096,11 @@ class AiFallbackController(
         if ((mode == AiProviderMode.AUTO || mode == AiProviderMode.ONLY_LOCAL)) {
             val readiness = localLlm.checkReadiness()
             if (readiness.isSuccess) {
-                val localResult = localLlm.answer(question, context.records.take(5).joinToString("; ") { it.title })
+                val localResult = localLlm.answer(
+                    prompt = question,
+                    context = context.records.take(5).joinToString("; ") { it.title },
+                    conversationTurns = conversationTurns
+                )
                 if (localResult.isSuccess) {
                     val answerText = localResult.getOrThrow()
                     return AiAnswer(

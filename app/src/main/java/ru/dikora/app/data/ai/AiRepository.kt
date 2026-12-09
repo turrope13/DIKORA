@@ -186,6 +186,10 @@ class AiRepository(
         val context = try { gateway.read(preferences, conversation.context, requested, analyzeAll = mode == AiMode.DATA, relatedModules = relatedModulesFor(requested ?: conversation.context.module)) }
         catch (error: Exception) { AiContextRead(emptyList(), listOf(error.message ?: "Не удалось прочитать разрешённые источники."), emptySet()) }
         val previous = conversation.messages.filter { it.role == AiMessageRole.USER && it.createdAt >= (conversation.contextResetAt ?: 0L) }.takeLast(5).map { it.text }
+        val chatTurns = conversation.messages
+            .filter { it.createdAt >= (conversation.contextResetAt ?: 0L) }
+            .takeLast(6)
+            .map { QwenChatTurn(role = if (it.role == AiMessageRole.USER) "user" else "assistant", text = it.text) }
 
         // 1. Internet Product & Gear Search detection
         val isGearPriceSearch = listOf("найди", "купить", "цена", "цены", "дешевле", "эхолот", "катушк", "палатк", "комплект").any { question.contains(it, true) } &&
@@ -223,7 +227,8 @@ class AiRepository(
                 context = context,
                 previousTurns = previous,
                 preferences = preferences,
-                userApiKey = preferences.userCloudApiKey
+                userApiKey = preferences.userCloudApiKey,
+                conversationTurns = chatTurns
             )
             resolvedAnswer.copy(providerAttribution = providerType, productReport = productReport)
         } else if (preferences.providerMode == AiProviderMode.ONLY_CLOUD ||
@@ -299,6 +304,100 @@ class AiRepository(
             val updated = current.copy(title = title, updatedAt = maxOf(now + 1, current.updatedAt + 1L), context = current.context, messages = current.messages + user + response)
             latest.copy(preferences = latest.preferences.copy(mode = mode), conversations = (latest.conversations.map { if (it.id == conversationId) updated else it }).sortedByDescending { it.updatedAt })
         }
+    }
+
+    suspend fun askStream(
+        conversationId: String,
+        prompt: String,
+        mode: AiMode,
+        onToken: (String) -> Unit
+    ): AiWriteResult {
+        val question = sanitizeAiText(prompt).trim()
+        require(question.isNotBlank()) { "Напиши вопрос." }
+        val before = (storage.load() as? AiLoadResult.Success)?.snapshot
+            ?: return AiWriteResult.Failure((storage.load() as? AiLoadResult.Failure)?.message ?: "Не удалось прочитать историю AI.")
+        val conversation = before.conversations.singleOrNull { it.id == conversationId }
+            ?: return AiWriteResult.Failure("Диалог AI больше не найден. Создай новый диалог.")
+        if (conversation.messages.size + 2 > AiStorage.MAX_MESSAGES_PER_CONVERSATION) {
+            return AiWriteResult.Failure("Диалог достиг лимита ${AiStorage.MAX_MESSAGES_PER_CONVERSATION} сообщений. Создай новый диалог; история не удалена.")
+        }
+        val preferences = before.preferences.copy(mode = mode)
+        val requested = engine.requestedModule(question, mode, conversation.context)
+        val context = try {
+            gateway.read(
+                preferences,
+                conversation.context,
+                requested,
+                analyzeAll = mode == AiMode.DATA,
+                relatedModules = relatedModulesFor(requested ?: conversation.context.module)
+            )
+        } catch (error: Exception) {
+            AiContextRead(emptyList(), listOf(error.message ?: "Не удалось прочитать разрешённые источники."), emptySet())
+        }
+
+        val chatTurns = conversation.messages
+            .filter { it.createdAt >= (conversation.contextResetAt ?: 0L) }
+            .takeLast(6)
+            .map { QwenChatTurn(role = if (it.role == AiMessageRole.USER) "user" else "assistant", text = it.text) }
+
+        val isLocalLlmReady = localLlmProvider != null &&
+            (preferences.providerMode == AiProviderMode.AUTO || preferences.providerMode == AiProviderMode.ONLY_LOCAL) &&
+            localLlmProvider.isReady()
+
+        if (isLocalLlmReady) {
+            val responseStream = AiResponseStream()
+            val streamBuilder = StringBuilder()
+            val streamJob = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                responseStream.tokens.collect { token ->
+                    streamBuilder.append(token)
+                    onToken(token)
+                }
+            }
+            try {
+                localLlmProvider!!.answerStream(
+                    prompt = question,
+                    context = context.records.take(5).joinToString("; ") { it.title },
+                    responseStream = responseStream,
+                    conversationTurns = chatTurns
+                )
+            } finally {
+                streamJob.cancel()
+            }
+
+            val answerText = streamBuilder.toString().trim()
+            if (answerText.isNotBlank()) {
+                val now = maxOf(System.currentTimeMillis(), conversation.contextResetAt ?: 0L)
+                val user = AiMessage(role = AiMessageRole.USER, text = question, createdAt = now)
+                val response = AiMessage(
+                    role = AiMessageRole.ASSISTANT,
+                    text = sanitizeAiText(answerText, AiStorage.MAX_MESSAGE_LENGTH),
+                    createdAt = now + 1,
+                    sources = context.records.take(AiStorage.MAX_SOURCES),
+                    evidenceSummary = "Ответ сгенерирован локальной нейросетью Qwen2.5 на устройстве (Streaming)."
+                )
+                return storage.update { latest ->
+                    val current = latest.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог удалён.")
+                    val title = if (current.messages.isEmpty()) question.take(72).ifBlank { "Диалог AI" } else current.title
+                    val updated = current.copy(
+                        title = title,
+                        updatedAt = maxOf(now + 1, current.updatedAt + 1L),
+                        context = current.context,
+                        messages = current.messages + user + response
+                    )
+                    latest.copy(
+                        preferences = latest.preferences.copy(mode = mode),
+                        conversations = (latest.conversations.map { if (it.id == conversationId) updated else it }).sortedByDescending { it.updatedAt }
+                    )
+                }
+            }
+        }
+
+        val askResult = ask(conversationId, prompt, mode)
+        if (askResult is AiWriteResult.Saved) {
+            val lastAssistantMsg = askResult.snapshot.conversations.singleOrNull { it.id == conversationId }?.messages?.lastOrNull()
+            lastAssistantMsg?.text?.let { onToken(it) }
+        }
+        return askResult
     }
 
     suspend fun runCrossAnalytics(): CrossAnalyticsReport {

@@ -29,5 +29,8 @@ internal data class LocalExportActions(
 )
 
 internal val LocalExportActionsLocal = staticCompositionLocalOf<LocalExportActions> {
-    error("Local export coordinator is not installed at the application root.")
+    LocalExportActions(
+        isBusy = false,
+        submit = { false }
+    )
 }

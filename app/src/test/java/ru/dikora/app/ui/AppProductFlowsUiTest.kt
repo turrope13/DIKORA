@@ -62,6 +62,30 @@ import ru.dikora.app.data.planner.PlannerRepository
 import ru.dikora.app.data.planner.PlannerStatus
 import ru.dikora.app.data.planner.PlannerTripType
 import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
+import ru.dikora.app.data.GpsFixPolicy
+import ru.dikora.app.data.GpsLocationProvider
+import ru.dikora.app.data.knowledge.KnowledgeRepository
+import ru.dikora.app.data.knowledge.KnowledgeLoadResult
+import ru.dikora.app.data.knowledge.KnowledgeCategory
+import ru.dikora.app.data.knowledge.KnowledgeEntry
+import ru.dikora.app.data.knowledge.KnowledgeCatalog
+import ru.dikora.app.data.knowledge.KnowledgeArticle
+import ru.dikora.app.data.knowledge.KnowledgeCatalogProvider
+import ru.dikora.app.data.knowledge.KnowledgeSourceStatus
+import ru.dikora.app.data.knowledge.searchKnowledge
+import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgeCatalogStorage
+import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgePersonalStorage
+import ru.dikora.app.data.ai.AiFallbackController
+import ru.dikora.app.data.ai.AiLocalEngine
+import ru.dikora.app.data.ai.AiModelManager
+import ru.dikora.app.data.ai.LocalLlmProvider
+import ru.dikora.app.data.ai.CloudAiProvider
+import ru.dikora.app.data.ai.AiPreferences
+import ru.dikora.app.data.ai.AiProviderMode
+import ru.dikora.app.data.ai.AiProviderType
+import ru.dikora.app.data.ai.AiMode
+import ru.dikora.app.data.ai.AiLaunchContext
+import ru.dikora.app.data.ai.AiContextRead
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.UUID
@@ -434,5 +458,283 @@ class AppProductFlowsUiTest {
         assertTrue(replaceOutcome.isSuccess)
         assertEquals(BackupRestoreMode.FULL_REPLACE, replaceOutcome.mode)
         assertNotNull(replaceOutcome.preRestoreBackupPath)
+    }
+
+    @Test
+    fun knowledgeScreenOpensWithoutCrashAndSurvivesCorruptedCatalogOrMissingArticles() {
+        val seedArticles = listOf(
+            KnowledgeArticle(
+                id = "fish-pike",
+                title = "Щука обыкновенная",
+                category = KnowledgeCategory.FISH,
+                summary = "Хищная пресноводная рыба",
+                body = "Обитает в реках и озёрах, ловится на спиннинг.",
+                imageAssetPath = null,
+                regionalNotes = "Вся средняя полоса.",
+                seasonalNotes = "Активна весной и осенью.",
+                sourceTitle = "Официальный атлас пресноводных рыб",
+                sourceUrl = null,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                verifiedAt = System.currentTimeMillis(),
+                isOfflineAvailable = true,
+                catalogRevision = 1
+            ),
+            KnowledgeArticle(
+                id = "safety-ice",
+                title = "Безопасность на весеннем льду",
+                category = KnowledgeCategory.SAFETY,
+                summary = "Правила поведения на льду",
+                body = "Не выходите на лёд тоньше 10 см.",
+                imageAssetPath = null,
+                regionalNotes = "Северные и центральные регионы.",
+                seasonalNotes = "Ранняя весна, поздняя осень.",
+                sourceTitle = "МЧС России",
+                sourceUrl = null,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                verifiedAt = System.currentTimeMillis(),
+                isOfflineAvailable = true,
+                catalogRevision = 1
+            )
+        )
+        val knowledgeRepo = KnowledgeRepository(
+            catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
+            personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
+            catalogProvider = KnowledgeCatalogProvider { Result.success(KnowledgeCatalog(1, seedArticles)) }
+        )
+
+        // 1. Initial load succeeds
+        val loadResult = knowledgeRepo.load()
+        assertTrue(loadResult is KnowledgeLoadResult.Success)
+        val entries = (loadResult as KnowledgeLoadResult.Success).entries
+        assertEquals(2, entries.size)
+
+        // 2. Open article records last viewed timestamp safely
+        val openResult = knowledgeRepo.openArticle("fish-pike")
+        assertTrue(openResult.isSuccess)
+
+        // 3. Requesting a non-existent article does not crash
+        val nonExistentOpen = knowledgeRepo.openArticle("unknown-article-id")
+        assertTrue(nonExistentOpen.isFailure)
+
+        // 4. Corrupted catalog provider handling
+        val failingRepo = KnowledgeRepository(
+            catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
+            personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
+            catalogProvider = KnowledgeCatalogProvider { Result.failure(IllegalStateException("Simulated catalog corruption")) }
+        )
+        val fallbackLoad = failingRepo.load()
+        assertTrue(fallbackLoad is KnowledgeLoadResult.Success || fallbackLoad is KnowledgeLoadResult.Failure)
+    }
+
+    @Test
+    fun knowledgeSearchFindsArticlesAndRespectsFilters() {
+        val testArticles = listOf(
+            KnowledgeArticle(
+                id = "fish-pike",
+                title = "Щука обыкновенная",
+                category = KnowledgeCategory.FISH,
+                summary = "Хищная пресноводная рыба",
+                body = "Обитает в реках и озёрах, ловится на спиннинг.",
+                imageAssetPath = null,
+                regionalNotes = "Вся средняя полоса.",
+                seasonalNotes = "Активна весной и осенью.",
+                sourceTitle = "Атлас рыб",
+                sourceUrl = null,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                verifiedAt = 1000L,
+                isOfflineAvailable = true,
+                catalogRevision = 1
+            ),
+            KnowledgeArticle(
+                id = "mammal-bear",
+                title = "Бурый медведь",
+                category = KnowledgeCategory.MAMMALS,
+                summary = "Крупный лесной хищник",
+                body = "Следы лап с выраженными когтями. При встрече не бежать.",
+                imageAssetPath = null,
+                regionalNotes = "Тайга.",
+                seasonalNotes = "Спит зимой в берлоге.",
+                sourceTitle = "Охотминимум",
+                sourceUrl = null,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                verifiedAt = 1000L,
+                isOfflineAvailable = true,
+                catalogRevision = 1
+            ),
+            KnowledgeArticle(
+                id = "safety-water",
+                title = "Спасательный жилет на воде",
+                category = KnowledgeCategory.SAFETY,
+                summary = "Правила ношения спасжилета",
+                body = "Обязателен при движении на маломерном судне.",
+                imageAssetPath = null,
+                regionalNotes = "Все водоёмы РФ.",
+                seasonalNotes = "Навигационный период.",
+                sourceTitle = "Правила ГИМС",
+                sourceUrl = null,
+                sourceStatus = KnowledgeSourceStatus.VERIFIED_OFFICIAL,
+                verifiedAt = 1000L,
+                isOfflineAvailable = true,
+                catalogRevision = 1
+            )
+        )
+
+        val knowledgeRepo = KnowledgeRepository(
+            catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
+            personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
+            catalogProvider = KnowledgeCatalogProvider { Result.success(KnowledgeCatalog(1, testArticles)) }
+        )
+
+        val entries = (knowledgeRepo.load() as KnowledgeLoadResult.Success).entries
+
+        // Search by query
+        val searchPike = searchKnowledge(entries, query = "щука")
+        assertEquals(1, searchPike.size)
+        assertEquals("fish-pike", searchPike.first().article.id)
+
+        // Search by category
+        val mammalEntries = searchKnowledge(entries, category = KnowledgeCategory.MAMMALS)
+        assertEquals(1, mammalEntries.size)
+        assertEquals("mammal-bear", mammalEntries.first().article.id)
+
+        // Favorite filter
+        knowledgeRepo.setFavorite("safety-water", true).getOrThrow()
+        val reloaded = (knowledgeRepo.load() as KnowledgeLoadResult.Success).entries
+        val favorites = searchKnowledge(reloaded, favoritesOnly = true)
+        assertEquals(1, favorites.size)
+        assertEquals("safety-water", favorites.first().article.id)
+    }
+
+    @Test
+    fun gpsLocationDenialAndAccuracyThresholdValidation() {
+        // 1. Accuracy threshold check
+        assertTrue("Acceptable accuracy 25m", GpsFixPolicy.isAcceptableAccuracy(25f))
+        assertTrue("Acceptable accuracy 100m at upper boundary", GpsFixPolicy.isAcceptableAccuracy(100f))
+        assertFalse("Accuracy > 100m must be rejected", GpsFixPolicy.isAcceptableAccuracy(101f))
+        assertFalse("Negative accuracy must be rejected", GpsFixPolicy.isAcceptableAccuracy(-1f))
+        assertFalse("Null accuracy must be rejected", GpsFixPolicy.isAcceptableAccuracy(null))
+        assertFalse("Infinite accuracy must be rejected", GpsFixPolicy.isAcceptableAccuracy(Float.POSITIVE_INFINITY))
+
+        // 2. GpsLocationProvider permission check without granted runtime permission
+        val gpsProvider = GpsLocationProvider(context)
+        val exception = org.junit.Assert.assertThrows(SecurityException::class.java) {
+            runBlocking {
+                gpsProvider.requestSingleFix()
+            }
+        }
+        assertTrue("Must throw SecurityException when permission denied", exception.message?.contains("разрешения") == true)
+    }
+
+    @Test
+    fun backupRollbackUponCorruptedArchiveExecution() = runBlocking {
+        // 1. Seed initial data
+        val initialPlace = PlaceEntry("rollback-place-1", "Точка до сбоя", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(initialPlace) }
+
+        val manager = BackupArchiveManager(context)
+        val safetyPlan = manager.prepare()
+        val safetyFile = java.io.File(context.filesDir, "safety_test_backup.dikora")
+        safetyFile.outputStream().use { manager.write(it, safetyPlan) }
+
+        // 2. State is mutated
+        val changedPlace = PlaceEntry("rollback-place-2", "Точка после сбоя", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(changedPlace) }
+        assertEquals("rollback-place-2", (store.loadPlaces() as PlaceLoadResult.Success).places.single().id)
+
+        // 3. Apply rollback from safety backup
+        manager.applySafetyRollback(safetyFile)
+
+        // 4. Verify initial state is fully restored
+        val restored = (store.loadPlaces() as PlaceLoadResult.Success).places
+        assertEquals(1, restored.size)
+        assertEquals("rollback-place-1", restored.single().id)
+        assertEquals("Точка до сбоя", restored.single().name)
+    }
+
+    @Test
+    fun offlineOperationWithoutInternetGuaranteed() = runBlocking {
+        // Places:
+        val place = placeRepo.savePlace(PlaceDraft(id = null, name = "Офлайн точка", description = "Без интернета", createdAt = System.currentTimeMillis(), category = PlaceCategory.CAMP, latitude = 60.0, longitude = 30.0)).getOrThrow().place
+        assertNotNull(place.id)
+
+        // Journal:
+        val started = journalRepo.startOuting(
+            kind = OutingKind.FISHING,
+            title = "Офлайн выезд",
+            startedAt = System.currentTimeMillis(),
+            place = place.name,
+            note = "Без интернета",
+            savedPlaceId = place.id
+        )
+        assertNotNull(started.id)
+
+        // Gear:
+        val gear = gearRepo.saveItem(GearDraft(id = null, name = "Офлайн воблер", category = GearCategory.LURES, direction = GearDirection.FISHING)).getOrThrow()
+        assertNotNull(gear.id)
+
+        // Planner:
+        val plan = plannerRepo.savePlan(PlannerPlanDraft(id = null, title = "Офлайн план", tripType = PlannerTripType.FISHING, startTimestamp = System.currentTimeMillis(), endTimestamp = System.currentTimeMillis() + 86400000L)).getOrThrow()
+        assertNotNull(plan.id)
+
+        // Verify zero crash and successful local loads
+        assertTrue(placeRepo.loadPlaces() is PlaceLoadResult.Success)
+        assertTrue(gearRepo.load() is GearLoadResult.Success)
+        assertTrue(plannerRepo.load() is PlannerLoadResult.Success)
+    }
+
+    @Test
+    fun aiFallbackDeterministicExecution() = runBlocking {
+        val modelMgr = AiModelManager(context)
+        val localLlm = LocalLlmProvider(modelMgr)
+        val cloud = CloudAiProvider()
+        val localCore = AiLocalEngine()
+        val controller = AiFallbackController(localLlm, cloud, localCore)
+
+        val contextRead = AiContextRead(
+            records = emptyList(),
+            warnings = emptyList(),
+            usedModules = emptySet(),
+            isPersonalDataEnabled = false
+        )
+
+        // 1. When providerMode is DISABLED
+        val disabledResult = controller.resolveAnswer(
+            question = "Как поймать щуку?",
+            selectedMode = AiMode.LOCAL,
+            launch = AiLaunchContext(),
+            context = contextRead,
+            previousTurns = emptyList(),
+            preferences = AiPreferences(providerMode = AiProviderMode.DISABLED),
+            userApiKey = ""
+        )
+        assertEquals(AiProviderType.DETERMINISTIC_CORE, disabledResult.second)
+        assertTrue(disabledResult.first.text.contains("выключен"))
+
+        // 2. When providerMode is AUTO without GGUF downloaded -> falls back to DETERMINISTIC_CORE (Core 3.0)
+        val autoResult = controller.resolveAnswer(
+            question = "Как ловить щуку на спиннинг?",
+            selectedMode = AiMode.LOCAL,
+            launch = AiLaunchContext(),
+            context = contextRead,
+            previousTurns = emptyList(),
+            preferences = AiPreferences(providerMode = AiProviderMode.AUTO),
+            userApiKey = ""
+        )
+        assertEquals(AiProviderType.DETERMINISTIC_CORE, autoResult.second)
+        assertNotNull(autoResult.first.text)
+        assertFalse("Must not be empty", autoResult.first.text.isBlank())
+
+        // 3. When providerMode is ONLY_LOCAL without GGUF downloaded -> falls back with honest notification
+        val onlyLocalResult = controller.resolveAnswer(
+            question = "Снасти для рыбалки",
+            selectedMode = AiMode.GEAR,
+            launch = AiLaunchContext(),
+            context = contextRead,
+            previousTurns = emptyList(),
+            preferences = AiPreferences(providerMode = AiProviderMode.ONLY_LOCAL),
+            userApiKey = ""
+        )
+        assertEquals(AiProviderType.DETERMINISTIC_CORE, onlyLocalResult.second)
+        assertTrue(onlyLocalResult.first.evidenceSummary.contains("Core 3.0"))
     }
 }

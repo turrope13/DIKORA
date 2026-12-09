@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
@@ -43,11 +44,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -96,6 +99,7 @@ fun AiAssistantScreen(
     var selectedMode by remember { mutableStateOf(AiMode.LOCAL) }
     var processing by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var streamingOutput by remember { mutableStateOf<String?>(null) }
     var showAiSettings by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<AiConversation?>(null) }
@@ -164,6 +168,7 @@ fun AiAssistantScreen(
         var targetConversationId = selectedConversationId
         question = ""
         processing = true
+        streamingOutput = ""
         activeJob = scope.launch {
             try {
                 if (targetConversationId == null) {
@@ -177,15 +182,22 @@ fun AiAssistantScreen(
                     }
                 }
                 val id = targetConversationId ?: return@launch
-                when (val result = withContext(Dispatchers.IO) { repository.ask(id, value, selectedMode) }) {
+                when (val result = withContext(Dispatchers.IO) {
+                    repository.askStream(id, value, selectedMode) { token ->
+                        scope.launch(Dispatchers.Main) {
+                            streamingOutput = (streamingOutput ?: "") + token
+                        }
+                    }
+                }) {
                     is AiWriteResult.Saved -> { snapshot = result.snapshot; error = null }
                     is AiWriteResult.Failure -> error = result.message
                 }
             } catch (cancelled: CancellationException) {
-                throw cancelled
+                // User cancelled or stopped generation
             } catch (exception: Exception) {
                 error = exception.message ?: "Локальный анализ не выполнен."
             } finally {
+                streamingOutput = null
                 processing = false
                 activeJob = null
             }
@@ -310,6 +322,7 @@ fun AiAssistantScreen(
                             AiMessageCard(
                                 message = message,
                                 onCopy = { clipboard.setText(AnnotatedString(message.text)) },
+                                onRetry = { retryText -> send(retryText) },
                                 onSource = onOpenSource,
                                 onRate = { rating -> runWrite({ repository.rateAnswer(conversation.id, message.id, rating) }) },
                                 onOpenPrivacy = { showPrivacy = true },
@@ -334,7 +347,34 @@ fun AiAssistantScreen(
                                 }
                             )
                         }
-                        if (processing) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.width(20.dp), strokeWidth = 2.dp); Text("  Идёт реальный локальный поиск…", style = MaterialTheme.typography.bodySmall) } }
+                        if (processing) {
+                            item {
+                                Card(
+                                    Modifier.fillMaxWidth(),
+                                    shape = DikoraTokens.cardRadius,
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                if (streamingOutput.isNullOrBlank()) "DIKORA AI · Локальный анализ…" else "DIKORA AI · Генерация ответа",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        if (!streamingOutput.isNullOrBlank()) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                streamingOutput.orEmpty() + " ▌",
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         item { Spacer(Modifier.height(16.dp)) }
                     }
                 }
@@ -508,7 +548,13 @@ private fun AiProviderSettingsDialog(
                 }
                 var importMessage by remember { mutableStateOf<String?>(null) }
                 var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+                var showVisionReport by remember { mutableStateOf(false) }
+                var isDownloading by remember { mutableStateOf(false) }
+                var downloadPercent by remember { mutableIntStateOf(0) }
+                var downloadJob by remember { mutableStateOf<Job?>(null) }
                 var diagnosticReport by remember { mutableStateOf<ru.dikora.app.data.ai.QwenDiagnosticReport?>(null) }
+
+                val storageBytes = remember(modelRefreshTrigger) { ru.dikora.app.data.ai.AiModelManager(context).checkAvailableStorageBytes() }
 
                 val statusText = when (modelState) {
                     is ru.dikora.app.data.ai.AiModelState.Ready -> "Статус: ✓ Готова к локальному инференсу (GGUF верифицирован)"
@@ -527,6 +573,13 @@ private fun AiProviderSettingsDialog(
                     modifier = Modifier.padding(top = 2.dp)
                 )
 
+                Text(
+                    "Свободно на накопителе: ${storageBytes / (1024 * 1024)} МБ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 1.dp)
+                )
+
                 importMessage?.let { msg ->
                     Text(
                         msg,
@@ -534,6 +587,31 @@ private fun AiProviderSettingsDialog(
                         color = MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.padding(top = 2.dp)
                     )
+                }
+
+                if (isDownloading) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        LinearProgressIndicator(
+                            progress = { downloadPercent / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Загрузка модели: $downloadPercent%", style = MaterialTheme.typography.labelSmall)
+                            TextButton(
+                                onClick = {
+                                    downloadJob?.cancel()
+                                    isDownloading = false
+                                    importMessage = "Загрузка отменена."
+                                }
+                            ) {
+                                Text("Отмена", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
                 }
 
                 Row(
@@ -576,33 +654,118 @@ private fun AiProviderSettingsDialog(
                     }
                 }
 
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    TextButton(
-                        onClick = {
-                            val modelMgr = ru.dikora.app.data.ai.AiModelManager(context)
-                            val localLlm = ru.dikora.app.data.ai.LocalLlmProvider(modelMgr)
-                            diagnosticReport = localLlm.runDiagnostics()
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Диагностика Qwen")
-                    }
-                    TextButton(
-                        onClick = {
-                            safLauncher.launch(arrayOf("*/*"))
-                        }
-                    ) {
-                        Text("Импорт GGUF (SAF)")
-                    }
-                    if (modelState is ru.dikora.app.data.ai.AiModelState.Ready) {
                         TextButton(
-                            onClick = { showDeleteConfirmDialog = true }
+                            onClick = {
+                                val modelMgr = ru.dikora.app.data.ai.AiModelManager(context)
+                                val localLlm = ru.dikora.app.data.ai.LocalLlmProvider(modelMgr)
+                                diagnosticReport = localLlm.runDiagnostics()
+                            }
                         ) {
-                            Text("Удалить модель", color = MaterialTheme.colorScheme.error)
+                            Text("Диагностика Qwen")
+                        }
+                        TextButton(
+                            onClick = {
+                                safLauncher.launch(arrayOf("*/*"))
+                            }
+                        ) {
+                            Text("Импорт (SAF)")
+                        }
+                        TextButton(
+                            onClick = { showVisionReport = true }
+                        ) {
+                            Text("Оценка Vision")
                         }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (modelState !is ru.dikora.app.data.ai.AiModelState.Ready && !isDownloading) {
+                            Button(
+                                onClick = {
+                                    isDownloading = true
+                                    downloadPercent = 0
+                                    downloadJob = scope.launch {
+                                        val modelMgr = ru.dikora.app.data.ai.AiModelManager(context)
+                                        val downloadMgr = ru.dikora.app.data.ai.AiModelDownloadManager(modelMgr)
+                                        val res = withContext(Dispatchers.IO) {
+                                            downloadMgr.downloadModel(
+                                                metadata = ru.dikora.app.data.ai.AiModelRegistry.QWEN_2_5_0_5B,
+                                                isWifiConnected = true,
+                                                allowCellular = !local.downloadOverWifiOnly
+                                            ) { pct ->
+                                                scope.launch(Dispatchers.Main) { downloadPercent = pct }
+                                            }
+                                        }
+                                        isDownloading = false
+                                        importMessage = if (res.isSuccess) {
+                                            "✓ Модель Qwen2.5 успешно загружена и верифицирована!"
+                                        } else {
+                                            "Ошибка загрузки: ${res.exceptionOrNull()?.message}"
+                                        }
+                                        modelRefreshTrigger++
+                                    }
+                                }
+                            ) {
+                                Text("Скачать модель (491 МБ)")
+                            }
+                        }
+                        if (modelState is ru.dikora.app.data.ai.AiModelState.Ready) {
+                            TextButton(
+                                onClick = { showDeleteConfirmDialog = true }
+                            ) {
+                                Text("Удалить модель", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+
+                if (showVisionReport) {
+                    val visionEvaluations = ru.dikora.app.data.ai.MobileVisionEvaluator.ALL_EVALUATIONS
+                    AlertDialog(
+                        onDismissRequest = { showVisionReport = false },
+                        title = { Text("AI Vision · Техническая оценка") },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                Text("Исследованные мобильные vision-модели:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                Spacer(Modifier.height(6.dp))
+                                visionEvaluations.forEach { eval ->
+                                    Card(
+                                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                    ) {
+                                        Column(Modifier.padding(8.dp)) {
+                                            Text(eval.modelName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                                            Text("Архитектура: ${eval.architecture}", style = MaterialTheme.typography.labelSmall)
+                                            Text("Размер: ${eval.modelSizeBytes / (1024 * 1024)} МБ · RAM: ${eval.requiredRamBytes / (1024 * 1024)} МБ", style = MaterialTheme.typography.labelSmall)
+                                            Text("Лицензия: ${eval.license}", style = MaterialTheme.typography.labelSmall)
+                                            eval.blockerReason?.let { blocker ->
+                                                Text("⚠️ Блокер: $blocker", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    "Текущий статус: Текстовая модель Qwen2.5-0.5B не содержит весов сверточного энкодера изображений. Подготовка отдельного NDK/CLIP runtime запланирована для будущих этапов.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showVisionReport = false }) { Text("Понятно") }
+                        }
+                    )
                 }
 
                 if (showDeleteConfirmDialog) {
@@ -719,6 +882,7 @@ private fun AiProviderSettingsDialog(
 private fun AiMessageCard(
     message: AiMessage,
     onCopy: () -> Unit,
+    onRetry: (String) -> Unit = {},
     onSource: (AiSource) -> Unit,
     onRate: (AiAnswerRating) -> Unit,
     onOpenPrivacy: () -> Unit = {},
@@ -730,7 +894,13 @@ private fun AiMessageCard(
 
     Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = if (user) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
-            Text(if (user) "Ты" else "DIKORA AI 2.0 · Экспертная система", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            val headerTitle = when {
+                user -> "Ты"
+                message.evidenceSummary.contains("Qwen", ignoreCase = true) -> "DIKORA AI · Qwen2.5 (On-Device)"
+                message.evidenceSummary.contains("Wikipedia", ignoreCase = true) || message.text.contains("wikipedia", ignoreCase = true) -> "DIKORA AI · Интернет-поиск (Wikipedia)"
+                else -> "DIKORA AI · Локальный эксперт Core 3.0"
+            }
+            Text(headerTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Text(message.text, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium)
 
             message.actionDraft?.let { draft ->
@@ -741,7 +911,15 @@ private fun AiMessageCard(
                 )
             }
 
-            if (!user) {
+            if (user) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onCopy) { Icon(Icons.Rounded.ContentCopy, null); Text("Копировать") }
+                    TextButton(onClick = { onRetry(message.text) }) { Icon(Icons.Rounded.Refresh, null); Text("Повторить") }
+                }
+            } else {
                 if (hasPrivacySuggestion) {
                     TextButton(onClick = onOpenPrivacy, modifier = Modifier.padding(top = 4.dp)) {
                         Icon(Icons.Rounded.Tune, null)
@@ -753,6 +931,7 @@ private fun AiMessageCard(
                 message.sources.forEach { source -> TextButton(onClick = { onSource(source) }) { Text("${source.module.label}: ${source.title}${source.detail.takeIf(String::isNotBlank)?.let { " · $it" }.orEmpty()}", maxLines = 2, overflow = TextOverflow.Ellipsis) } }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onCopy) { Icon(Icons.Rounded.ContentCopy, null); Text("Копировать") }
+                    TextButton(onClick = { onRetry(message.text) }) { Icon(Icons.Rounded.Refresh, null); Text("Повторить") }
                     TextButton(onClick = { onRate(AiAnswerRating.USEFUL) }) { Text(if (message.rating == AiAnswerRating.USEFUL) "✓ Полезно" else "Полезно") }
                     TextButton(onClick = { onRate(AiAnswerRating.NOT_USEFUL) }) { Text(if (message.rating == AiAnswerRating.NOT_USEFUL) "✓ Не помогло" else "Не помогло") }
                 }
