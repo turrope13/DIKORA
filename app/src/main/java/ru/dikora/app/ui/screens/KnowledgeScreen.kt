@@ -240,7 +240,7 @@ fun KnowledgeScreen(
             collectionLoadError = error.message ?: "Не удалось прочитать личные подборки."
         }
     }
-    fun reload() { scope.launch { runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось обновить библиотеку." } } }
+    fun reload() { scope.launch { refresh() } }
     fun mutate(action: () -> Unit, onSuccess: (() -> Unit)? = null) {
         if (mutationInProgress) return
         mutationInProgress = true
@@ -370,6 +370,8 @@ fun KnowledgeScreen(
                     articleTrail = emptyList()
                 }
                 selectedArticleId = entry.article.id
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 snackbar.showSnackbar(error.message ?: "Не удалось открыть материал.")
             } finally {
@@ -413,7 +415,8 @@ fun KnowledgeScreen(
     val hasActiveFilters = query.isNotBlank() || favoritesOnly || offlineOnly || recentOnly ||
         materialTypeFilter != null || sourceStatusFilter != null || regionQuery.isNotBlank() || seasonQuery.isNotBlank()
     val sectionEntries = if (query.isNotBlank()) allEntries else selectedSection?.let { allEntries.forBrowseSection(it) } ?: allEntries
-    val filteredEntries = searchKnowledge(
+    val filteredEntries by produceState<List<KnowledgeEntry>>(emptyList(), sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter) {
+        value = withContext(Dispatchers.Default) { searchKnowledge(
         entries = sectionEntries,
         query = query,
         category = null,
@@ -423,7 +426,8 @@ fun KnowledgeScreen(
         regionQuery = regionQuery,
         seasonQuery = seasonQuery,
         sourceStatus = sourceStatusFilter
-    )
+        ) }
+    }
     val visibleEntries = if (recentOnly) recentKnowledge(filteredEntries, 30) else filteredEntries
     val showArticleResults = selectedSection != null || hasActiveFilters
 
