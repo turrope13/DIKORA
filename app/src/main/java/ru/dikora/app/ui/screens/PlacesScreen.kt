@@ -1057,13 +1057,13 @@ private fun PlaceCard(
     onOpen: () -> Unit,
     onFavorite: () -> Unit
 ) {
-    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column {
             if (!compact) {
-                PlacePhoto(photoFile, Modifier.fillMaxWidth().height(156.dp).clickable(onClick = onOpen))
+                PlacePhoto(photoFile, Modifier.fillMaxWidth().height(196.dp).clickable(onClick = onOpen))
                 Row(Modifier.fillMaxWidth().padding(start = 15.dp, end = 8.dp, top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
-                        Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(place.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(place.category.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                     FavoritePlaceButton(place, onFavorite)
