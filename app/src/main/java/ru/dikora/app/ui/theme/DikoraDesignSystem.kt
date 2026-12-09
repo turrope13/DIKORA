@@ -389,7 +389,9 @@ fun AppHeader(title: String, subtitle: String, icon: ImageVector, onBack: () -> 
 fun AppHeader(
     modifier: Modifier = Modifier,
     onNotificationClick: (() -> Unit)? = null,
-    hasUnreadNotifications: Boolean = false
+    hasUnreadNotifications: Boolean = false,
+    actionIcon: ImageVector = Icons.Rounded.Notifications,
+    actionDescription: String = "Уведомления"
 ) {
     Row(
         modifier = modifier
@@ -413,8 +415,8 @@ fun AppHeader(
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    Icons.Rounded.Notifications,
-                    contentDescription = "Уведомления",
+                    actionIcon,
+                    contentDescription = actionDescription,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp)
                 )
