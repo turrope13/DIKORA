@@ -336,7 +336,7 @@ class AiModelManager(private val context: Context) {
             }
             return AiModelState.NotInstalled
         }
-        if (!verifyGgufHeader(file) || file.length() < metadata.downloadSizeBytes * 0.95) {
+        if (!verifyGgufHeader(file) || file.length() != metadata.downloadSizeBytes) {
             return AiModelState.Error("Файл модели повреждён или имеет некорректный формат GGUF.")
         }
         return AiModelState.Ready
@@ -417,9 +417,10 @@ class AiModelManager(private val context: Context) {
                     }
                 } ?: return@withContext Result.failure(IllegalStateException("Не удалось открыть выбранный файл через системный диалог SAF."))
 
-                if (tempFile.length() < metadata.downloadSizeBytes * 0.95) {
+                if (tempFile.length() != metadata.downloadSizeBytes) {
+                    val actualSize = tempFile.length()
                     tempFile.delete()
-                    return@withContext Result.failure(ModelCorruptedException("Размер выбранного файла (${tempFile.length()} байт) меньше требуемого (${metadata.downloadSizeBytes} байт)."))
+                    return@withContext Result.failure(ModelCorruptedException("Размер выбранного файла ($actualSize байт) не совпадает с требуемым (${metadata.downloadSizeBytes} байт)."))
                 }
 
                 if (!verifyGgufHeader(tempFile)) {
@@ -434,7 +435,6 @@ class AiModelManager(private val context: Context) {
                     return@withContext Result.failure(ModelCorruptedException("Контрольная сумма SHA-256 не совпадает (вычислен: $hash, ожидался: ${metadata.sha256Checksum}). Файл повреждён."))
                 }
 
-                if (targetFile.exists()) targetFile.delete()
                 val renamed = tempFile.renameTo(targetFile)
                 if (!renamed) {
                     tempFile.delete()
