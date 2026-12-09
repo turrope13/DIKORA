@@ -719,31 +719,41 @@ class BackupArchiveTest {
     }
 
     @Test
-    fun restoreMergeModeSucceedsAndCreatesPreRestoreSafetyBackup() = runBlocking {
+    fun restoreMergeModeBlockedFailClosedAndLeavesStateUnchanged() = runBlocking {
+        val store = LocalStore(context)
+        val initialPlace = PlaceEntry("pre-restore-place", "Исходное место", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(initialPlace) }
+
         val manager = BackupArchiveManager(context)
         val plan = validPlan()
         val archive = write(manager, plan)
 
         val result = manager.restore(ByteArrayInputStream(archive), BackupRestoreMode.MERGE_ADD_NEW)
-        assertTrue(result.isSuccess)
-        val outcome = result.getOrThrow()
-        assertTrue(outcome.isSuccess)
-        assertEquals(BackupRestoreMode.MERGE_ADD_NEW, outcome.mode)
-        assertTrue(outcome.preRestoreBackupPath != null)
-        assertTrue(java.io.File(outcome.preRestoreBackupPath!!).exists())
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("заблокировано") == true)
+
+        // Verify state is completely unchanged
+        val places = (store.loadPlaces() as PlaceLoadResult.Success).places
+        assertEquals(listOf(initialPlace), places)
     }
 
     @Test
-    fun restoreFullReplaceModeSucceeds() = runBlocking {
+    fun restoreFullReplaceModeBlockedFailClosedAndLeavesStateUnchanged() = runBlocking {
+        val store = LocalStore(context)
+        val initialPlace = PlaceEntry("pre-replace-place", "Исходное место", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(initialPlace) }
+
         val manager = BackupArchiveManager(context)
         val plan = validPlan()
         val archive = write(manager, plan)
 
         val result = manager.restore(ByteArrayInputStream(archive), BackupRestoreMode.FULL_REPLACE)
-        assertTrue(result.isSuccess)
-        val outcome = result.getOrThrow()
-        assertTrue(outcome.isSuccess)
-        assertEquals(BackupRestoreMode.FULL_REPLACE, outcome.mode)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message?.contains("заблокировано") == true)
+
+        // Verify state is completely unchanged
+        val places = (store.loadPlaces() as PlaceLoadResult.Success).places
+        assertEquals(listOf(initialPlace), places)
     }
 
     @Test
@@ -761,11 +771,15 @@ class BackupArchiveTest {
         val plan = validPlan()
         val archive = write(manager, plan)
 
-        val result1 = manager.restore(ByteArrayInputStream(archive), BackupRestoreMode.MERGE_ADD_NEW)
-        assertTrue(result1.isSuccess)
+        // Test idempotency of applyPayload directly
+        val (jsonEntries, mediaFiles) = manager.extractArchiveEntries(archive)
+        val outcome1 = manager.applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, "test-safety-1")
+        assertEquals(BackupRestoreExecutionStatus.SUCCESS, outcome1.status)
+        assertTrue(outcome1.isSuccess)
 
-        val result2 = manager.restore(ByteArrayInputStream(archive), BackupRestoreMode.MERGE_ADD_NEW)
-        assertTrue(result2.isSuccess)
+        val outcome2 = manager.applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, "test-safety-2")
+        assertEquals(BackupRestoreExecutionStatus.SUCCESS, outcome2.status)
+        assertTrue(outcome2.isSuccess)
     }
 
     @Test
@@ -839,7 +853,9 @@ class BackupArchiveTest {
         placesPhotoDir.createNewFile()
 
         val outcome = manager.applyPayload(emptyMap(), mediaFiles, BackupRestoreMode.MERGE_ADD_NEW, null)
-        assertTrue(outcome.isSuccess)
+        assertFalse(outcome.isSuccess)
+        assertTrue(outcome.isPartial)
+        assertEquals(BackupRestoreExecutionStatus.PARTIAL, outcome.status)
         assertTrue(outcome.warnings.any { it.contains("Не удалось восстановить медиафайл") })
 
         placesPhotoDir.delete()
@@ -1302,7 +1318,7 @@ class BackupArchiveTest {
     }
 
     @Test
-    fun assessRestoreSafetyValidArchivePassesGate() {
+    fun assessRestoreSafetyProductionReportBlockedBecauseCapabilitiesUnproven() {
         val manager = BackupArchiveManager(context)
         val validReport = BackupValidationReport(
             status = BackupValidationStatus.VALID,
@@ -1320,7 +1336,7 @@ class BackupArchiveTest {
             integrity = BackupIntegrityStatus.VALID,
             formatCompatibility = BackupFormatCompatibility.SUPPORTED,
             relationshipIntegrity = BackupRelationshipIntegrity.VALID,
-            restoreReadiness = BackupRestoreReadiness.READY_FOR_RESTORE,
+            restoreReadiness = BackupRestoreReadiness.BLOCKED,
             archiveStructure = BackupVerificationStatus.VALID,
             crcIntegrity = BackupVerificationStatus.VALID,
             sha256Integrity = BackupVerificationStatus.VALID,
@@ -1332,8 +1348,214 @@ class BackupArchiveTest {
         )
 
         val plan = manager.assessRestoreSafety(validReport)
+        assertEquals(PortableDataStatus.UNSUPPORTED, plan.status)
+        assertTrue(plan.reasons.any { it.contains("Staging is unavailable") })
+        assertTrue(plan.reasons.any { it.contains("Rollback is not proven") })
+        assertTrue(plan.reasons.any { it.contains("Concurrent operation guard is unavailable") })
+    }
+
+    @Test
+    fun portableRestoreGatePassesWhenAllCapabilitiesExplicitlyProven() {
+        val fullyProven = object : PortableRestoreSafetyEvidence {
+            override val stagingAvailable = true
+            override val allModulesVerified = true
+            override val allMediaVerified = true
+            override val allRelationshipsVerified = true
+            override val rollbackProven = true
+            override val exclusiveOperationGuardAvailable = true
+        }
+        val plan = PortableRestoreGate.assess(fullyProven)
         assertEquals(PortableDataStatus.COMPLETE, plan.status)
         assertTrue(plan.reasons.isEmpty())
+    }
+
+    @Test
+    fun portableRestoreGateBlocksWhenAnySingleCapabilityMissing() {
+        data class CapabilityConfig(
+            val name: String,
+            val evidence: PortableRestoreSafetyEvidence,
+            val expectedReason: String
+        )
+        val cases = listOf(
+            CapabilityConfig("staging", object : PortableRestoreSafetyEvidence {
+                override val stagingAvailable = false
+                override val allModulesVerified = true; override val allMediaVerified = true
+                override val allRelationshipsVerified = true; override val rollbackProven = true
+                override val exclusiveOperationGuardAvailable = true
+            }, "Staging is unavailable"),
+            CapabilityConfig("modules", object : PortableRestoreSafetyEvidence {
+                override val stagingAvailable = true
+                override val allModulesVerified = false; override val allMediaVerified = true
+                override val allRelationshipsVerified = true; override val rollbackProven = true
+                override val exclusiveOperationGuardAvailable = true
+            }, "Not all modules are verified"),
+            CapabilityConfig("media", object : PortableRestoreSafetyEvidence {
+                override val stagingAvailable = true
+                override val allModulesVerified = true; override val allMediaVerified = false
+                override val allRelationshipsVerified = true; override val rollbackProven = true
+                override val exclusiveOperationGuardAvailable = true
+            }, "Media verification is incomplete"),
+            CapabilityConfig("relationships", object : PortableRestoreSafetyEvidence {
+                override val stagingAvailable = true
+                override val allModulesVerified = true; override val allMediaVerified = true
+                override val allRelationshipsVerified = false; override val rollbackProven = true
+                override val exclusiveOperationGuardAvailable = true
+            }, "Relationship verification is incomplete"),
+            CapabilityConfig("rollback", object : PortableRestoreSafetyEvidence {
+                override val stagingAvailable = true
+                override val allModulesVerified = true; override val allMediaVerified = true
+                override val allRelationshipsVerified = true; override val rollbackProven = false
+                override val exclusiveOperationGuardAvailable = true
+            }, "Rollback is not proven"),
+            CapabilityConfig("exclusive guard", object : PortableRestoreSafetyEvidence {
+                override val stagingAvailable = true
+                override val allModulesVerified = true; override val allMediaVerified = true
+                override val allRelationshipsVerified = true; override val rollbackProven = true
+                override val exclusiveOperationGuardAvailable = false
+            }, "Concurrent operation guard is unavailable")
+        )
+
+        for (c in cases) {
+            val plan = PortableRestoreGate.assess(c.evidence)
+            assertEquals(PortableDataStatus.UNSUPPORTED, plan.status)
+            assertTrue("Expected reason '${c.expectedReason}' for ${c.name}, got: ${plan.reasons}",
+                plan.reasons.any { it.contains(c.expectedReason) })
+        }
+    }
+
+    @Test
+    fun mediaValidationStrictnessNotVerifiedAndPartialBlocked() {
+        val manager = BackupArchiveManager(context)
+        val notVerifiedReport = BackupValidationReport(
+            status = BackupValidationStatus.VALID_WITH_WARNINGS,
+            mediaValidation = BackupVerificationStatus.NOT_VERIFIED,
+            dataContract = BackupVerificationStatus.VALID,
+            archiveCompleteness = PortableDataStatus.COMPLETE,
+            coverage = PortableDataStatus.COMPLETE,
+            consistency = BackupConsistencyStatus.CONSISTENT
+        )
+        val plan1 = manager.assessRestoreSafety(notVerifiedReport)
+        assertTrue(plan1.reasons.any { it.contains("Media verification is incomplete") })
+
+        val partialReport = BackupValidationReport(
+            status = BackupValidationStatus.VALID_WITH_WARNINGS,
+            mediaValidation = BackupVerificationStatus.PARTIAL,
+            dataContract = BackupVerificationStatus.VALID,
+            archiveCompleteness = PortableDataStatus.COMPLETE,
+            coverage = PortableDataStatus.COMPLETE,
+            consistency = BackupConsistencyStatus.CONSISTENT
+        )
+        val plan2 = manager.assessRestoreSafety(partialReport)
+        assertTrue(plan2.reasons.any { it.contains("Media verification is incomplete") })
+    }
+
+    @Test
+    fun archiveCompletenessAndConsistencyStrictnessBlocksGate() {
+        val manager = BackupArchiveManager(context)
+        val partialCompleteness = BackupValidationReport(
+            status = BackupValidationStatus.VALID_WITH_WARNINGS,
+            archiveCompleteness = PortableDataStatus.PARTIAL,
+            coverage = PortableDataStatus.PARTIAL,
+            consistency = BackupConsistencyStatus.CONSISTENT,
+            dataContract = BackupVerificationStatus.VALID,
+            mediaValidation = BackupVerificationStatus.VALID
+        )
+        val plan1 = manager.assessRestoreSafety(partialCompleteness)
+        assertTrue(plan1.reasons.any { it.contains("Not all modules are verified") })
+
+        val bestEffortConsistency = BackupValidationReport(
+            status = BackupValidationStatus.VALID_WITH_WARNINGS,
+            archiveCompleteness = PortableDataStatus.COMPLETE,
+            coverage = PortableDataStatus.COMPLETE,
+            consistency = BackupConsistencyStatus.BEST_EFFORT,
+            dataContract = BackupVerificationStatus.VALID,
+            mediaValidation = BackupVerificationStatus.VALID
+        )
+        val plan2 = manager.assessRestoreSafety(bestEffortConsistency)
+        assertTrue(plan2.reasons.any { it.contains("Not all modules are verified") })
+    }
+
+    @Test
+    fun restoreBoundedStreamingEnforcesByteLimit() = runBlocking {
+        val destination = java.io.File(context.cacheDir, "test_bounded_spool.dikora")
+        val infiniteStream = object : java.io.InputStream() {
+            override fun read(): Int = 0x42
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                java.util.Arrays.fill(b, off, off + len, 0x42.toByte())
+                return len
+            }
+        }
+        val ex = assertThrows(IllegalStateException::class.java) {
+            BackupArchiveManager.spoolBoundedStream(infiniteStream, destination, maxBytes = 1024 * 1024)
+        }
+        assertTrue(ex.message?.contains("превышает допустимый лимит") == true)
+        assertFalse("Destination file should be deleted on limit breach", destination.exists())
+    }
+
+    @Test
+    fun restoreStreamingCancellationCleansUpTempFile() = runBlocking {
+        val destination = java.io.File(context.cacheDir, "test_cancelled_spool.dikora")
+        var bytesRead = 0
+        val cancellableStream = object : java.io.InputStream() {
+            override fun read(): Int {
+                bytesRead++
+                return 0x50
+            }
+        }
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            BackupArchiveManager.spoolBoundedStream(cancellableStream, destination, maxBytes = 1024 * 1024) {
+                if (bytesRead > 10) throw kotlinx.coroutines.CancellationException("Test cancel")
+            }
+        }
+        assertFalse("Destination file should be cleaned up on cancellation", destination.exists())
+    }
+
+    @Test
+    fun faultInjectionRollbackRestoresInitialStateAfterPartialMutation() = runBlocking {
+        val store = LocalStore(context)
+        val initialPlace = PlaceEntry("init-place-1", "Начальное место", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(initialPlace) }
+
+        val manager = BackupArchiveManager(context)
+        val safetyFile = java.io.File(context.filesDir, "test_fault_safety.dikora")
+        safetyFile.outputStream().use { manager.write(it, manager.prepare()) }
+
+        // Mutate storage partially
+        store.updatePlaces { listOf(PlaceEntry("tampered-place", "Испорченное место", "Заметка", System.currentTimeMillis())) }
+        assertEquals("tampered-place", (store.loadPlaces() as PlaceLoadResult.Success).places.single().id)
+
+        // Trigger rollback
+        manager.applySafetyRollback(safetyFile)
+
+        // Verify state is restored to initialPlace
+        val recovered = (store.loadPlaces() as PlaceLoadResult.Success).places
+        assertEquals(1, recovered.size)
+        assertEquals("init-place-1", recovered.first().id)
+        assertEquals("Начальное место", recovered.first().name)
+    }
+
+    @Test
+    fun allPublicRestoreOverloadsBlockedFailClosedWithoutStorageMutation() = runBlocking {
+        val store = LocalStore(context)
+        val initialPlace = PlaceEntry("sentinel-place", "Место часовой", "Заметка", System.currentTimeMillis())
+        store.updatePlaces { listOf(initialPlace) }
+
+        val manager = BackupArchiveManager(context)
+        val plan = validPlan()
+        val archiveBytes = write(manager, plan)
+
+        // 1. InputStream overload
+        val result1 = manager.restore(ByteArrayInputStream(archiveBytes), BackupRestoreMode.FULL_REPLACE)
+        assertTrue(result1.isFailure)
+        assertTrue(result1.exceptionOrNull()?.message?.contains("заблокировано") == true)
+
+        // 2. SAF Uri overload
+        val result2 = manager.restore(android.net.Uri.parse("content://ru.dikora.test/nonexistent"), BackupRestoreMode.MERGE_ADD_NEW)
+        assertTrue(result2.isFailure)
+
+        // State remains strictly identical
+        val placesAfter = (store.loadPlaces() as PlaceLoadResult.Success).places
+        assertEquals(listOf(initialPlace), placesAfter)
     }
 
     @Test

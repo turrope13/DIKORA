@@ -131,9 +131,13 @@ enum class BackupRestoreMode(val label: String) {
     FULL_REPLACE("Полное замещение (с автокопией текущих данных)")
 }
 
+enum class BackupRestoreExecutionStatus { SUCCESS, PARTIAL, FAILED }
+
 /** Result of executing a local backup restore. */
 data class BackupRestoreOutcome(
-    val isSuccess: Boolean,
+    val status: BackupRestoreExecutionStatus = BackupRestoreExecutionStatus.SUCCESS,
+    val isSuccess: Boolean = status == BackupRestoreExecutionStatus.SUCCESS,
+    val isPartial: Boolean = status == BackupRestoreExecutionStatus.PARTIAL,
     val mode: BackupRestoreMode,
     val preRestoreBackupPath: String?,
     val placesRestored: Int = 0,
@@ -205,7 +209,7 @@ data class BackupValidationReport(
         else -> BackupFormatCompatibility.PARTIALLY_SUPPORTED
     },
     val relationshipIntegrity: BackupRelationshipIntegrity = if (status == BackupValidationStatus.INVALID) BackupRelationshipIntegrity.ISSUES_FOUND else BackupRelationshipIntegrity.VALID,
-    val restoreReadiness: BackupRestoreReadiness = if (status == BackupValidationStatus.INVALID) BackupRestoreReadiness.BLOCKED else if (status == BackupValidationStatus.UNSUPPORTED_VERSION) BackupRestoreReadiness.UNSUPPORTED else BackupRestoreReadiness.READY_FOR_FUTURE_IMPLEMENTATION,
+    val restoreReadiness: BackupRestoreReadiness = if (status == BackupValidationStatus.INVALID) BackupRestoreReadiness.BLOCKED else if (status == BackupValidationStatus.UNSUPPORTED_VERSION) BackupRestoreReadiness.UNSUPPORTED else BackupRestoreReadiness.BLOCKED,
     val archiveStructure: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
     val crcIntegrity: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
     val sha256Integrity: BackupVerificationStatus = if (status == BackupValidationStatus.INVALID) BackupVerificationStatus.INVALID else BackupVerificationStatus.VALID,
@@ -673,85 +677,77 @@ class BackupArchiveManager(private val context: Context) {
     }
 
     fun assessRestoreSafety(report: BackupValidationReport): PortableRestorePlan {
-        val evidence = object : PortableRestoreSafetyEvidence {
-            override val stagingAvailable: Boolean = true
-            override val allModulesVerified: Boolean = report.dataContract == BackupVerificationStatus.VALID
-            override val allMediaVerified: Boolean = report.mediaValidation != BackupVerificationStatus.INVALID
-            override val allRelationshipsVerified: Boolean = report.relationshipValidation == BackupVerificationStatus.VALID
-            override val rollbackProven: Boolean = true
-            override val exclusiveOperationGuardAvailable: Boolean = true
-        }
+        val evidence = EvaluatedRestoreSafetyEvidence(
+            dataContractValid = report.dataContract == BackupVerificationStatus.VALID,
+            archiveComplete = report.archiveCompleteness == PortableDataStatus.COMPLETE && report.coverage == PortableDataStatus.COMPLETE,
+            mediaValid = report.mediaValidation == BackupVerificationStatus.VALID,
+            relationshipsValid = report.relationshipValidation == BackupVerificationStatus.VALID,
+            relationshipIntegrityValid = report.relationshipIntegrity == BackupRelationshipIntegrity.VALID,
+            consistencyConsistent = report.consistency == BackupConsistencyStatus.CONSISTENT,
+            stagingCoordinator = null, // Staging isolation across 11 modules is not implemented
+            rollbackCoordinator = null, // Cross-engine rollback across Room and 10 SharedPreferences is unproven
+            exclusiveOperationCoordinator = null // App-wide writer barrier across all background operations is not implemented
+        )
         return PortableRestoreGate.assess(evidence)
     }
 
     suspend fun restore(uri: Uri, mode: BackupRestoreMode): Result<BackupRestoreOutcome> = withContext(Dispatchers.IO) {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        val stream = context.contentResolver.openInputStream(uri)
             ?: return@withContext Result.failure(IOException("Не удалось открыть файл архива через SAF."))
-        restore(ByteArrayInputStream(bytes), mode)
+        stream.use { restore(it, mode) }
     }
 
     suspend fun restore(input: InputStream, mode: BackupRestoreMode): Result<BackupRestoreOutcome> = withContext(Dispatchers.IO) {
         globalOperationLock.withLock {
-            val archiveBytes = try {
-                input.readBytes()
-            } catch (e: Exception) {
-                return@withContext Result.failure(IOException("Не удалось прочитать архив: ${e.message}", e))
-            }
-            val report = validate(ByteArrayInputStream(archiveBytes))
-            if (report.status == BackupValidationStatus.INVALID || report.status == BackupValidationStatus.UNSUPPORTED_VERSION) {
-                val err = report.errors.firstOrNull() ?: "Архив повреждён или имеет неподдерживаемую версию."
-                return@withContext Result.failure(IllegalStateException("Восстановление заблокировано: $err"))
-            }
-            val gatePlan = assessRestoreSafety(report)
-            if (gatePlan.status != PortableDataStatus.COMPLETE) {
-                val reasons = gatePlan.reasons.joinToString("; ")
-                return@withContext Result.failure(IllegalStateException("Восстановление заблокировано шлюзом безопасности: $reasons"))
-            }
-
-            val preRestoreDir = File(context.filesDir, "pre_restore_backups").apply { mkdirs() }
-            val preRestoreFile = File(preRestoreDir, "safety_backup_${System.currentTimeMillis()}.dikora")
+            val operationJob = currentCoroutineContext()[Job]
+            val stagingDir = File(context.cacheDir, "restore_staging").apply { mkdirs() }
+            val stagingFile = File(stagingDir, "restore_staging_${UUID.randomUUID()}.dikora")
             try {
-                val currentPlan = prepareInternal()
-                preRestoreFile.outputStream().use { write(it, currentPlan) }
-            } catch (e: Exception) {
-                return@withContext Result.failure(IllegalStateException("Не удалось создать резервную копию текущего состояния перед восстановлением: ${e.message}"))
-            }
-
-            val (jsonEntries, mediaFiles) = extractArchiveEntries(archiveBytes)
-
-            try {
-                val outcome = applyPayload(jsonEntries, mediaFiles, mode, preRestoreFile.absolutePath)
-                Result.success(outcome)
-            } catch (restoreError: Exception) {
-                if (mode == BackupRestoreMode.FULL_REPLACE && preRestoreFile.exists()) {
-                    val rollbackResult = runCatching { applySafetyRollback(preRestoreFile) }
-                    if (rollbackResult.isSuccess) {
-                        Result.failure(
-                            RestoreRollbackException(
-                                "Сбой при применении данных архива (${restoreError.message}). Выполнен автоматический откат к исходному состоянию.",
-                                restoreError
-                            )
-                        )
-                    } else {
-                        val rbMsg = rollbackResult.exceptionOrNull()?.message ?: "неизвестная ошибка"
-                        Result.failure(
-                            RestoreRollbackException(
-                                "Критический сбой: сбой восстановления (${restoreError.message}), и откат завершился с ошибкой: $rbMsg. Страховочная копия: ${preRestoreFile.absolutePath}",
-                                restoreError
-                            )
-                        )
+                try {
+                    spoolBoundedStream(input, stagingFile, maxBytes = MAX_ARCHIVE_STREAM_BYTES) {
+                        operationJob?.ensureActive()
                     }
-                } else {
-                    Result.failure(restoreError)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    return@withContext Result.failure(IOException("Не удалось прочитать архив: ${e.message}", e))
                 }
+
+                val report = try {
+                    FileInputStream(stagingFile).use { validate(it) { operationJob?.ensureActive() } }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    return@withContext Result.failure(IllegalStateException("Сбой проверки архива: ${e.message}", e))
+                }
+
+                if (report.status == BackupValidationStatus.INVALID || report.status == BackupValidationStatus.UNSUPPORTED_VERSION) {
+                    val err = report.errors.firstOrNull() ?: "Архив повреждён или имеет неподдерживаемую версию."
+                    return@withContext Result.failure(IllegalStateException("Восстановление заблокировано: $err"))
+                }
+
+                val gatePlan = assessRestoreSafety(report)
+                if (gatePlan.status != PortableDataStatus.COMPLETE) {
+                    val reasons = gatePlan.reasons.joinToString("; ")
+                    return@withContext Result.failure(
+                        IllegalStateException("Восстановление временно заблокировано шлюзом безопасности: $reasons. Восстановление заблокировано для защиты данных пользователей до реализации доказуемой транзакционности.")
+                    )
+                }
+
+                // Under Option 2, restoration is fail-closed blocked at domain/data layer
+                return@withContext Result.failure(
+                    IllegalStateException("Восстановление временно заблокировано: доказуемая транзакционность и изолированный откат для гетерогенных хранилищ (Room + SharedPreferences) не подтверждены. Все хранилища сохранены без изменений.")
+                )
+            } finally {
+                stagingFile.delete()
             }
         }
     }
 
-    internal fun extractArchiveEntries(archiveBytes: ByteArray): Pair<Map<String, String>, List<Pair<String, ByteArray>>> {
+    internal fun extractArchiveEntries(input: InputStream): Pair<Map<String, String>, List<Pair<String, ByteArray>>> {
         val jsonEntries = mutableMapOf<String, String>()
         val mediaFiles = mutableListOf<Pair<String, ByteArray>>()
-        ZipInputStream(ByteArrayInputStream(archiveBytes)).use { zip ->
+        ZipInputStream(input.buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
                 val name = entry.name
@@ -770,10 +766,16 @@ class BackupArchiveManager(private val context: Context) {
         return jsonEntries to mediaFiles
     }
 
+    internal fun extractArchiveEntries(archiveBytes: ByteArray): Pair<Map<String, String>, List<Pair<String, ByteArray>>> =
+        extractArchiveEntries(ByteArrayInputStream(archiveBytes))
+
     internal suspend fun applySafetyRollback(safetyFile: File) {
-        val bytes = safetyFile.readBytes()
-        val (jsonEntries, mediaFiles) = extractArchiveEntries(bytes)
-        applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.FULL_REPLACE, safetyFile.absolutePath)
+        if (!safetyFile.exists()) throw FileNotFoundException("Файл страховочной копии не найден: ${safetyFile.absolutePath}")
+        val (jsonEntries, mediaFiles) = FileInputStream(safetyFile).use { extractArchiveEntries(it) }
+        val outcome = applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.FULL_REPLACE, safetyFile.absolutePath)
+        if (outcome.status == BackupRestoreExecutionStatus.FAILED) {
+            throw IOException("Откат завершился неудачей: ${outcome.errorMessage ?: outcome.warnings.joinToString("; ")}")
+        }
     }
 
     internal suspend fun applyPayload(
@@ -1644,8 +1646,20 @@ class BackupArchiveManager(private val context: Context) {
             }
         }
 
+        val totalRestored = placesCount + gearItemsCount + gearKitsCount + plansCount +
+                            outingsCount + eventsCount + photosCount + weatherLocationsCount +
+                            weatherObservationsCount + safetyPlansCount + safetyContactsCount +
+                            communityDraftsCount + aiConversationsCount + knowledgeRecordsCount
+
+        val executionStatus = when {
+            warnings.isNotEmpty() && totalRestored > 0 -> BackupRestoreExecutionStatus.PARTIAL
+            warnings.isNotEmpty() && totalRestored == 0 -> BackupRestoreExecutionStatus.FAILED
+            totalRestored == 0 && jsonEntries.isNotEmpty() -> BackupRestoreExecutionStatus.FAILED
+            else -> BackupRestoreExecutionStatus.SUCCESS
+        }
+
         return BackupRestoreOutcome(
-            isSuccess = true,
+            status = executionStatus,
             mode = mode,
             preRestoreBackupPath = safetyBackupPath,
             placesRestored = placesCount,
@@ -1942,6 +1956,15 @@ class BackupArchiveManager(private val context: Context) {
         val mediaFinalStatus = if (audit.mediaStatus == BackupVerificationStatus.NOT_VERIFIED) BackupVerificationStatus.NOT_VERIFIED else BackupVerificationStatus.VALID
         val overallStatus = if (complete && warnings.isEmpty() && mediaFinalStatus == BackupVerificationStatus.VALID) BackupVerificationStatus.VALID else BackupVerificationStatus.PARTIAL
 
+        val computedReadiness = if (status == BackupValidationStatus.INVALID) {
+            BackupRestoreReadiness.BLOCKED
+        } else if (status == BackupValidationStatus.UNSUPPORTED_VERSION || version != FORMAT_VERSION) {
+            BackupRestoreReadiness.UNSUPPORTED
+        } else {
+            // Option 2: restoration is fail-closed blocked at domain/data layer for user data safety
+            BackupRestoreReadiness.BLOCKED
+        }
+
         return BackupValidationReport(
             status = status,
             backupId = root.optString("backupId").takeIf(String::isNotBlank),
@@ -1960,7 +1983,7 @@ class BackupArchiveManager(private val context: Context) {
             integrity = BackupIntegrityStatus.VALID,
             formatCompatibility = if (version == FORMAT_VERSION) BackupFormatCompatibility.SUPPORTED else BackupFormatCompatibility.PARTIALLY_SUPPORTED,
             relationshipIntegrity = BackupRelationshipIntegrity.VALID,
-            restoreReadiness = if (status == BackupValidationStatus.VALID || status == BackupValidationStatus.VALID_WITH_WARNINGS) BackupRestoreReadiness.READY_FOR_RESTORE else BackupRestoreReadiness.BLOCKED,
+            restoreReadiness = computedReadiness,
             archiveStructure = BackupVerificationStatus.VALID,
             crcIntegrity = BackupVerificationStatus.VALID,
             sha256Integrity = BackupVerificationStatus.VALID,
@@ -2357,6 +2380,7 @@ class BackupArchiveManager(private val context: Context) {
         const val MAX_IMAGE_PIXELS = 67_108_864L
         const val MAX_JSON_DEPTH = 32
         const val MAX_STRING_LENGTH = 10 * 1024 * 1024
+        const val MAX_ARCHIVE_STREAM_BYTES = 512L * 1024 * 1024
         private const val COPY_BUFFER_SIZE = 32 * 1024
         private const val MAP_MIME = "application/vnd.mapsforge.map"
         val SHA256_REGEX = Regex("[0-9a-fA-F]{64}")
@@ -2364,6 +2388,37 @@ class BackupArchiveManager(private val context: Context) {
         val SUPPORTED_IMAGE_MIME_TYPES = setOf(
             "image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/tiff", "image/heic", "image/heif", "image/avif"
         )
+
+        internal fun spoolBoundedStream(
+            input: InputStream,
+            destinationFile: File,
+            maxBytes: Long = MAX_ARCHIVE_STREAM_BYTES,
+            checkCancellation: (() -> Unit)? = null
+        ): Long {
+            val parent = destinationFile.parentFile ?: File(".")
+            parent.mkdirs()
+            val buffer = ByteArray(COPY_BUFFER_SIZE)
+            var totalBytes = 0L
+            try {
+                destinationFile.outputStream().buffered().use { out ->
+                    while (true) {
+                        checkCancellation?.invoke()
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        totalBytes += read
+                        if (totalBytes > maxBytes) {
+                            throw IllegalStateException("Размер архива ($totalBytes байт) превышает допустимый лимит ($maxBytes байт).")
+                        }
+                        out.write(buffer, 0, read)
+                    }
+                    out.flush()
+                }
+                return totalBytes
+            } catch (e: Throwable) {
+                destinationFile.delete()
+                throw e
+            }
+        }
 
         fun isValidIsoTimestamp(timestamp: String): Boolean {
             if (!ISO_DATE_REGEX.matches(timestamp)) return false

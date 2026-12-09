@@ -38,6 +38,7 @@ import ru.dikora.app.data.backup.BackupValidationReport
 import ru.dikora.app.data.backup.BackupValidationStatus
 import ru.dikora.app.data.backup.BackupRestoreMode
 import ru.dikora.app.data.backup.BackupRestoreOutcome
+import ru.dikora.app.data.backup.BackupRestoreExecutionStatus
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material.icons.Icons
@@ -103,20 +104,30 @@ internal fun BackupCenterSection() {
 
     fun executeRestore(uri: Uri, mode: BackupRestoreMode) {
         busy = true
-        status = "Проверяем архив и подготавливаем страховочную копию…"
+        status = "Проверяем архив и шлюз безопасности…"
         scope.launch {
             try {
                 val result = manager.restore(uri, mode)
                 if (result.isSuccess) {
                     val outcome = result.getOrThrow()
                     val backupNotice = outcome.preRestoreBackupPath?.let { "Автокопия: ${File(it).name}. " } ?: ""
-                    status = "Восстановление успешно завершено: ${outcome.journalOutingsRestored} выездов, " +
-                             "${outcome.placesRestored} мест, ${outcome.gearItemsRestored} предметов снаряжения, " +
-                             "${outcome.plannerPlansRestored} планов, погода (${outcome.weatherLocationsRestored}/${outcome.weatherObservationsRestored}), " +
-                             "безопасность (${outcome.safetyPlansRestored}/${outcome.safetyContactsRestored}), " +
-                             "${outcome.communityDraftsRestored} черновиков, ${outcome.aiConversationsRestored} диалогов AI, " +
-                             "${outcome.knowledgeRecordsRestored} заметок знаний, ${outcome.photosRestored} фото. $backupNotice"
-                    addHistory("${Date()} · восстановлено ${mode.name}: ${outcome.journalOutingsRestored} выездов, ${outcome.placesRestored} мест, 11 модулей")
+                    status = when (outcome.status) {
+                        ru.dikora.app.data.backup.BackupRestoreExecutionStatus.SUCCESS -> {
+                            "Восстановление успешно завершено: ${outcome.journalOutingsRestored} выездов, " +
+                            "${outcome.placesRestored} мест, ${outcome.gearItemsRestored} предметов снаряжения, " +
+                            "${outcome.plannerPlansRestored} планов, погода (${outcome.weatherLocationsRestored}/${outcome.weatherObservationsRestored}), " +
+                            "безопасность (${outcome.safetyPlansRestored}/${outcome.safetyContactsRestored}), " +
+                            "${outcome.communityDraftsRestored} черновиков, ${outcome.aiConversationsRestored} диалогов AI, " +
+                            "${outcome.knowledgeRecordsRestored} заметок знаний, ${outcome.photosRestored} фото. $backupNotice"
+                        }
+                        ru.dikora.app.data.backup.BackupRestoreExecutionStatus.PARTIAL -> {
+                            "Восстановление завершено частично (есть предупреждения/пропущенные данные): ${outcome.warnings.joinToString("; ")}. $backupNotice"
+                        }
+                        ru.dikora.app.data.backup.BackupRestoreExecutionStatus.FAILED -> {
+                            "Восстановление не удалось: ${outcome.errorMessage ?: outcome.warnings.joinToString("; ")}. $backupNotice"
+                        }
+                    }
+                    addHistory("${Date()} · восстановление ${outcome.status} (${mode.name})")
                 } else {
                     val err = result.exceptionOrNull()?.message ?: "неизвестная ошибка"
                     status = "Восстановление отклонено: $err"
@@ -206,17 +217,17 @@ internal fun BackupCenterSection() {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
-                    enabled = !busy,
+                    enabled = false,
                     onClick = { restoreLauncher.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Восстановить из архива (с предпроверкой)")
+                    Text("Восстановить из архива (временно отключено)")
                 }
             }
-            Text("Восстановление защищено: архив проходит глубокую проверку валидности (структура ZIP, SHA-256, контракты модулей). Перед изменением локальных данных автоматически создаётся страховочная копия текущего состояния.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text("Восстановление временно заблокировано шлюзом безопасности: доказуемая мультихранилищная транзакционность (Room + SharedPreferences + медиа) и изолированный откат находятся в разработке. Создание, экспорт и полная проверка архивов работают в штатном режиме.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             latestReport?.let { report ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {

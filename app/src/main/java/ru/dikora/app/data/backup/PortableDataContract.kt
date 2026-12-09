@@ -883,6 +883,48 @@ interface PortableRestoreSafetyEvidence {
     val exclusiveOperationGuardAvailable: Boolean
 }
 
+interface RestoreStagingCoordinator {
+    fun isStagingAvailable(): Boolean
+}
+
+interface RestoreRollbackCoordinator {
+    fun isRollbackProven(): Boolean
+}
+
+interface RestoreOperationGuard {
+    fun isExclusiveGuardActive(): Boolean
+}
+
+class EvaluatedRestoreSafetyEvidence(
+    val dataContractValid: Boolean,
+    val archiveComplete: Boolean,
+    val mediaValid: Boolean,
+    val relationshipsValid: Boolean,
+    val relationshipIntegrityValid: Boolean,
+    val consistencyConsistent: Boolean,
+    private val stagingCoordinator: RestoreStagingCoordinator? = null,
+    private val rollbackCoordinator: RestoreRollbackCoordinator? = null,
+    private val exclusiveOperationCoordinator: RestoreOperationGuard? = null
+) : PortableRestoreSafetyEvidence {
+    override val stagingAvailable: Boolean
+        get() = stagingCoordinator?.isStagingAvailable() ?: false
+
+    override val allModulesVerified: Boolean
+        get() = dataContractValid && archiveComplete && consistencyConsistent
+
+    override val allMediaVerified: Boolean
+        get() = mediaValid
+
+    override val allRelationshipsVerified: Boolean
+        get() = relationshipsValid && relationshipIntegrityValid
+
+    override val rollbackProven: Boolean
+        get() = rollbackCoordinator?.isRollbackProven() ?: false
+
+    override val exclusiveOperationGuardAvailable: Boolean
+        get() = exclusiveOperationCoordinator?.isExclusiveGuardActive() ?: false
+}
+
 data class PortableRestorePlan(val status: PortableDataStatus, val reasons: List<String>)
 
 object PortableRestoreGate {

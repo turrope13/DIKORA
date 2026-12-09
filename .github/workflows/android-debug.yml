@@ -1,4 +1,4 @@
-name: Android debug APK and checks
+name: Android checks and tests (No APK Assemble)
 
 on:
   workflow_dispatch:
@@ -13,7 +13,6 @@ on:
           - lint_only
           - test_only
           - test_and_lint
-          - apk_only
 
 permissions:
   contents: read
@@ -24,7 +23,7 @@ concurrency:
 
 jobs:
   build-debug-apk:
-    name: Validate, test and build debug APK
+    name: Validate, test and lint (No APK Assemble)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -92,14 +91,13 @@ jobs:
       # Isolated modes use the Gradle 8.9 distribution installed above without running
       # the separate `gradle wrapper` task.
       - name: Prepare Gradle launcher for isolated mode
-        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'lint_only' || inputs.mode == 'apk_only' || inputs.mode == 'test_only' || inputs.mode == 'test_and_lint') }}
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'lint_only' || inputs.mode == 'test_only' || inputs.mode == 'test_and_lint') }}
         shell: bash
         run: |
           printf '%s\n' '#!/usr/bin/env sh' 'exec gradle "$@"' > ./gradlew
           chmod +x ./gradlew
 
       - name: Verify Gradle task graph (ensure no assemble task is invoked)
-        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode == 'lint_only' || inputs.mode == 'test_only' || inputs.mode == 'test_and_lint') }}
         shell: bash
         run: |
           echo "=== Full Gradle task graph (--dry-run) ==="
@@ -112,12 +110,12 @@ jobs:
             echo "CONFIRMED: No assemble or packaging tasks found in Gradle task graph."
           fi
 
-      - name: Run unit tests, Android lint and build debug APK
+      - name: Run unit tests and Android lint (No APK)
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.mode == 'full' }}
         shell: bash
         run: |
           set +e
-          ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug --stacktrace --console=plain > "$RUNNER_TEMP/gradle-output.log" 2>&1
+          ./gradlew --no-daemon :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug --stacktrace --console=plain > "$RUNNER_TEMP/gradle-output.log" 2>&1
           result=$?
           grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/gradle-output.log" | tail -n 25 | while IFS= read -r line; do
             line=${line//'%'/'%25'}
@@ -161,25 +159,6 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/lint-only-gradle-output.log"
-
-      - name: Build debug APK only
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'apk_only' }}
-        shell: bash
-        run: |
-          set +e
-          ./gradlew --no-daemon assembleDebug --stacktrace --console=plain > "$RUNNER_TEMP/apk-only-gradle-output.log" 2>&1
-          result=$?
-          grep -E '(^e: |error:|^FAILURE:|Execution failed for task|^> Task .* FAILED|Caused by:)' "$RUNNER_TEMP/apk-only-gradle-output.log" | tail -n 50 | while IFS= read -r line; do
-            line=${line//'%'/'%25'}
-            line=${line//$'\r'/'%0D'}
-            line=${line//$'\n'/'%0A'}
-            echo "::error::$line"
-          done
-          if [ "$result" -ne 0 ]; then
-            echo "Gradle diagnostics (last 80 lines):"
-            tail -n 80 "$RUNNER_TEMP/apk-only-gradle-output.log"
-          fi
-          exit "$result"
 
       - name: Print all unit test failures and totals
         if: always()
@@ -351,11 +330,3 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: Upload debug APK
-        if: ${{ success() && (github.event_name != 'workflow_dispatch' || inputs.mode == 'full' || inputs.mode == 'apk_only') }}
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: dikora-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 7

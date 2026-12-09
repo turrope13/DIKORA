@@ -1,4 +1,4 @@
-name: Android Release Candidate Build & Verification
+name: Android Verification & Testing (No APK Assemble)
 
 on:
   push:
@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build-and-verify:
-    name: Build, Test, Lint and Assemble APK
+    name: Compile Kotlin, Test and Lint (No APK Assemble)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -104,14 +104,24 @@ jobs:
           echo "=== Cached Robolectric artifacts in ~/.m2 ==="
           find "$BASE_M2" -type f -exec ls -lh {} +
 
-      - name: Execute Build Pipeline (Unit Tests -> Lint -> Assemble Debug APK)
+      - name: Verify Gradle task graph (ensure NO assemble or APK task is invoked)
+        run: |
+          echo "=== Verifying Gradle Task Graph via --dry-run ==="
+          FORBIDDEN=$(./gradlew --dry-run :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug | grep -E '(:app:assemble|:app:package(Debug|Release)$|:app:bundle(Debug|Release)$)' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error title=Forbidden Task Detected::Forbidden assemble/package/bundle task in graph: $FORBIDDEN"
+            exit 1
+          fi
+          echo "CONFIRMED: Task graph contains NO assemble/package/bundle tasks."
+
+      - name: Execute Verification Pipeline (Kotlin Compile -> Unit Tests -> Lint [NO APK])
         run: |
           mkdir -p "$RUNNER_TEMP"
           set +e
           ./gradlew --no-daemon --stacktrace --continue --console=plain \
+            :app:compileDebugKotlin \
             :app:testDebugUnitTest \
-            :app:lintDebug \
-            :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
+            :app:lintDebug 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
           BUILD_EXIT=${PIPESTATUS[0]}
           set -e
           echo "BUILD_EXIT_CODE=$BUILD_EXIT" >> $GITHUB_ENV
@@ -356,74 +366,6 @@ jobs:
           rm -rf "$MODEL_DIR" "$BUILD_DIR" "$RUNNER_TEMP/llama_src"
           echo "::notice title=Qwen Cleanup::All model weights and temporary host build files removed"
           echo "=== Real Qwen Host Inference Verification Completed Successfully and Cleaned Up ==="
-
-      - name: Verify APK Integrity, JNI, Signature and Metadata
-        if: always()
-        run: |
-          set -e
-          echo "=== Locating built APK ==="
-          APK_FILE="app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$APK_FILE" ]; then
-            echo "WARNING: APK not found at $APK_FILE!"
-            exit 0
-          fi
-
-          FILE_SIZE=$(wc -c < "$APK_FILE" | tr -d ' ')
-          FILE_SIZE_MB=$(echo "scale=2; $FILE_SIZE / 1048576" | bc 2>/dev/null || echo "$((FILE_SIZE / 1048576))")
-          echo "APK Size: $FILE_SIZE bytes (~$FILE_SIZE_MB MB)"
-
-          if [ "$FILE_SIZE" -lt 1000000 ]; then
-            echo "ERROR: APK size ($FILE_SIZE bytes) is suspiciously small (< 1 MB)!"
-            exit 1
-          fi
-
-          echo "=== Calculating SHA-256 ==="
-          sha256sum "$APK_FILE" | tee apk-sha256.txt
-
-          echo "=== Verifying ZIP container structure ==="
-          if ! unzip -t "$APK_FILE" >/dev/null 2>&1; then
-            echo "ERROR: APK ZIP container corrupted!"
-            exit 1
-          fi
-          echo "VERIFIED: APK archive structure is valid."
-
-          echo "=== Inspecting JNI shared libraries in APK ==="
-          unzip -l "$APK_FILE" | grep -E "lib/.*\.so" || true
-          if ! unzip -l "$APK_FILE" | grep -q "lib/arm64-v8a/libdikora_llama_jni.so"; then
-            echo "ERROR: lib/arm64-v8a/libdikora_llama_jni.so was NOT found in APK package!"
-            exit 1
-          fi
-          echo "VERIFIED: lib/arm64-v8a/libdikora_llama_jni.so is present."
-
-          echo "=== Verifying APK Signature ==="
-          APKSIGNER_BIN=$(find "$ANDROID_SDK_ROOT/build-tools" -name "apksigner" 2>/dev/null | sort -r | head -n 1)
-          if [ -n "$APKSIGNER_BIN" ] && [ -x "$APKSIGNER_BIN" ]; then
-            echo "Using apksigner: $APKSIGNER_BIN"
-            "$APKSIGNER_BIN" verify --verbose "$APK_FILE"
-          else
-            echo "WARNING: apksigner not found"
-          fi
-
-          echo "=== Inspecting Package Manifest and Badging ==="
-          AAPT_BIN=$(find "$ANDROID_SDK_ROOT/build-tools" -name "aapt" 2>/dev/null | sort -r | head -n 1)
-          if [ -n "$AAPT_BIN" ] && [ -x "$AAPT_BIN" ]; then
-            echo "Using AAPT: $AAPT_BIN"
-            "$AAPT_BIN" dump badging "$APK_FILE" | grep -E "package: name=|versionCode=|versionName=|sdkVersion:|targetSdkVersion:" || true
-          fi
-
-          echo "=== Copying release candidate artifact ==="
-          cp "$APK_FILE" "app/build/outputs/apk/debug/DIKORA-1.1.0-debug.apk"
-
-      - name: Upload APK Artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: dikora-debug-apk
-          path: |
-            app/build/outputs/apk/debug/DIKORA-1.1.0-debug.apk
-            app/build/outputs/apk/debug/app-debug.apk
-            apk-sha256.txt
-          retention-days: 30
 
       - name: Upload Test and Lint Reports
         if: always()
