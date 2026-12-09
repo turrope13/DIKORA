@@ -1088,14 +1088,17 @@ fun DikoraBottomNavigation(
     onSelectTab: (ru.dikora.app.AppTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val forest = Color(0xFF173B2A)
+    val active = Color(0xFFE1EED7)
+    val inactive = Color(0xFFC0D2C2)
     Surface(
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
+        color = forest,
+        tonalElevation = 0.dp,
         shadowElevation = 2.dp,
         modifier = modifier
     ) {
         NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = forest,
             tonalElevation = 0.dp
         ) {
             ru.dikora.app.AppTab.entries.forEach { tab ->
@@ -1112,11 +1115,11 @@ fun DikoraBottomNavigation(
                         )
                     },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        selectedIconColor = forest,
+                        selectedTextColor = active,
+                        indicatorColor = active,
+                        unselectedIconColor = inactive,
+                        unselectedTextColor = inactive
                     )
                 )
             }
