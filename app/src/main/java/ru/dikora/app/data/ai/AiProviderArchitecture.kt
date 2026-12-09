@@ -505,6 +505,7 @@ class AiModelDownloadManager(
             return Result.failure(IllegalStateException(err))
         }
 
+        var activeConnection: HttpURLConnection? = null
         try {
             isCancelled = false
             if (!allowCellular && !isWifiConnected) {
@@ -552,7 +553,14 @@ class AiModelDownloadManager(
                 }
             }
 
+            activeConnection = conn
             val responseCode = conn.responseCode
+            if (responseCode != HttpURLConnection.HTTP_OK && responseCode != HttpURLConnection.HTTP_PARTIAL) {
+                throw java.io.IOException("Ошибка HTTP: $responseCode")
+            }
+            if (responseCode == HttpURLConnection.HTTP_PARTIAL && (!canResume || conn.getHeaderField("Content-Range")?.startsWith("bytes $existingBytes-") != true)) {
+                throw java.io.IOException("Сервер вернул неверный диапазон загрузки.")
+            }
             val isPartial = responseCode == HttpURLConnection.HTTP_PARTIAL
             val appendMode = canResume && isPartial
             var totalRead = if (appendMode) existingBytes else 0L
@@ -576,6 +584,9 @@ class AiModelDownloadManager(
                             state = DownloadState.Idle
                             return Result.failure(CancellationException("Загрузка модели отменена пользователем."))
                         }
+                        if (totalRead + bytesRead > metadata.downloadSizeBytes) {
+                            throw ModelCorruptedException("Размер загрузки превышает ожидаемый размер модели.")
+                        }
                         output.write(buffer, 0, bytesRead)
                         totalRead += bytesRead
 
@@ -597,11 +608,13 @@ class AiModelDownloadManager(
                 }
             }
 
+            if (isCancelled) return Result.failure(CancellationException("Загрузка модели отменена пользователем."))
             state = DownloadState.Verifying
 
             if (tempFile.length() != metadata.downloadSizeBytes) {
+                val actualSize = tempFile.length()
                 tempFile.delete()
-                val err = "Ошибка размера файла модели: ожидалось ${metadata.downloadSizeBytes} байт, получено ${tempFile.length()} байт."
+                val err = "Ошибка размера файла модели: ожидалось ${metadata.downloadSizeBytes} байт, получено $actualSize байт."
                 state = DownloadState.Error(err)
                 return Result.failure(ModelCorruptedException(err))
             }
@@ -623,7 +636,14 @@ class AiModelDownloadManager(
                 return Result.failure(ModelCorruptedException(err))
             }
 
-            if (targetFile.exists()) targetFile.delete()
+            if (isCancelled) {
+                state = DownloadState.Idle
+                return Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+            }
+            if (!modelManager.verifyGgufHeader(tempFile)) {
+                tempFile.delete()
+                throw ModelCorruptedException("Неверный заголовок GGUF.")
+            }
             val renamed = tempFile.renameTo(targetFile)
             if (!renamed) {
                 val err = "Не удалось сохранить файл модели после загрузки."
@@ -640,7 +660,11 @@ class AiModelDownloadManager(
             state = DownloadState.Error(msg)
             return Result.failure(e)
         } finally {
-            isCurrentlyDownloading.set(false)
+            try {
+                activeConnection?.disconnect()
+            } finally {
+                isCurrentlyDownloading.set(false)
+            }
         }
     }
 }
