@@ -43,6 +43,23 @@ class RestoreOperationJournalTest {
         assertEquals("corrupted", file.readText())
     }
 
+    @Test fun orphanedPendingJournalBlocksStartupAndNewRestore() {
+        val pending = File(folder.root, "restore-operation.state.new")
+        pending.writeText("interrupted")
+        val journal = RestoreOperationJournal(folder.root)
+        assertEquals(RestoreStartupDecision.JOURNAL_UNREADABLE, RestoreStartupPolicy.assess(journal))
+        assertThrows(IOException::class.java) { journal.begin() }
+        assertEquals("interrupted", pending.readText())
+    }
+
+    @Test fun abbreviatedUuidIsRejected() {
+        val file = File(folder.root, "restore-operation.state")
+        file.writeText("1|1-1-1-1-1|COMMITTED")
+        val journal = RestoreOperationJournal(folder.root)
+        assertEquals(RestoreStartupDecision.JOURNAL_UNREADABLE, RestoreStartupPolicy.assess(journal))
+        assertThrows(IOException::class.java) { journal.begin() }
+    }
+
     @Test fun terminalOperationAllowsNewIdentifier() {
         val journal = RestoreOperationJournal(folder.root)
         val initial = journal.begin()
