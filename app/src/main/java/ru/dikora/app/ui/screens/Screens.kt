@@ -363,7 +363,9 @@ fun HomeScreen(
         // 1. Верхняя зона с фирменным знаком, названием и уведомлениями
         item {
             AppHeader(
-                onNotificationClick = onOpenOfflineCenter
+                onNotificationClick = onOpenOfflineCenter,
+                actionIcon = Icons.Rounded.CloudOff,
+                actionDescription = "Офлайн-центр"
             )
         }
 
@@ -763,13 +765,13 @@ fun HomeScreen(
                 title = "ЛИЧНАЯ ЭКОСИСТЕМА",
                 subtitle = "ДИКОЙ ПРИРОДЫ",
                 assetPath = "images/knowledge_hero.jpg",
-                onClick = onOpenOfflineCenter
+                onClick = onOpenKnowledge
             )
         }
 
         // 7. Все возможности DIKORA — переход ко всем разделам
         item {
-            SectionHeader(title = "Все возможности", caption = "10 МОДУЛЕЙ")
+            SectionHeader(title = "Все возможности")
             Spacer(Modifier.height(8.dp))
             DikoraClickableCard(
                 onClick = onOpenCatalog,
