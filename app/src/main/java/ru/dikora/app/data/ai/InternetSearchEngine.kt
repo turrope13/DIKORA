@@ -5,7 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -91,7 +90,7 @@ class InternetSearchEngine(
         existingGear: List<AiLocalRecord> = emptyList()
     ): PriceComparisonReport {
         val q = query.lowercase(Locale.ROOT)
-        val budgetMatch = Regex("до\\s+(\\d+)\\s*(?:руб|р|\\$)").find(q)
+        val budgetMatch = Regex("до\\s+(\\d+)\\s*(?:руб|р|₽|\\$)").find(q)
         val budget = budgetMatch?.groupValues?.get(1)?.toIntOrNull()
 
         if (!isOnline) {
@@ -147,6 +146,7 @@ class InternetSearchEngine(
             )
         }
 
+        var activeConnection: HttpURLConnection? = null
         try {
             val encodedQuery = URLEncoder.encode(cleanQuery, "UTF-8")
             val urlString = "$openSearchEndpoint?action=query&list=search&srsearch=$encodedQuery&format=json&utf8=1&srlimit=5"
@@ -159,6 +159,7 @@ class InternetSearchEngine(
                 setRequestProperty("User-Agent", "DikoraOutdoorApp/1.1 (https://github.com/turrope13/DIKORA)")
             }
 
+            activeConnection = connection
             val responseCode = connection.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK) {
                 return@withContext WebSearchReport(
@@ -186,7 +187,7 @@ class InternetSearchEngine(
                     val pageId = item.optInt("pageid")
                     val articleUrl = "https://ru.wikipedia.org/?curid=$pageId"
 
-                    if (title.isNotBlank() && articleUrl.startsWith("https://")) {
+                    if (title.isNotBlank() && pageId > 0) {
                         results += WebSearchResult(
                             title = title,
                             snippet = cleanSnippet,
@@ -219,7 +220,7 @@ class InternetSearchEngine(
                 query = cleanQuery,
                 results = emptyList(),
                 isOnline = true,
-                statusMessage = "Таймаут соединения с открытым сервером (превышено время ожидания 8 сек).",
+                statusMessage = "Превышено время ожидания соединения или ответа открытого сервера.",
                 retrievedAtFormatted = currentTimeStr,
                 isError = true
             )
@@ -241,6 +242,8 @@ class InternetSearchEngine(
                 retrievedAtFormatted = currentTimeStr,
                 isError = true
             )
+        } finally {
+            activeConnection?.disconnect()
         }
     }
 
