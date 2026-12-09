@@ -39,7 +39,7 @@ jobs:
           submodules: recursive
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -198,6 +198,113 @@ jobs:
             tail -n 80 "$RUNNER_TEMP/gradle-build.log" >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
           fi
+
+      - name: Verify Real Qwen2.5 GGUF Inference on Host (Download -> SHA-256 -> llama.cpp -> Generate -> Cleanup)
+        run: |
+          set -e
+          echo "=========================================================="
+          echo "=== STAGE 86: REAL QWEN HOST INFERENCE ON GITHUB RUNNER ==="
+          echo "=========================================================="
+
+          MODEL_DIR="$RUNNER_TEMP/qwen_model"
+          mkdir -p "$MODEL_DIR"
+          MODEL_FILE="$MODEL_DIR/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+          HF_URL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+          EXPECTED_SIZE=491400032
+          EXPECTED_SHA256="74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+
+          echo "[1/7] Downloading official Qwen2.5-0.5B-Instruct GGUF from Hugging Face..."
+          START_DL=$(date +%s)
+          curl -4 -fSL --retry 3 --connect-timeout 20 --max-time 300 -o "$MODEL_FILE" "$HF_URL" || {
+            echo "ERROR: Failed to download official model from Hugging Face: $HF_URL"
+            exit 1
+          }
+          END_DL=$(date +%s)
+          echo "Download finished in $((END_DL - START_DL))s."
+
+          echo "[2/7] Verifying exact file size..."
+          ACTUAL_SIZE=$(stat -c%s "$MODEL_FILE")
+          echo "Expected: $EXPECTED_SIZE bytes | Actual: $ACTUAL_SIZE bytes"
+          if [ "$ACTUAL_SIZE" -ne "$EXPECTED_SIZE" ]; then
+            echo "ERROR: File size mismatch!"
+            exit 1
+          fi
+
+          echo "[3/7] Verifying GGUF magic bytes (0x46554747)..."
+          MAGIC=$(head -c 4 "$MODEL_FILE")
+          if [ "$MAGIC" != "GGUF" ]; then
+            echo "ERROR: Invalid GGUF magic header: '$MAGIC'"
+            exit 1
+          fi
+          echo "GGUF header valid: '$MAGIC'"
+
+          echo "[4/7] Verifying SHA-256 checksum..."
+          echo "$EXPECTED_SHA256  $MODEL_FILE" | sha256sum -c -
+
+          echo "[5/7] Building host llama-cli binary..."
+          BUILD_DIR="$RUNNER_TEMP/llama_host_build"
+          mkdir -p "$BUILD_DIR"
+          git clone --depth 1 --branch b4445 https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama_src"
+          cmake -B "$BUILD_DIR" -S "$RUNNER_TEMP/llama_src" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_EXAMPLES=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DGGML_NATIVE=OFF
+          cmake --build "$BUILD_DIR" --target llama-cli -j$(nproc)
+
+          LLAMA_CLI=$(find "$BUILD_DIR" -name "llama-cli" -type f -perm -111 | head -n 1)
+          if [ -z "$LLAMA_CLI" ] || [ ! -x "$LLAMA_CLI" ]; then
+            echo "ERROR: Could not locate built llama-cli executable!"
+            exit 1
+          fi
+          echo "Host llama-cli built successfully at: $LLAMA_CLI"
+
+          echo "[6/7] Executing REAL Russian inference queries..."
+
+          echo "## 🧠 Real Qwen2.5 Host Inference Results" >> $GITHUB_STEP_SUMMARY
+          echo "| # | Query | Generated Russian Tokens | Time (ms) |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|---|---|" >> $GITHUB_STEP_SUMMARY
+
+          run_query() {
+            local label="$1"
+            local prompt="$2"
+            echo "----------------------------------------------------"
+            echo "Query $label: $prompt"
+            echo "----------------------------------------------------"
+            local output_file="$MODEL_DIR/out_${label}.txt"
+            local raw_log="$MODEL_DIR/log_${label}.txt"
+            START_INFER=$(date +%s%N)
+            "$LLAMA_CLI" \
+              -m "$MODEL_FILE" \
+              -p "<|im_start|>system\nТы — русскоязычный бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке и охоте.<|im_end|>\n<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n" \
+              -n 64 \
+              --threads 4 \
+              --temp 0.3 \
+              2>"$raw_log" | tee "$output_file"
+            END_INFER=$(date +%s%N)
+            DIFF_MS=$(( (END_INFER - START_INFER) / 1000000 ))
+            echo "Inference duration: ${DIFF_MS} ms"
+            
+            local clean_text=$(cat "$output_file" | tr '\n' ' ' | sed 's/|/\\|/g' | cut -c 1-200)
+            echo "| $label | $prompt | $clean_text | ${DIFF_MS} ms |" >> $GITHUB_STEP_SUMMARY
+
+            if ! grep -q -E "[а-яА-ЯёЁ]" "$output_file"; then
+              echo "ERROR: Output does not contain Russian text!"
+              exit 1
+            fi
+            echo "Query $label successfully generated Russian response."
+          }
+
+          run_query "1" "Объясни по-русски три отличия спиннинга от поплавочной удочки."
+          run_query "2" "Я ловлю щуку осенью. Какие приманки можно рассмотреть?"
+          run_query "3" "Составь чек-лист для трёхдневной рыбалки."
+          run_query "4" "Какие меры безопасности важны на зимней рыбалке?"
+          run_query "5" "А на что её ловить?"
+
+          echo "[7/7] Strict cleanup: deleting model and temporary build files..."
+          rm -rf "$MODEL_DIR" "$BUILD_DIR" "$RUNNER_TEMP/llama_src"
+          echo "=== Real Qwen Host Inference Verification Completed Successfully and Cleaned Up ==="
 
       - name: Verify APK Integrity, JNI, Signature and Metadata
         if: always()

@@ -256,12 +256,12 @@ class AiModelManager(private val context: Context) {
 
     fun isModelInstalled(metadata: AiModelMetadata): Boolean {
         val file = getModelFile(metadata)
-        return file.exists() && file.length() >= metadata.downloadSizeBytes * 0.95 && verifyGgufHeader(file)
+        return file.exists() && file.length() == metadata.downloadSizeBytes && verifyGgufHeader(file)
     }
 
     fun verifyIntegrity(metadata: AiModelMetadata): Boolean {
         val file = getModelFile(metadata)
-        if (!file.exists() || file.length() == 0L || !verifyGgufHeader(file)) return false
+        if (!file.exists() || file.length() != metadata.downloadSizeBytes || !verifyGgufHeader(file)) return false
         return try {
             val digest = MessageDigest.getInstance("SHA-256")
             FileInputStream(file).use { fis ->
@@ -288,7 +288,7 @@ class AiModelManager(private val context: Context) {
      */
     fun verifyIntegrityQuick(metadata: AiModelMetadata): Boolean {
         val file = getModelFile(metadata)
-        if (!file.exists() || file.length() < metadata.downloadSizeBytes * 0.95 || !verifyGgufHeader(file)) return false
+        if (!file.exists() || file.length() != metadata.downloadSizeBytes || !verifyGgufHeader(file)) return false
         val prefs = context.getSharedPreferences("dikora_ai_model_meta", Context.MODE_PRIVATE)
         val cachedHash = prefs.getString("verified_sha256_${metadata.id}", null)
         val cachedTimestamp = prefs.getLong("verified_timestamp_${metadata.id}", 0L)
@@ -451,14 +451,21 @@ class AiModelManager(private val context: Context) {
 }
 
 /**
- * Download Manager: handles explicit user downloads with Wi-Fi guard and integrity checks.
+ * Download Manager: handles explicit user downloads with Wi-Fi guard, integrity checks,
+ * download resumption via HTTP Range, speed measurement, and protection against concurrent downloads.
  */
 class AiModelDownloadManager(
     private val modelManager: AiModelManager
 ) {
     sealed interface DownloadState {
         object Idle : DownloadState
-        data class InProgress(val percent: Int, val bytesDownloaded: Long, val totalBytes: Long) : DownloadState
+        data class InProgress(
+            val percent: Int,
+            val bytesDownloaded: Long,
+            val totalBytes: Long,
+            val speedBytesPerSec: Long = 0L,
+            val etaSeconds: Long = 0L
+        ) : DownloadState
         object Verifying : DownloadState
         object Completed : DownloadState
         data class Error(val message: String) : DownloadState
@@ -470,9 +477,21 @@ class AiModelDownloadManager(
     @Volatile
     private var isCancelled: Boolean = false
 
+    private val isCurrentlyDownloading = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun cancelDownload() {
         isCancelled = true
         state = DownloadState.Idle
+    }
+
+    fun deleteModel(metadata: AiModelMetadata): Boolean {
+        isCancelled = true
+        val targetFile = modelManager.getModelFile(metadata)
+        val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+        if (tempFile.exists()) tempFile.delete()
+        val deleted = modelManager.deleteModelConfirmed(metadata, true)
+        state = DownloadState.Idle
+        return deleted
     }
 
     suspend fun downloadModel(
@@ -481,66 +500,115 @@ class AiModelDownloadManager(
         allowCellular: Boolean,
         onProgress: (Int) -> Unit
     ): Result<File> {
-        isCancelled = false
-        if (!allowCellular && !isWifiConnected) {
-            val err = "Загрузка модели остановлена: включена защита трафика (требуется подключение по Wi-Fi)."
-            state = DownloadState.Error(err)
+        if (!isCurrentlyDownloading.compareAndSet(false, true)) {
+            val err = "Загрузка модели уже выполняется. Дождитесь завершения или отмените текущую операцию."
             return Result.failure(IllegalStateException(err))
         }
 
-        val availableSpace = modelManager.checkAvailableStorageBytes()
-        val neededSpace = metadata.downloadSizeBytes + 200 * 1024 * 1024L // 200 MB reserve
-        if (availableSpace < neededSpace) {
-            val err = "Недостаточно свободного места. Требуется %.1f МБ, свободно %.1f МБ.".format(
-                Locale.ROOT, neededSpace / (1024f * 1024f), availableSpace / (1024f * 1024f)
+        try {
+            isCancelled = false
+            if (!allowCellular && !isWifiConnected) {
+                val err = "Загрузка модели остановлена: включена защита трафика (требуется подключение по Wi-Fi)."
+                state = DownloadState.Error(err)
+                return Result.failure(IllegalStateException(err))
+            }
+
+            val targetFile = modelManager.getModelFile(metadata)
+            if (modelManager.isModelInstalled(metadata) && modelManager.verifyIntegrity(metadata)) {
+                state = DownloadState.Completed
+                onProgress(100)
+                return Result.success(targetFile)
+            }
+
+            val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+            val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+
+            val neededBytes = (metadata.downloadSizeBytes - existingBytes).coerceAtLeast(0L) + 200 * 1024 * 1024L // 200 MB reserve
+            val availableSpace = modelManager.checkAvailableStorageBytes()
+            if (availableSpace < neededBytes) {
+                val err = "Недостаточно свободного места. Требуется %.1f МБ, свободно %.1f МБ.".format(
+                    Locale.ROOT, neededBytes / (1024f * 1024f), availableSpace / (1024f * 1024f)
+                )
+                state = DownloadState.Error(err)
+                return Result.failure(IllegalStateException(err))
+            }
+
+            state = DownloadState.InProgress(
+                percent = if (metadata.downloadSizeBytes > 0) ((existingBytes * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 100) else 0,
+                bytesDownloaded = existingBytes,
+                totalBytes = metadata.downloadSizeBytes
             )
-            state = DownloadState.Error(err)
-            return Result.failure(IllegalStateException(err))
-        }
 
-        val targetFile = modelManager.getModelFile(metadata)
-        if (modelManager.isModelInstalled(metadata) && modelManager.verifyIntegrity(metadata)) {
-            state = DownloadState.Completed
-            onProgress(100)
-            return Result.success(targetFile)
-        }
+            val canResume = existingBytes in 1 until metadata.downloadSizeBytes
 
-        val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
-        state = DownloadState.InProgress(0, 0, metadata.downloadSizeBytes)
-
-        return try {
             val url = URL(metadata.downloadUrl)
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 requestMethod = "GET"
+                instanceFollowRedirects = true
+                if (canResume) {
+                    setRequestProperty("Range", "bytes=$existingBytes-")
+                }
             }
 
+            val responseCode = conn.responseCode
+            val isPartial = responseCode == HttpURLConnection.HTTP_PARTIAL
+            val appendMode = canResume && isPartial
+            var totalRead = if (appendMode) existingBytes else 0L
+
+            if (!appendMode && tempFile.exists()) {
+                tempFile.delete()
+                totalRead = 0L
+            }
+
+            var lastSpeedCheck = System.currentTimeMillis()
+            var lastSpeedBytes = totalRead
+            var speedBytesPerSec = 0L
+
             conn.inputStream.use { input ->
-                tempFile.outputStream().use { output ->
+                java.io.FileOutputStream(tempFile, appendMode).use { output ->
                     val buffer = ByteArray(65536)
                     var bytesRead: Int
-                    var totalRead = 0L
 
                     while (input.read(buffer).also { bytesRead = it } != -1) {
                         if (isCancelled) {
-                            tempFile.delete()
                             state = DownloadState.Idle
                             return Result.failure(CancellationException("Загрузка модели отменена пользователем."))
                         }
                         output.write(buffer, 0, bytesRead)
                         totalRead += bytesRead
+
+                        val now = System.currentTimeMillis()
+                        val dt = now - lastSpeedCheck
+                        if (dt >= 500L) {
+                            speedBytesPerSec = ((totalRead - lastSpeedBytes) * 1000L) / dt
+                            lastSpeedCheck = now
+                            lastSpeedBytes = totalRead
+                        }
+                        val etaSeconds = if (speedBytesPerSec > 1024L) {
+                            (metadata.downloadSizeBytes - totalRead).coerceAtLeast(0L) / speedBytesPerSec
+                        } else 0L
+
                         val pct = ((totalRead * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 100)
-                        state = DownloadState.InProgress(pct, totalRead, metadata.downloadSizeBytes)
+                        state = DownloadState.InProgress(pct, totalRead, metadata.downloadSizeBytes, speedBytesPerSec, etaSeconds)
                         onProgress(pct)
                     }
                 }
             }
 
             state = DownloadState.Verifying
+
+            if (tempFile.length() != metadata.downloadSizeBytes) {
+                tempFile.delete()
+                val err = "Ошибка размера файла модели: ожидалось ${metadata.downloadSizeBytes} байт, получено ${tempFile.length()} байт."
+                state = DownloadState.Error(err)
+                return Result.failure(ModelCorruptedException(err))
+            }
+
             val digest = MessageDigest.getInstance("SHA-256")
             FileInputStream(tempFile).use { fis ->
-                val buffer = ByteArray(8192)
+                val buffer = ByteArray(65536)
                 var read: Int
                 while (fis.read(buffer).also { read = it } != -1) {
                     digest.update(buffer, 0, read)
@@ -563,13 +631,16 @@ class AiModelDownloadManager(
                 return Result.failure(IllegalStateException(err))
             }
 
+            modelManager.verifyIntegrityQuick(metadata)
+
             state = DownloadState.Completed
-            Result.success(targetFile)
+            return Result.success(targetFile)
         } catch (e: Exception) {
-            tempFile.delete()
             val msg = e.message ?: "Ошибка загрузки файла модели."
             state = DownloadState.Error(msg)
-            Result.failure(e)
+            return Result.failure(e)
+        } finally {
+            isCurrentlyDownloading.set(false)
         }
     }
 }

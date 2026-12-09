@@ -551,6 +551,9 @@ private fun AiProviderSettingsDialog(
                 var showVisionReport by remember { mutableStateOf(false) }
                 var isDownloading by remember { mutableStateOf(false) }
                 var downloadPercent by remember { mutableIntStateOf(0) }
+                var downloadBytesDownloaded by remember { mutableLongStateOf(0L) }
+                var downloadSpeedBytesPerSec by remember { mutableLongStateOf(0L) }
+                val downloadMgr = remember { ru.dikora.app.data.ai.AiModelDownloadManager(ru.dikora.app.data.ai.AiModelManager(context)) }
                 var downloadJob by remember { mutableStateOf<Job?>(null) }
                 var diagnosticReport by remember { mutableStateOf<ru.dikora.app.data.ai.QwenDiagnosticReport?>(null) }
 
@@ -595,17 +598,24 @@ private fun AiProviderSettingsDialog(
                             progress = { downloadPercent / 100f },
                             modifier = Modifier.fillMaxWidth()
                         )
+                        val speedMb = downloadSpeedBytesPerSec / (1024f * 1024f)
+                        val currentMb = downloadBytesDownloaded / (1024f * 1024f)
+                        val speedStr = if (speedMb >= 0.05f) "%.1f МБ/с".format(java.util.Locale.ROOT, speedMb) else "подключение..."
                         Row(
                             Modifier.fillMaxWidth().padding(top = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Загрузка модели: $downloadPercent%", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                "Загрузка: $downloadPercent% (%.1f / 468.6 МБ) · %s".format(java.util.Locale.ROOT, currentMb, speedStr),
+                                style = MaterialTheme.typography.labelSmall
+                            )
                             TextButton(
                                 onClick = {
+                                    downloadMgr.cancelDownload()
                                     downloadJob?.cancel()
                                     isDownloading = false
-                                    importMessage = "Загрузка отменена."
+                                    importMessage = "Загрузка отменена пользователем."
                                 }
                             ) {
                                 Text("Отмена", color = MaterialTheme.colorScheme.error)
@@ -694,16 +704,23 @@ private fun AiProviderSettingsDialog(
                                 onClick = {
                                     isDownloading = true
                                     downloadPercent = 0
+                                    downloadBytesDownloaded = 0L
+                                    downloadSpeedBytesPerSec = 0L
                                     downloadJob = scope.launch {
-                                        val modelMgr = ru.dikora.app.data.ai.AiModelManager(context)
-                                        val downloadMgr = ru.dikora.app.data.ai.AiModelDownloadManager(modelMgr)
                                         val res = withContext(Dispatchers.IO) {
                                             downloadMgr.downloadModel(
                                                 metadata = ru.dikora.app.data.ai.AiModelRegistry.QWEN_2_5_0_5B,
                                                 isWifiConnected = true,
                                                 allowCellular = !local.downloadOverWifiOnly
                                             ) { pct ->
-                                                scope.launch(Dispatchers.Main) { downloadPercent = pct }
+                                                scope.launch(Dispatchers.Main) {
+                                                    downloadPercent = pct
+                                                    val st = downloadMgr.state
+                                                    if (st is ru.dikora.app.data.ai.AiModelDownloadManager.DownloadState.InProgress) {
+                                                        downloadBytesDownloaded = st.bytesDownloaded
+                                                        downloadSpeedBytesPerSec = st.speedBytesPerSec
+                                                    }
+                                                }
                                             }
                                         }
                                         isDownloading = false
@@ -772,14 +789,13 @@ private fun AiProviderSettingsDialog(
                     AlertDialog(
                         onDismissRequest = { showDeleteConfirmDialog = false },
                         title = { Text("Удалить модель?") },
-                        text = { Text("Файл модели Qwen2.5 (491 МБ) будет безвозвратно удалён из приватного хранилища приложения. Вы всегда сможете импортировать его заново.") },
+                        text = { Text("Файл модели Qwen2.5 (491 МБ) будет безвозвратно удалён из приватного хранилища приложения. Вы всегда сможете скачать или импортировать его заново.") },
                         confirmButton = {
                             TextButton(
                                 onClick = {
-                                    val modelMgr = ru.dikora.app.data.ai.AiModelManager(context)
-                                    modelMgr.deleteModelConfirmed(ru.dikora.app.data.ai.AiModelRegistry.QWEN_2_5_0_5B, true)
+                                    downloadMgr.deleteModel(ru.dikora.app.data.ai.AiModelRegistry.QWEN_2_5_0_5B)
                                     showDeleteConfirmDialog = false
-                                    importMessage = "Модель удалена."
+                                    importMessage = "Модель Qwen2.5 удалена."
                                     modelRefreshTrigger++
                                 }
                             ) {

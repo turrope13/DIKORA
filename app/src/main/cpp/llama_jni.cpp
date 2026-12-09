@@ -7,15 +7,23 @@
 #include <atomic>
 #include <memory>
 #include <unordered_map>
+
+#if defined(__ANDROID__)
 #include <android/log.h>
-
-// Upstream official llama.cpp header
-#include "llama.h"
-
 #define TAG "DikoraLlamaJni"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
+#else
+#include <cstdio>
+#define TAG "DikoraLlamaJni"
+#define LOGI(...) do { printf("[INFO] " __VA_ARGS__); printf("\n"); fflush(stdout); } while(0)
+#define LOGE(...) do { fprintf(stderr, "[ERROR] " __VA_ARGS__); fprintf(stderr, "\n"); fflush(stderr); } while(0)
+#define LOGW(...) do { fprintf(stderr, "[WARN] " __VA_ARGS__); fprintf(stderr, "\n"); fflush(stderr); } while(0)
+#endif
+
+// Upstream official llama.cpp header
+#include "llama.h"
 
 namespace {
     // Thread safety & Lifecycle locks
