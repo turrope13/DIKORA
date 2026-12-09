@@ -521,10 +521,10 @@ class AiModelDownloadManager(
         isWifiConnected: Boolean,
         allowCellular: Boolean,
         onProgress: (Int) -> Unit
-    ): Result<File> {
+    ): Result<File> = withContext(Dispatchers.IO) {
         if (!isCurrentlyDownloading.compareAndSet(false, true)) {
             val err = "Загрузка модели уже выполняется. Дождитесь завершения или отмените текущую операцию."
-            return Result.failure(IllegalStateException(err))
+            return@withContext Result.failure(IllegalStateException(err))
         }
 
         var activeConnection: HttpURLConnection? = null
@@ -533,14 +533,14 @@ class AiModelDownloadManager(
             if (!allowCellular && !isWifiConnected) {
                 val err = "Загрузка модели остановлена: включена защита трафика (требуется подключение по Wi-Fi)."
                 state = DownloadState.Error(err)
-                return Result.failure(IllegalStateException(err))
+                return@withContext Result.failure(IllegalStateException(err))
             }
 
             val targetFile = modelManager.getModelFile(metadata)
             if (modelManager.isModelInstalled(metadata) && modelManager.verifyIntegrity(metadata)) {
                 state = DownloadState.Completed
                 onProgress(100)
-                return Result.success(targetFile)
+                return@withContext Result.success(targetFile)
             }
 
             val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
@@ -556,7 +556,7 @@ class AiModelDownloadManager(
                     Locale.ROOT, neededBytes / (1024f * 1024f), availableSpace / (1024f * 1024f)
                 )
                 state = DownloadState.Error(err)
-                return Result.failure(IllegalStateException(err))
+                return@withContext Result.failure(IllegalStateException(err))
             }
 
             state = DownloadState.InProgress(
@@ -609,9 +609,10 @@ class AiModelDownloadManager(
                     var bytesRead: Int
 
                     while (input.read(buffer).also { bytesRead = it } != -1) {
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         if (isCancelled) {
                             state = DownloadState.Idle
-                            return Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+                            return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
                         }
                         if (totalRead + bytesRead > metadata.downloadSizeBytes) {
                             throw ModelCorruptedException("Размер загрузки превышает ожидаемый размер модели.")
@@ -637,15 +638,15 @@ class AiModelDownloadManager(
                 }
             }
 
-            if (isCancelled) return Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+            if (isCancelled) return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
             state = DownloadState.Verifying
 
             if (tempFile.length() != metadata.downloadSizeBytes) {
                 val actualSize = tempFile.length()
-                tempFile.delete()
+                if (actualSize > metadata.downloadSizeBytes) tempFile.delete()
                 val err = "Ошибка размера файла модели: ожидалось ${metadata.downloadSizeBytes} байт, получено $actualSize байт."
                 state = DownloadState.Error(err)
-                return Result.failure(ModelCorruptedException(err))
+                return@withContext Result.failure(ModelCorruptedException(err))
             }
 
             val digest = MessageDigest.getInstance("SHA-256")
@@ -653,6 +654,11 @@ class AiModelDownloadManager(
                 val buffer = ByteArray(65536)
                 var read: Int
                 while (fis.read(buffer).also { read = it } != -1) {
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (isCancelled) {
+                        state = DownloadState.Idle
+                        return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+                    }
                     digest.update(buffer, 0, read)
                 }
             }
@@ -662,32 +668,36 @@ class AiModelDownloadManager(
                 tempFile.delete()
                 val err = "Ошибка целостности файла модели: контрольная сумма SHA-256 не совпадает."
                 state = DownloadState.Error(err)
-                return Result.failure(ModelCorruptedException(err))
+                return@withContext Result.failure(ModelCorruptedException(err))
             }
 
             if (isCancelled) {
                 state = DownloadState.Idle
-                return Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+                return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
             }
             if (!modelManager.verifyGgufHeader(tempFile)) {
                 tempFile.delete()
                 throw ModelCorruptedException("Неверный заголовок GGUF.")
             }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val renamed = tempFile.renameTo(targetFile)
             if (!renamed) {
                 val err = "Не удалось сохранить файл модели после загрузки."
                 state = DownloadState.Error(err)
-                return Result.failure(IllegalStateException(err))
+                return@withContext Result.failure(IllegalStateException(err))
             }
 
             modelManager.verifyIntegrityQuick(metadata)
 
             state = DownloadState.Completed
-            return Result.success(targetFile)
+            return@withContext Result.success(targetFile)
+        } catch (cancelled: CancellationException) {
+            state = DownloadState.Idle
+            throw cancelled
         } catch (e: Exception) {
             val msg = e.message ?: "Ошибка загрузки файла модели."
             state = DownloadState.Error(msg)
-            return Result.failure(e)
+            return@withContext Result.failure(e)
         } finally {
             try {
                 activeConnection?.disconnect()
