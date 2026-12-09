@@ -55,7 +55,8 @@ jobs:
           echo "=== Full Gradle task graph (--dry-run) ==="
           ./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug
           echo "=== Checking for forbidden APK/AAB packaging tasks ==="
-          FORBIDDEN=$(./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug | grep -E '(:app:assemble|:app:package(Debug|Release)$|:app:bundle(Debug|Release)$)' || true)
+          TASK_GRAPH=$(./gradlew --dry-run --console=plain :app:testDebugUnitTest :app:lintDebug)
+          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package(Debug|Release)|bundle(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
           if [ -n "$FORBIDDEN" ]; then
             echo "::error::Forbidden task detected in task graph: $FORBIDDEN"
             exit 1
