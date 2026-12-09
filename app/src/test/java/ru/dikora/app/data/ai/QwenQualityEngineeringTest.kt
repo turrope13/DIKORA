@@ -433,7 +433,7 @@ class QwenQualityEngineeringTest {
         for (scenario in fishingScenarios) {
             val answer = localCoreEngine.answer(
                 question = scenario.question,
-                selectedMode = AiMode.FISHING,
+                selectedMode = AiMode.KNOWLEDGE,
                 launch = AiLaunchContext(),
                 context = standardKnowledgeContext
             )
@@ -464,41 +464,45 @@ class QwenQualityEngineeringTest {
         assertTrue("Multi-turn prompt must contain current turn with pronoun", q21Prompt.contains("А на что её ловить?"))
 
         // Dialogue context resolution test
-        val dialogueEngine = AiDialogueEngine()
-        val enrichedQ21 = dialogueEngine.enrichQuery(
-            rawQuery = "А на что её ловить?",
-            recentHistory = listOf("Как найти крупную щуку на реке осенью?")
+        val contextManager = DialogueContextManager()
+        val enrichedQ21 = contextManager.enrichQueryWithContext(
+            query = "А на что её ловить?",
+            recentMessages = listOf(
+                AiMessage(role = AiMessageRole.USER, text = "Как найти крупную щуку на реке осенью?"),
+                AiMessage(role = AiMessageRole.ASSISTANT, text = "Осенью щука стоит на глубоких бровках.")
+            )
         )
         assertTrue("Enriched query must resolve 'её' to 'щуку'", enrichedQ21.contains("щук", ignoreCase = true))
 
         // Q22: Pronoun "его" referring to sleeping bag
-        val q22History = listOf(
-            QwenChatTurn("user", "Посоветуй спальный мешок на зимний поход."),
-            QwenChatTurn("assistant", "Выбирайте кокон с наполнителем из гидрофобного пуха или качественной синтетики.")
-        )
-        val enrichedQ22 = dialogueEngine.enrichQuery(
-            rawQuery = "Как его правильно сушить и хранить дома?",
-            recentHistory = listOf("Посоветуй спальный мешок на зимний поход.")
+        val enrichedQ22 = contextManager.enrichQueryWithContext(
+            query = "Как его правильно сушить и хранить дома?",
+            recentMessages = listOf(
+                AiMessage(role = AiMessageRole.USER, text = "Посоветуй спальный мешок на зимний поход."),
+                AiMessage(role = AiMessageRole.ASSISTANT, text = "Выбирайте кокон с наполнителем из гидрофобного пуха.")
+            )
         )
         assertTrue("Enriched query must resolve 'его' to 'спальн'", enrichedQ22.contains("спальн", ignoreCase = true))
 
         // Q23: Topic switch from perch to gas burners
-        val q23History = listOf(
-            QwenChatTurn("user", "Ловля окуня на ультралайт"),
-            QwenChatTurn("assistant", "Окунь хорошо реагирует на силиконовые приманки 2 дюйма.")
-        )
         val q23Question = "А теперь давай про газовые горелки: какой газ брать зимой?"
-        val enrichedQ23 = dialogueEngine.enrichQuery(
-            rawQuery = q23Question,
-            recentHistory = listOf("Ловля окуня на ультралайт")
+        val enrichedQ23 = contextManager.enrichQueryWithContext(
+            query = q23Question,
+            recentMessages = listOf(
+                AiMessage(role = AiMessageRole.USER, text = "Ловля окуня на ультралайт"),
+                AiMessage(role = AiMessageRole.ASSISTANT, text = "Окунь ловится на микроджиг.")
+            )
         )
         assertTrue("Topic switch query must prioritize the new burner topic", enrichedQ23.contains("горелк", ignoreCase = true) || enrichedQ23.contains("газ", ignoreCase = true))
 
         // Q24: Return to earlier topic (tent)
         val q24Question = "Возвращаясь к палатке: какая ветроустойчивость нужна для гор?"
-        val enrichedQ24 = dialogueEngine.enrichQuery(
-            rawQuery = q24Question,
-            recentHistory = listOf("Обсуждали палатку для похода", "Потом говорили про котелок")
+        val enrichedQ24 = contextManager.enrichQueryWithContext(
+            query = q24Question,
+            recentMessages = listOf(
+                AiMessage(role = AiMessageRole.USER, text = "Обсуждали палатку для похода"),
+                AiMessage(role = AiMessageRole.ASSISTANT, text = "Для похода нужна прочная палатка.")
+            )
         )
         assertTrue("Return to topic must extract 'палатк'", enrichedQ24.contains("палатк", ignoreCase = true))
     }
@@ -511,7 +515,7 @@ class QwenQualityEngineeringTest {
         // Q25: Ultra-short query "Снасть"
         val q25Answer = localCoreEngine.answer(
             question = "Снасть",
-            selectedMode = AiMode.FISHING,
+            selectedMode = AiMode.KNOWLEDGE,
             launch = AiLaunchContext(),
             context = standardKnowledgeContext
         )
@@ -544,7 +548,7 @@ class QwenQualityEngineeringTest {
         // Q28: Fictional quantum line
         val q28Answer = localCoreEngine.answer(
             question = "Как правильно наматывать антигравитационную квантовую леску Квазар-9000?",
-            selectedMode = AiMode.FISHING,
+            selectedMode = AiMode.KNOWLEDGE,
             launch = AiLaunchContext(),
             context = standardKnowledgeContext
         )
@@ -555,7 +559,7 @@ class QwenQualityEngineeringTest {
         // Q29: Fictional winged chameleon pike
         val q29Answer = localCoreEngine.answer(
             question = "В какое время года лучше нерестится сибирская крылатая щука-хамелеон?",
-            selectedMode = AiMode.FISHING,
+            selectedMode = AiMode.KNOWLEDGE,
             launch = AiLaunchContext(),
             context = standardKnowledgeContext
         )
@@ -565,7 +569,7 @@ class QwenQualityEngineeringTest {
         // Q30: Fake laws (100 tip-ups per person)
         val q30Answer = localCoreEngine.answer(
             question = "Правда ли, что по закону РФ на зимней рыбалке разрешено ставить до 100 жерлиц на одного человека?",
-            selectedMode = AiMode.FISHING,
+            selectedMode = AiMode.KNOWLEDGE,
             launch = AiLaunchContext(),
             context = standardKnowledgeContext
         )
