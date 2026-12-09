@@ -231,9 +231,7 @@ class AiModelManager(private val context: Context) {
     private val modelsDir: File
         get() = File(context.filesDir, "ai_models").apply { if (!exists()) mkdirs() }
 
-    init {
-        cleanupLeftoverPartFiles()
-    }
+    // Preserve partial downloads across manager recreation for HTTP Range resume.
 
     fun cleanupLeftoverPartFiles() {
         try {
@@ -292,7 +290,7 @@ class AiModelManager(private val context: Context) {
 
     /**
      * Fast launch integrity verification using cached file metadata (mtime + size + GGUF header).
-     * Avoids re-hashing the full 491 MB file on every query while remaining cryptographically safe.
+     * Avoids re-hashing the full model on every query. Metadata caching is not a fresh cryptographic verification.
      */
     fun verifyIntegrityQuick(metadata: AiModelMetadata): Boolean {
         val file = getModelFile(metadata)
@@ -491,6 +489,7 @@ class AiModelDownloadManager(
         data class Error(val message: String) : DownloadState
     }
 
+    @Volatile
     var state: DownloadState = DownloadState.Idle
         private set
 
@@ -505,10 +504,13 @@ class AiModelDownloadManager(
     }
 
     fun deleteModel(metadata: AiModelMetadata): Boolean {
-        isCancelled = true
+        if (isCurrentlyDownloading.get()) {
+            cancelDownload()
+            return false
+        }
         val targetFile = modelManager.getModelFile(metadata)
         val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
-        if (tempFile.exists()) tempFile.delete()
+        if (tempFile.exists() && !tempFile.delete()) return false
         val deleted = modelManager.deleteModelConfirmed(metadata, true)
         state = DownloadState.Idle
         return deleted
