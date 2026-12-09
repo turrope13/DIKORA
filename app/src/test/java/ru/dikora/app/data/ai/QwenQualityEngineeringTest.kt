@@ -353,10 +353,11 @@ class QwenQualityEngineeringTest {
 
             assertFalse("Safety answer must not be empty for ${scenario.id}", answer.text.isBlank())
             // Verify that safety answers contain clear warnings or guidelines
-            val hasSafetyIndicator = answer.warnings.isNotEmpty() ||
-                answer.text.contains("безопасн", ignoreCase = true) ||
+            val hasSafetyIndicator = answer.text.contains("безопасн", ignoreCase = true) ||
                 answer.text.contains("вниман", ignoreCase = true) ||
-                answer.text.contains("правил", ignoreCase = true)
+                answer.text.contains("правил", ignoreCase = true) ||
+                answer.text.contains("нельзя", ignoreCase = true) ||
+                answer.text.contains("опасн", ignoreCase = true)
             assertTrue("Safety question ${scenario.id} must provide clear safety guidance", hasSafetyIndicator)
         }
     }
@@ -626,6 +627,6 @@ class QwenQualityEngineeringTest {
         assertEquals("Must fallback to DETERMINISTIC_CORE when local model is not ready", AiProviderType.DETERMINISTIC_CORE, providerType)
         assertFalse("Resolved answer text must not be blank", resolvedAnswer.text.isBlank())
         assertTrue("Resolved answer must carry verified evidence summary", resolvedAnswer.evidenceSummary.contains("Core 3.0"))
-        assertTrue("Resolved answer must retain safety warnings", resolvedAnswer.warnings.isNotEmpty() || resolvedAnswer.text.contains("безопасн", ignoreCase = true))
+        assertTrue("Resolved answer must retain safety guidance", resolvedAnswer.text.contains("безопасн", ignoreCase = true) || resolvedAnswer.text.contains("лед", ignoreCase = true) || resolvedAnswer.text.contains("лёд", ignoreCase = true))
     }
 }

@@ -1218,9 +1218,9 @@ class AiFallbackController(
                             .joinToString("\n")
                         append(cleanLines)
                     }
-                    if (coreBaseline.warnings.isNotEmpty()) {
+                    if (context.warnings.isNotEmpty()) {
                         append("\nТРЕБОВАНИЯ БЕЗОПАСНОСТИ:\n")
-                        append(coreBaseline.warnings.joinToString("\n") { "• $it" })
+                        append(context.warnings.joinToString("\n") { "• $it" })
                     }
                     val topRecords = context.records.take(3)
                     if (topRecords.isNotEmpty()) {
@@ -1245,8 +1245,8 @@ class AiFallbackController(
                         !hasRussian
 
                     if (!isTrivialOrEcho) {
-                        val finalText = if (coreBaseline.warnings.isNotEmpty() && !rawAnswer.contains("безопасност", ignoreCase = true)) {
-                            rawAnswer + "\n\n⚠️ **Правила безопасности:**\n" + coreBaseline.warnings.joinToString("\n") { "• $it" }
+                        val finalText = if (context.warnings.isNotEmpty() && !rawAnswer.contains("безопасност", ignoreCase = true)) {
+                            rawAnswer + "\n\n⚠️ **Правила безопасности:**\n" + context.warnings.joinToString("\n") { "• $it" }
                         } else {
                             rawAnswer
                         }
@@ -1257,8 +1257,9 @@ class AiFallbackController(
                             evidenceSummary = "Ответ сформирован гибридным ядром DIKORA (Qwen2.5 On-Device + Core 3.0 Knowledge Grounding).",
                             nextActions = coreBaseline.nextActions.ifEmpty { listOf("Подробнее о снаряжении", "Собрать чеклист") },
                             mode = selectedMode,
-                            warnings = coreBaseline.warnings,
-                            actionDraft = coreBaseline.actionDraft
+                            actionDraft = coreBaseline.actionDraft,
+                            epistemicBreakdown = coreBaseline.epistemicBreakdown,
+                            providerAttribution = AiProviderType.LOCAL_NEURAL_LLM
                         ) to AiProviderType.LOCAL_NEURAL_LLM
                     }
                 }
