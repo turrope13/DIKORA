@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.MenuBook
@@ -93,7 +94,7 @@ object DikoraPalette {
     val ForestGreen = Color(0xFF1E3A2B) // Reference primary deep pine green (#1E3A2B / #243927)
     val NatureGreen = Color(0xFF367B35)
     val LimeAccent = Color(0xFFA3CC35)
-    val WarmIvory = Color(0xFFF4F0E8) // Reference screen background (#F4F0E8)
+    val WarmIvory = Color(0xFFF7F5EF) // Reference screen background (#F4F0E8)
     val PaleSage = Color(0xFFE2ECE0) // Reference module quick access background (#E2ECE0)
     val SageBadge = Color(0xFFCFDFBD) // Reference days status badge (#CFDFBD)
     val DarkQuickAction = Color(0xFF28462D) // Reference quick action tile (#28462D)
@@ -104,8 +105,8 @@ object DikoraPalette {
     val DarkSurfaceVariant = Color(0xFF273C30)
     val LightSurface = Color(0xFFFFFFFF)
     val LightElevatedSurface = Color(0xFFFFFFFF)
-    val LightBorder = Color(0xFFE2E9DE)
-    val MutedGreen = Color(0xFF5A6E5F)
+    val LightBorder = Color(0xFFDCE3D9)
+    val MutedGreen = Color(0xFF4E6254)
     val LandscapeSky = Color(0xFF567B76)
     val LandscapeHorizon = Color(0xFFB5B998)
     val LandscapeSun = Color(0xFFE6D49A)
@@ -206,13 +207,23 @@ fun DikoraInputField(
 
 @Composable
 fun DikoraSearchField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
-    DikoraInputField(
+    OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = label,
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth().heightIn(min = DikoraTokens.controlHeight),
         singleLine = true,
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Поиск") }
+        label = { Text(label) },
+        shape = DikoraTokens.controlRadius,
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = if (value.isNotEmpty()) {
+            { IconButton(onClick = { onValueChange("") }) {
+                Icon(Icons.Rounded.Close, contentDescription = "Очистить поиск")
+            } }
+        } else null,
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+        )
     )
 }
 
@@ -293,7 +304,7 @@ fun DikoraErrorState(message: String, retryLabel: String = "Повторить",
 
 @Composable
 fun DikoraCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(modifier = modifier, shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), content = content)
+    Card(modifier = modifier, shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content)
 }
 
 @Composable
