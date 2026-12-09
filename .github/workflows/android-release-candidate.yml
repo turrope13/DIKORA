@@ -88,8 +88,8 @@ jobs:
             local base_url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$version"
 
             echo "Pre-fetching $version..."
-            curl -fSL --retry 3 --connect-timeout 20 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar" || echo "Warning: jar download failed for $version"
-            curl -fSL --retry 3 --connect-timeout 20 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || echo "Warning: pom download failed for $version"
+            curl -fSL --retry 2 --connect-timeout 15 --max-time 60 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar" || echo "Warning: jar download failed for $version"
+            curl -fSL --retry 2 --connect-timeout 15 --max-time 15 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || echo "Warning: pom download failed for $version"
           }
 
           download_artifact "14-robolectric-10818077-i7"
