@@ -910,6 +910,7 @@ class BackupArchiveManager(private val context: Context) {
             }
         }
 
+        // GEAR module restore: supports both SharedPreferences store export format and root snapshot fallback
         val gearJsonStr = jsonEntries["data/gear.json"]
         if (gearJsonStr != null) {
             try {
