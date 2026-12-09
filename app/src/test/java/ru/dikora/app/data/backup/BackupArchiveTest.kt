@@ -1247,7 +1247,7 @@ class BackupArchiveTest {
         communityStorage.update { ru.dikora.app.data.community.CommunitySnapshot(profile = ru.dikora.app.data.community.CommunityProfile("prof-orig", "Оригинал", null, "", emptyList(), "", System.currentTimeMillis(), CommunityProfileVisibility.DEVICE_ONLY), drafts = listOf(CommunityDraft("existing-draft", "Старый черновик", "Текст", ru.dikora.app.data.community.CommunityPostType.USEFUL_NOTE, emptyList(), emptyList(), System.currentTimeMillis(), null, null, null, null, null, null, "", ru.dikora.app.data.community.CommunityPlaceDisclosure.HIDDEN, ru.dikora.app.data.community.CommunityVisibility.PERSONAL, ru.dikora.app.data.community.CommunityDraftStatus.DRAFT, true, true, null, System.currentTimeMillis(), System.currentTimeMillis())), settings = ru.dikora.app.data.community.CommunitySettings()) }
 
         val aiStorage = SharedPreferencesAiStorage(context)
-        aiStorage.update { ru.dikora.app.data.ai.AiSnapshot(conversations = listOf(AiConversation("existing-conv", "Старый диалог", System.currentTimeMillis(), System.currentTimeMillis(), emptyList())), preferences = ru.dikora.app.data.ai.AiPreferences()) }
+        aiStorage.update { ru.dikora.app.data.ai.AiSnapshot(conversations = listOf(AiConversation(id = "existing-conv", title = "Старый диалог", messages = emptyList())), preferences = ru.dikora.app.data.ai.AiPreferences()) }
 
         val knowledgeStorage = SharedPreferencesKnowledgePersonalStorage(context)
         knowledgeStorage.update { _: List<KnowledgePersonalRecord> -> listOf(KnowledgePersonalRecord("existing-art", false, "", false, null)) }
@@ -1349,10 +1349,10 @@ class BackupArchiveTest {
             archiveCompleteness = PortableDataStatus.INVALID,
             portableLimitations = emptyList(),
             coverage = PortableDataStatus.INVALID,
-            consistency = BackupConsistencyStatus.INCONSISTENT,
+            consistency = BackupConsistencyStatus.UNKNOWN,
             integrity = BackupIntegrityStatus.INVALID,
-            formatCompatibility = BackupFormatCompatibility.UNSUPPORTED,
-            relationshipIntegrity = BackupRelationshipIntegrity.INVALID,
+            formatCompatibility = BackupFormatCompatibility.UNSUPPORTED_VERSION,
+            relationshipIntegrity = BackupRelationshipIntegrity.ISSUES_FOUND,
             restoreReadiness = BackupRestoreReadiness.BLOCKED,
             archiveStructure = BackupVerificationStatus.INVALID,
             crcIntegrity = BackupVerificationStatus.INVALID,
