@@ -5,7 +5,8 @@ import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraSearchField
 import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraErrorState
-import ru.dikora.app.ui.theme.DikoraAssetImage
+import ru.dikora.app.ui.theme.DikoraIllustratedEmptyState
+import ru.dikora.app.ui.theme.DikoraSecondaryButton
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -371,11 +372,25 @@ fun GearScreen(
                         }
                     }
                 }
-                if (visibleItems.isEmpty()) {
+                if (items.isEmpty()) {
                     GearEmptyState(
-                        title = if (items.isEmpty()) "Инвентарь пока пуст" else "Ничего не найдено",
-                        body = if (items.isEmpty()) "Добавь удилища, одежду, оптику и другое снаряжение — всё останется на устройстве." else "Измени поиск или фильтры, чтобы увидеть предметы."
+                        title = "Инвентарь пока пуст",
+                        body = "Добавь снаряжение, чтобы собрать комплект для следующего выезда. Записи хранятся на устройстве."
                     )
+                } else if (visibleItems.isEmpty()) {
+                    GearEmptyState(
+                        title = "Ничего не найдено",
+                        body = "Поиск или фильтры скрывают сохранённые предметы."
+                    ) {
+                        DikoraSecondaryButton(onClick = {
+                            query = ""
+                            direction = null
+                            category = null
+                            conditionFilter = null
+                            favoritesOnly = false
+                            recentlyAddedOnly = false
+                        }) { Text("Сбросить поиск и фильтры") }
+                    }
                 } else {
                     val sections: Map<GearCategory?, List<GearItem>> = if (groupByCategory) visibleItems.groupBy { it.category } else mapOf(null to visibleItems)
                     sections.forEach { (section, sectionItems) ->
@@ -583,7 +598,16 @@ private fun GearKitsPanel(
             }
             Spacer(Modifier.height(9.dp))
         }
-        if (filteredKits.isEmpty()) GearEmptyState(if (kits.isEmpty()) "Комплектов пока нет" else "Комплекты не найдены", "Создай комплект или измени поиск и фильтры.")
+        if (kits.isEmpty()) {
+            GearEmptyState("Комплектов пока нет", "Собери первый комплект из предметов инвентаря.")
+        } else if (filteredKits.isEmpty()) {
+            GearEmptyState("Комплекты не найдены", "Поиск или фильтр скрывают сохранённые комплекты.") {
+                DikoraSecondaryButton(onClick = {
+                    query = ""
+                    customOnly = false
+                }) { Text("Сбросить поиск и фильтры") }
+            }
+        }
         Button(onClick = onCreate, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 20.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Создать комплект")
         }
@@ -614,22 +638,13 @@ private fun GearItemCard(item: GearItem, repository: GearRepository, favorite: B
 }
 
 @Composable
-private fun GearEmptyState(title: String, body: String) {
-    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            DikoraAssetImage(
-                assetPath = "images/gear_hero.jpg",
-                contentDescription = "Снаряжение",
-                modifier = Modifier.fillMaxWidth().height(110.dp),
-                shape = DikoraTokens.subtleRadius,
-                fallbackIcon = Icons.Rounded.Build
-            )
-            Spacer(Modifier.height(DikoraTokens.spaceSmall))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+private fun GearEmptyState(title: String, body: String, action: (@Composable () -> Unit)? = null) = DikoraIllustratedEmptyState(
+    title = title,
+    body = body,
+    assetPath = "images/gear_hero.jpg",
+    fallbackIcon = Icons.Rounded.Build,
+    action = action
+)
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable

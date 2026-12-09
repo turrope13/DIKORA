@@ -102,7 +102,8 @@ import ru.dikora.app.ui.theme.DikoraErrorState
 import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraTokens
-import ru.dikora.app.ui.theme.DikoraAssetImage
+import ru.dikora.app.ui.theme.DikoraIllustratedEmptyState
+import ru.dikora.app.ui.theme.DikoraSecondaryButton
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -230,6 +231,14 @@ fun WeatherScreen(
             null -> Unit
         }
     }
+    fun resetDiaryFilters() {
+        search = ""
+        historyFrom = null
+        historyTo = null
+        historyLocationId = null
+        favoriteHistoryOnly = false
+    }
+
     fun openObservationEditor(row: WeatherObservation? = null) {
         observationToEdit = row
         observationPhoto = row?.photoFileName
@@ -409,7 +418,7 @@ fun WeatherScreen(
                             val date = historyTo ?: LocalDate.now()
                             DatePickerDialog(context, { _, year, month, day -> historyTo = LocalDate.of(year, month + 1, day) }, date.year, date.monthValue - 1, date.dayOfMonth).show()
                         }) { Text(historyTo?.let { "По ${it}" } ?: "Дата по") }
-                        TextButton(onClick = { historyFrom = null; historyTo = null; historyLocationId = null; favoriteHistoryOnly = false }) { Text("Сбросить") }
+                        TextButton(onClick = ::resetDiaryFilters) { Text("Сбросить") }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(selected = favoriteHistoryOnly, onClick = { favoriteHistoryOnly = !favoriteHistoryOnly }, label = { Text("Избранное") })
@@ -430,7 +439,15 @@ fun WeatherScreen(
                             (historyPlace == null || (historyPlace.mapPlaceId != null && row.mapPlaceId == historyPlace.mapPlaceId) || (historyPlace.mapPlaceId == null && row.locationName.equals(historyPlace.name, true)))
                     }
                     WeatherDiaryStats(visible)
-                    if (visible.isEmpty()) WeatherEmptyState("Наблюдений пока нет", "Добавь личную запись. Приложение не подставит температуру или другие показатели автоматически.")
+                    if (visible.isEmpty()) {
+                        if (rows.isEmpty()) {
+                            WeatherEmptyState("Наблюдений пока нет", "Добавь личную запись. Приложение не подставит температуру или другие показатели автоматически.")
+                        } else {
+                            WeatherEmptyState("Наблюдения не найдены", "Поиск или фильтры скрывают сохранённые записи.") {
+                                DikoraSecondaryButton(onClick = ::resetDiaryFilters) { Text("Сбросить поиск и фильтры") }
+                            }
+                        }
+                    }
                     val focusedRow = visible.singleOrNull { it.id == focusedObservationId }
                     focusedRow?.let { Text("Открыто из DIKORA AI · ${formatWeatherTime(it.observedAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
                     visible.sortedBy { if (it.id == focusedObservationId) 0 else 1 }.forEach { row ->
@@ -617,22 +634,14 @@ private fun WeatherSectionHeading(title: String, subtitle: String) {
 }
 
 @Composable
-private fun WeatherEmptyState(title: String, body: String) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))) {
-        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            DikoraAssetImage(
-                assetPath = "images/weather_hero.jpg",
-                contentDescription = "Погода",
-                modifier = Modifier.fillMaxWidth().height(110.dp),
-                shape = DikoraTokens.subtleRadius,
-                fallbackIcon = Icons.Rounded.Cloud
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(title, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text(body, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+private fun WeatherEmptyState(title: String, body: String, action: (@Composable () -> Unit)? = null) = DikoraIllustratedEmptyState(
+    title = title,
+    body = body,
+    assetPath = "images/weather_hero.jpg",
+    fallbackIcon = Icons.Rounded.Cloud,
+    modifier = Modifier.padding(vertical = DikoraTokens.spaceSmall),
+    action = action
+)
 
 @Composable
 private fun WeatherForecastPointCard(point: ru.dikora.app.data.weather.WeatherForecastPoint) {

@@ -283,6 +283,45 @@ fun DikoraEmptyState(icon: ImageVector, title: String, body: String, modifier: M
     }
 }
 
+/** Empty state with a decorative photograph and an optional next step. */
+@Composable
+fun DikoraIllustratedEmptyState(
+    title: String,
+    body: String,
+    assetPath: String,
+    fallbackIcon: ImageVector,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null
+) {
+    DikoraCard(modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            DikoraAssetImage(
+                assetPath = assetPath,
+                contentDescription = null,
+                modifier = Modifier.fillMaxWidth().height(110.dp),
+                shape = DikoraTokens.subtleRadius,
+                fallbackIcon = fallbackIcon
+            )
+            Spacer(Modifier.size(DikoraTokens.spaceSmall))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(
+                body,
+                modifier = Modifier.padding(top = DikoraTokens.spaceTight),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            if (action != null) {
+                Spacer(Modifier.size(DikoraTokens.spaceSmall))
+                action()
+            }
+        }
+    }
+}
+
 @Composable
 fun DikoraLoadingState(label: String = "Загружаем…", modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(DikoraTokens.spaceLarge), horizontalAlignment = Alignment.CenterHorizontally) {

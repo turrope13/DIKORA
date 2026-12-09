@@ -3,7 +3,7 @@ package ru.dikora.app.ui.screens
 import ru.dikora.app.ui.theme.DikoraTokens
 import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraSearchField
-import ru.dikora.app.ui.theme.DikoraAssetImage
+import ru.dikora.app.ui.theme.DikoraIllustratedEmptyState
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -712,22 +712,12 @@ private fun PlannerPlanCard(
 }
 
 @Composable
-private fun PlannerEmptyState(title: String, body: String) {
-    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            DikoraAssetImage(
-                assetPath = "images/planner_hero.jpg",
-                contentDescription = "Планирование",
-                modifier = Modifier.fillMaxWidth().height(110.dp),
-                shape = DikoraTokens.subtleRadius,
-                fallbackIcon = Icons.Rounded.CalendarMonth
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+private fun PlannerEmptyState(title: String, body: String) = DikoraIllustratedEmptyState(
+    title = title,
+    body = body,
+    assetPath = "images/planner_hero.jpg",
+    fallbackIcon = Icons.Rounded.CalendarMonth
+)
 
 @Composable
 private fun PlannerPlanDetailsDialog(
