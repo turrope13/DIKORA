@@ -504,16 +504,20 @@ class AiModelDownloadManager(
     }
 
     fun deleteModel(metadata: AiModelMetadata): Boolean {
-        if (isCurrentlyDownloading.get()) {
+        if (!isCurrentlyDownloading.compareAndSet(false, true)) {
             cancelDownload()
             return false
         }
-        val targetFile = modelManager.getModelFile(metadata)
-        val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
-        if (tempFile.exists() && !tempFile.delete()) return false
-        val deleted = modelManager.deleteModelConfirmed(metadata, true)
-        state = DownloadState.Idle
-        return deleted
+        try {
+            val targetFile = modelManager.getModelFile(metadata)
+            val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+            if (tempFile.exists() && !tempFile.delete()) return false
+            val deleted = modelManager.deleteModelConfirmed(metadata, true)
+            state = DownloadState.Idle
+            return deleted
+        } finally {
+            isCurrentlyDownloading.set(false)
+        }
     }
 
     suspend fun downloadModel(
@@ -599,7 +603,7 @@ class AiModelDownloadManager(
                 totalRead = 0L
             }
 
-            var lastSpeedCheck = System.currentTimeMillis()
+            var lastSpeedCheck = android.os.SystemClock.elapsedRealtime()
             var lastSpeedBytes = totalRead
             var speedBytesPerSec = 0L
             var lastReportedPercent = -1
@@ -621,7 +625,7 @@ class AiModelDownloadManager(
                         output.write(buffer, 0, bytesRead)
                         totalRead += bytesRead
 
-                        val now = System.currentTimeMillis()
+                        val now = android.os.SystemClock.elapsedRealtime()
                         val dt = now - lastSpeedCheck
                         if (dt >= 500L) {
                             speedBytesPerSec = ((totalRead - lastSpeedBytes) * 1000L) / dt
