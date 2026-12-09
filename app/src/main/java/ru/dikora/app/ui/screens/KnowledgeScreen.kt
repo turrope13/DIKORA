@@ -109,7 +109,10 @@ import ru.dikora.app.data.knowledge.KnowledgePersonalRecord
 import ru.dikora.app.data.export.knowledgePersonalExportRecord
 import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.knowledge.recentKnowledge
+import ru.dikora.app.data.knowledge.KnowledgeRegion
 import ru.dikora.app.data.knowledge.searchKnowledge
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -150,6 +153,10 @@ fun KnowledgeScreen(
     var recentOnly by rememberSaveable { mutableStateOf(false) }
     var materialTypeFilter by rememberSaveable { mutableStateOf<KnowledgeMaterialType?>(null) }
     var sourceStatusFilter by rememberSaveable { mutableStateOf<KnowledgeSourceStatus?>(null) }
+    var selectedRegion by rememberSaveable { mutableStateOf<KnowledgeRegion?>(null) }
+    var showArchive by rememberSaveable { mutableStateOf(false) }
+    var withPhoto by rememberSaveable { mutableStateOf(false) }
+    var regionMenu by remember { mutableStateOf(false) }
     var regionQuery by rememberSaveable { mutableStateOf("") }
     var seasonQuery by rememberSaveable { mutableStateOf("") }
     var showAdvancedFilters by rememberSaveable { mutableStateOf(false) }
@@ -414,11 +421,15 @@ fun KnowledgeScreen(
     val recommendations = selectedEntry?.let { recommendKnowledgeEntries(it, allEntries) }.orEmpty()
     val adjacentArticles = selectedEntry?.let { adjacentKnowledgeEntries(it, allEntries) }
     val hasActiveFilters = query.isNotBlank() || favoritesOnly || offlineOnly || recentOnly ||
-        materialTypeFilter != null || sourceStatusFilter != null || regionQuery.isNotBlank() || seasonQuery.isNotBlank()
-    val sectionEntries = if (query.isNotBlank()) allEntries else selectedSection?.let { allEntries.forBrowseSection(it) } ?: allEntries
-    val searchKey = remember(sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter) { Any() }
+        materialTypeFilter != null || sourceStatusFilter != null || selectedRegion != null || withPhoto || showArchive || regionQuery.isNotBlank() || seasonQuery.isNotBlank()
+    val sectionEntries = remember(allEntries, selectedSection, query.isNotBlank(), showArchive, favoritesOnly, recentOnly, offlineOnly) {
+        val scope = if (query.isNotBlank()) allEntries else selectedSection?.let { allEntries.forBrowseSection(it) } ?: allEntries
+        scope.filter { if (showArchive) it.article.isArchived else favoritesOnly || recentOnly || offlineOnly || !it.article.isArchived }
+    }
+    val searchKey = remember(sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter, selectedRegion, withPhoto) { Any() }
     val searchResult by produceState<Pair<Any, List<KnowledgeEntry>>?>(null, searchKey) {
         val result = withContext(Dispatchers.Default) {
+            val searchContext = currentCoroutineContext()
             searchKnowledge(
                 entries = sectionEntries,
                 query = query,
@@ -427,7 +438,10 @@ fun KnowledgeScreen(
                 materialType = materialTypeFilter,
                 regionQuery = regionQuery,
                 seasonQuery = seasonQuery,
-                sourceStatus = sourceStatusFilter
+                sourceStatus = sourceStatusFilter,
+                region = selectedRegion,
+                withPhoto = withPhoto,
+                checkCancellation = { searchContext.ensureActive() }
             )
         }
         value = searchKey to result
@@ -445,6 +459,9 @@ fun KnowledgeScreen(
         recentOnly = false
         materialTypeFilter = null
         sourceStatusFilter = null
+        selectedRegion = null
+        showArchive = false
+        withPhoto = false
         regionQuery = ""
         seasonQuery = ""
     }
@@ -570,6 +587,31 @@ fun KnowledgeScreen(
                             }
                         }
                     }
+                }
+                Box {
+                    TextButton(onClick = { regionMenu = true }) {
+                        Text(selectedRegion?.label ?: "Выбрать регион России")
+                    }
+                    DropdownMenu(expanded = regionMenu, onDismissRequest = { regionMenu = false }) {
+                        DropdownMenuItem(text = { Text("Все материалы") }, onClick = {
+                            selectedRegion = null
+                            regionMenu = false
+                        })
+                        KnowledgeRegion.entries.forEach { region ->
+                            DropdownMenuItem(text = { Text(region.label) }, onClick = {
+                                selectedRegion = region
+                                showArchive = false
+                                regionMenu = false
+                            })
+                        }
+                    }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = withPhoto, onClick = { withPhoto = !withPhoto }, label = { Text("С фотографией") })
+                    FilterChip(selected = showArchive, onClick = {
+                        showArchive = !showArchive
+                        if (showArchive) selectedRegion = null
+                    }, label = { Text("Архив") })
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = regionQuery, onValueChange = { regionQuery = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("Регион / территория") }, placeholder = { Text("По сохранённым региональным заметкам") })
@@ -1379,7 +1421,7 @@ private fun recommendKnowledgeEntries(
 ): List<KnowledgeEntry> {
     if (limit <= 0) return emptyList()
     val candidates = catalogueEntries.distinctBy { it.article.id }
-        .filter { it.article.id != current.article.id }
+        .filter { it.article.id != current.article.id && !it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN }
     val sameCategory = candidates
         .filter { it.article.category == current.article.category }
         .sortedWith(compareBy<KnowledgeEntry> { it.article.title.lowercase(Locale.ROOT) }.thenBy { it.article.id })
@@ -1621,6 +1663,7 @@ private fun KnowledgeReader(
         Text(article.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text(article.summary, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyLarge.scaledKnowledgeText(textScalePercent), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(if (article.isOfflineAvailable) "Полный материал включён в приложение и доступен офлайн." else "Для полного материала может потребоваться сеть.", modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        article.scientificName?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
         if (article.isArchived) Text("Это архивная версия каталога. Проверь актуальные сведения по указанному источнику.", modifier = Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 
         KnowledgeVerificationNotice(article)

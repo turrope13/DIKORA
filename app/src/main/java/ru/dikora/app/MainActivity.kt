@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
             if (decision == RestoreStartupDecision.NO_PENDING_OPERATION) {
                 DikoraApp()
             } else {
-                DikoraTheme {
+                DikoraTheme(darkTheme = androidx.compose.foundation.isSystemInDarkTheme()) {
                     Surface(modifier = Modifier.fillMaxSize()) {
                         Column(
                             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp),

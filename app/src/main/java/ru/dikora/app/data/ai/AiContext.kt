@@ -15,6 +15,7 @@ import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.data.journal.OutingKind
 import ru.dikora.app.data.journal.OutingStatus
 import ru.dikora.app.data.knowledge.KnowledgeLoadResult
+import ru.dikora.app.data.knowledge.KnowledgeSourceStatus
 import ru.dikora.app.data.knowledge.KnowledgeRepository
 import ru.dikora.app.data.knowledge.materialType
 import ru.dikora.app.data.planner.PlannerGearPreparationLoadResult
@@ -92,6 +93,7 @@ class AiContextGateway(
                     is KnowledgeLoadResult.Success -> {
                         result.entries.forEach { entry ->
                             val article = entry.article
+                            if (article.isArchived || article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN) return@forEach
                             records += AiLocalRecord(
                                 AiModule.KNOWLEDGE, article.id, article.title,
                                 listOf(article.category.label, article.summary, article.body.take(6_000), article.regionalNotes, article.seasonalNotes).filter(String::isNotBlank).joinToString(" · "),

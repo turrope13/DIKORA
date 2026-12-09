@@ -9,17 +9,17 @@ import java.util.UUID
 internal class RestoreOperationJournal(directory: File) {
     private val file = AtomicFile(File(directory, "restore-operation.state"))
 
-    data class Record(val id: UUID, val state: RestoreOperationState)
+    data class Record(val id: UUID, val state: RestoreJournalPhase)
 
     fun read(): Record? = synchronized(lock) { readLocked() }
 
     fun begin(): Record = synchronized(lock) {
         val previous = readLocked()
         check(previous == null || previous.state.isTerminal) { "Unfinished restore operation" }
-        Record(UUID.randomUUID(), RestoreOperationState.PREPARING).also { persist(it) }
+        Record(UUID.randomUUID(), RestoreJournalPhase.PREPARING).also { persist(it) }
     }
 
-    fun transition(expected: Record, next: RestoreOperationState): Record = synchronized(lock) {
+    fun transition(expected: Record, next: RestoreJournalPhase): Record = synchronized(lock) {
         check(readLocked() == expected) { "Stale restore operation" }
         check(expected.state.canTransitionTo(next)) { "Invalid restore transition" }
         expected.copy(state = next).also { persist(it) }
@@ -48,7 +48,7 @@ internal class RestoreOperationJournal(directory: File) {
         val fields = bytes.toString(Charsets.UTF_8).split('|')
         if (fields.size != 3 || fields[0] != "1") throw IOException("Invalid restore journal")
         return try {
-            Record(UUID.fromString(fields[1]), RestoreOperationState.valueOf(fields[2]))
+            Record(UUID.fromString(fields[1]), RestoreJournalPhase.valueOf(fields[2]))
         } catch (e: IllegalArgumentException) {
             throw IOException("Invalid restore journal", e)
         }

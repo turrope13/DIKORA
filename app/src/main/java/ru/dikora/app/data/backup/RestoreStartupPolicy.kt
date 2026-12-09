@@ -16,12 +16,12 @@ internal object RestoreStartupPolicy {
         RestoreStartupDecision.JOURNAL_UNREADABLE
     }
 
-    fun classify(state: RestoreOperationState?): RestoreStartupDecision = when (state) {
-        null, RestoreOperationState.COMMITTED, RestoreOperationState.ROLLED_BACK,
-        RestoreOperationState.ABORTED -> RestoreStartupDecision.NO_PENDING_OPERATION
-        RestoreOperationState.PREPARING, RestoreOperationState.PREPARED ->
+    fun classify(state: RestoreJournalPhase?): RestoreStartupDecision = when (state) {
+        null, RestoreJournalPhase.COMMITTED, RestoreJournalPhase.ROLLED_BACK,
+        RestoreJournalPhase.ABORTED -> RestoreStartupDecision.NO_PENDING_OPERATION
+        RestoreJournalPhase.PREPARING, RestoreJournalPhase.PREPARED ->
             RestoreStartupDecision.PREPARATION_INTERRUPTED
-        RestoreOperationState.APPLYING, RestoreOperationState.ROLLING_BACK,
-        RestoreOperationState.RECOVERY_REQUIRED -> RestoreStartupDecision.RECOVERY_REQUIRED
+        RestoreJournalPhase.APPLYING, RestoreJournalPhase.ROLLING_BACK,
+        RestoreJournalPhase.RECOVERY_REQUIRED -> RestoreStartupDecision.RECOVERY_REQUIRED
     }
 }

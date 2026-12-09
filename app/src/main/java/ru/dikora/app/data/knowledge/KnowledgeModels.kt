@@ -8,6 +8,15 @@ enum class KnowledgeCategory(val label: String) {
     SAFETY("Безопасность"), REGULATIONS("Правила охоты и рыбалки"), FUNGI("Грибы"), INSECTS("Насекомые"), ARACHNIDS("Паукообразные"), AMPHIBIANS("Земноводные"), REPTILES("Пресмыкающиеся")
 }
 
+enum class KnowledgeRegion(val label: String) {
+    NORTHWEST("Северо-Запад России"), CENTRAL("Центральная Россия"), EUROPEAN_NORTH("Европейский Север"),
+    VOLGA("Поволжье"), SOUTH("Юг России"), NORTH_CAUCASUS("Северный Кавказ"), URALS("Урал"),
+    WEST_SIBERIA("Западная Сибирь"), EAST_SIBERIA("Восточная Сибирь"), ALTAI("Алтай"),
+    SAYAN("Саяны"), TRANSBAIKAL("Забайкалье"), YAKUTIA("Якутия"), FAR_EAST("Дальний Восток"),
+    PRIMORYE("Приморье"), AMUR("Приамурье"), SAKHALIN("Сахалин"), KAMCHATKA("Камчатка"),
+    CHUKOTKA("Чукотка"), ARCTIC("Арктические территории")
+}
+
 enum class KnowledgeSourceStatus(val label: String) {
     REFERENCE("Справочный материал · не подтверждён как проверенный"),
     NEEDS_VERIFICATION("Требует проверки"),
@@ -53,7 +62,9 @@ data class KnowledgeArticle(
     val verifiedAt: Long?,
     val isOfflineAvailable: Boolean,
     val catalogRevision: Int,
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    val regions: Set<KnowledgeRegion> = emptySet(),
+    val scientificName: String? = null
 )
 
 data class KnowledgeCatalog(val revision: Int, val articles: List<KnowledgeArticle>)
@@ -102,7 +113,10 @@ fun searchKnowledge(
     materialType: KnowledgeMaterialType? = null,
     regionQuery: String = "",
     seasonQuery: String = "",
-    sourceStatus: KnowledgeSourceStatus? = null
+    sourceStatus: KnowledgeSourceStatus? = null,
+    region: KnowledgeRegion? = null,
+    withPhoto: Boolean = false,
+    checkCancellation: () -> Unit = {}
 ): List<KnowledgeEntry> {
     fun normalize(value: String) = value.lowercase(Locale.ROOT).replace('ё', 'е').trim()
     val normalized = normalize(query)
@@ -115,13 +129,16 @@ fun searchKnowledge(
         val article = entry.article
         val title = normalize(article.title)
         val fields = listOf(article.id, article.category.label, article.category.materialType().label,
-            article.summary, article.body, article.regionalNotes, article.seasonalNotes,
+            article.scientificName.orEmpty(), article.summary, article.body, article.regionalNotes, article.seasonalNotes,
             article.sourceTitle, article.sourceUrl.orEmpty(), article.sourceStatus.label, entry.personal.note).map(::normalize)
         if (!terms.all { term -> title.contains(term) || fields.any { it.contains(term) } }) return -1
         return (if (title == normalized) 1000 else if (title.startsWith(normalized)) 500 else if (title.contains(normalized)) 250 else 0) +
             terms.count { title.contains(it) } * 20
     }
     return entries.asSequence()
+        .onEach { checkCancellation() }
+        .filter { region == null || (!it.article.isArchived && region in it.article.regions) }
+        .filter { !withPhoto || it.article.imageAssetPath != null }
         .filter { category == null || it.article.category == category }
         .filter { materialType == null || it.article.category.materialType() == materialType }
         .filter { sourceStatus == null || it.article.sourceStatus == sourceStatus }

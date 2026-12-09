@@ -3,10 +3,10 @@ package ru.dikora.app.data.backup
 /** Pure transition policy for a future durable recovery journal.
  * Does not authorize writes or enable public restore.
  */
-internal enum class RestoreOperationState {
+internal enum class RestoreJournalPhase {
     PREPARING, PREPARED, APPLYING, ROLLING_BACK, COMMITTED, ROLLED_BACK, ABORTED, RECOVERY_REQUIRED;
 
-    fun canTransitionTo(next: RestoreOperationState): Boolean = next in when (this) {
+    fun canTransitionTo(next: RestoreJournalPhase): Boolean = next in when (this) {
         PREPARING -> setOf(PREPARED, ABORTED)
         PREPARED -> setOf(APPLYING, ABORTED)
         APPLYING -> setOf(COMMITTED, ROLLING_BACK, RECOVERY_REQUIRED)

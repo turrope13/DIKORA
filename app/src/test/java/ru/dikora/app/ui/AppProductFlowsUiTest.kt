@@ -642,7 +642,7 @@ class AppProductFlowsUiTest {
     }
 
     @Test
-    fun backupRollbackUponCorruptedArchiveExecution() = runBlocking {
+    fun backupRollbackRejectsUnverifiedExportWithoutChangingPlaces() = runBlocking {
         // 1. Seed initial data
         val initialPlace = PlaceEntry("rollback-place-1", "Точка до сбоя", "Заметка", System.currentTimeMillis())
         store.updatePlaces { listOf(initialPlace) }
@@ -657,14 +657,13 @@ class AppProductFlowsUiTest {
         store.updatePlaces { listOf(changedPlace) }
         assertEquals("rollback-place-2", (store.loadPlaces() as PlaceLoadResult.Success).places.single().id)
 
-        // 3. Apply rollback from safety backup
-        manager.applySafetyRollback(safetyFile)
+        val report = safetyFile.inputStream().use { manager.validate(it) }
+        assertFalse(manager.isRollbackSnapshotVerified(report))
+        val failure = runCatching { manager.applySafetyRollback(safetyFile) }.exceptionOrNull()
+        assertTrue(failure is java.io.IOException)
 
-        // 4. Verify initial state is fully restored
-        val restored = (store.loadPlaces() as PlaceLoadResult.Success).places
-        assertEquals(1, restored.size)
-        assertEquals("rollback-place-1", restored.single().id)
-        assertEquals("Точка до сбоя", restored.single().name)
+        val places = (store.loadPlaces() as PlaceLoadResult.Success).places
+        assertEquals(listOf(changedPlace.id), places.map { it.id })
     }
 
     @Test

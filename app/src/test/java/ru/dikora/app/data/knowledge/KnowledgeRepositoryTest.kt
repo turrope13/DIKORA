@@ -43,6 +43,49 @@ class KnowledgeRepositoryTest {
     }
 
     @Test
+    fun russianCatalogFacetsAndPhotosAreConsistent() {
+        val bundled = AssetKnowledgeCatalogProvider(context).load().getOrThrow()
+        assertEquals(KnowledgeCategory.entries.toSet(), bundled.articles.map { it.category }.toSet())
+        assertEquals(bundled.articles.size, bundled.articles.map { it.id }.toSet().size)
+        val entries = bundled.articles.map { KnowledgeEntry(it, KnowledgePersonalRecord(it.id)) }
+        val perch = searchKnowledge(entries, query = "Perca fluviatilis", region = KnowledgeRegion.NORTHWEST, withPhoto = true).single()
+        assertEquals("fish-perch-eu", perch.article.id)
+        assertTrue(searchKnowledge(entries, region = KnowledgeRegion.CHUKOTKA, query = "Perca fluviatilis").isEmpty())
+        assertTrue(entries.single { it.article.id == "amphibians-alpine-newt" }.article.isArchived)
+        val credits = context.assets.open("knowledge/photo-credits.json").bufferedReader().use { org.json.JSONObject(it.readText()) }
+        for (entry in entries.filter { it.article.imageAssetPath != null }) {
+            val path = checkNotNull(entry.article.imageAssetPath)
+            if (!path.startsWith("knowledge/photos/")) continue
+            val row = credits.getJSONObject(entry.article.id)
+            assertEquals(path, row.getString("assetPath"))
+            assertTrue(row.getBoolean("identityReviewed"))
+            val bytes = context.assets.open(path).use { it.readBytes() }
+            val hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            assertEquals(hash, row.getString("sha256"))
+        }
+        assertTrue(credits.length() > 0)
+
+        val persisted = SharedPreferencesKnowledgeCatalogStorage(context)
+        assertEquals(KnowledgeWriteResult.Updated, persisted.replace(bundled))
+        assertEquals(bundled, (persisted.load() as KnowledgeCatalogLoadResult.Success).catalog)
+    }
+
+    @Test
+    fun syntheticCatalogSizesSupportCombinedSearch() {
+        val template = catalog.articles.first().copy(scientificName = "Perca fluviatilis", regions = setOf(KnowledgeRegion.NORTHWEST))
+        for (size in listOf(1_000, 5_000, 10_000)) {
+            val entries = List(size) { index ->
+                val item = template.copy(id = "sample-$index", regions = if (index % 10 == 0) template.regions else emptySet())
+                KnowledgeEntry(item, KnowledgePersonalRecord(item.id))
+            }
+            val start = System.nanoTime()
+            val found = searchKnowledge(entries, query = "perca", region = KnowledgeRegion.NORTHWEST)
+            println("KNOWLEDGE: $size записей, ${(System.nanoTime() - start) / 1_000_000} мс")
+            assertEquals(size / 10, found.size)
+        }
+    }
+
+    @Test
     fun searchFindsTitlesAndFullArticleContent_andCategoryFilterWorks() {
         val entries = (repository.load() as KnowledgeLoadResult.Success).entries
 

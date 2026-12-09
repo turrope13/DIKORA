@@ -307,7 +307,7 @@ class GlobalSearchCoordinator(
                     normalized, GlobalSearchModule.KNOWLEDGE, GlobalSearchTarget.KNOWLEDGE_ARTICLE, article.id,
                     article.title, listOf(article.category.label, article.sourceStatus.label, article.sourceTitle, article.regionalNotes, article.seasonalNotes, article.summary).filter(String::isNotBlank).joinToString(" · "),
                     article.category.label, article.sourceStatus.label, entry.personal.lastViewedAt ?: article.verifiedAt, if (data.personalReadable) entry.personal.isFavorite else null,
-                    listOf(article.title, article.summary, article.body, article.category.label, article.sourceTitle, article.sourceUrl.orEmpty(), article.regionalNotes, article.seasonalNotes, article.sourceStatus.label, entry.personal.note),
+                    listOf(article.title, article.scientificName.orEmpty(), article.summary, article.body, article.category.label, article.sourceTitle, article.sourceUrl.orEmpty(), article.regionalNotes, article.seasonalNotes, article.sourceStatus.label, entry.personal.note),
                     fieldModePlanId = explicitPlanFor(PlannerTripLinkType.KNOWLEDGE_ARTICLE, article.id)?.id
                 ))
             }

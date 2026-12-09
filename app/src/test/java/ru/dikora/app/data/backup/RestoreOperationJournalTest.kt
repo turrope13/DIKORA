@@ -17,8 +17,8 @@ class RestoreOperationJournalTest {
 
     @Test fun interruptedOperationSurvivesReopening() {
         val journal = RestoreOperationJournal(folder.root)
-        val prepared = journal.transition(journal.begin(), RestoreOperationState.PREPARED)
-        val applying = journal.transition(prepared, RestoreOperationState.APPLYING)
+        val prepared = journal.transition(journal.begin(), RestoreJournalPhase.PREPARED)
+        val applying = journal.transition(prepared, RestoreJournalPhase.APPLYING)
         val reopened = RestoreOperationJournal(folder.root)
         assertEquals(applying, reopened.read())
         assertTrue(reopened.read()!!.state.requiresRecovery)
@@ -28,9 +28,9 @@ class RestoreOperationJournalTest {
     @Test fun staleTransitionCannotOverwriteCurrentState() {
         val journal = RestoreOperationJournal(folder.root)
         val initial = journal.begin()
-        val prepared = journal.transition(initial, RestoreOperationState.PREPARED)
+        val prepared = journal.transition(initial, RestoreJournalPhase.PREPARED)
         assertThrows(IllegalStateException::class.java) {
-            journal.transition(initial, RestoreOperationState.ABORTED)
+            journal.transition(initial, RestoreJournalPhase.ABORTED)
         }
         assertEquals(prepared, journal.read())
     }
@@ -46,7 +46,7 @@ class RestoreOperationJournalTest {
     @Test fun terminalOperationAllowsNewIdentifier() {
         val journal = RestoreOperationJournal(folder.root)
         val initial = journal.begin()
-        journal.transition(initial, RestoreOperationState.ABORTED)
+        journal.transition(initial, RestoreJournalPhase.ABORTED)
         assertNotEquals(initial.id, journal.begin().id)
     }
 }

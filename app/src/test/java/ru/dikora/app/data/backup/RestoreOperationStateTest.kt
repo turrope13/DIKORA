@@ -5,23 +5,23 @@ import org.junit.Test
 
 class RestoreOperationStateTest {
     @Test fun preparationCannotCommitDirectly() {
-        assertFalse(RestoreOperationState.PREPARING.canTransitionTo(RestoreOperationState.COMMITTED))
-        assertTrue(RestoreOperationState.PREPARED.canTransitionTo(RestoreOperationState.APPLYING))
+        assertFalse(RestoreJournalPhase.PREPARING.canTransitionTo(RestoreJournalPhase.COMMITTED))
+        assertTrue(RestoreJournalPhase.PREPARED.canTransitionTo(RestoreJournalPhase.APPLYING))
     }
 
     @Test fun interruptedWritesRequireRecovery() {
-        assertTrue(RestoreOperationState.APPLYING.requiresRecovery)
-        assertTrue(RestoreOperationState.ROLLING_BACK.requiresRecovery)
-        assertTrue(RestoreOperationState.RECOVERY_REQUIRED.requiresRecovery)
-        assertFalse(RestoreOperationState.PREPARED.requiresRecovery)
-        assertTrue(RestoreOperationState.RECOVERY_REQUIRED.canTransitionTo(RestoreOperationState.ROLLING_BACK))
-        assertFalse(RestoreOperationState.RECOVERY_REQUIRED.canTransitionTo(RestoreOperationState.COMMITTED))
+        assertTrue(RestoreJournalPhase.APPLYING.requiresRecovery)
+        assertTrue(RestoreJournalPhase.ROLLING_BACK.requiresRecovery)
+        assertTrue(RestoreJournalPhase.RECOVERY_REQUIRED.requiresRecovery)
+        assertFalse(RestoreJournalPhase.PREPARED.requiresRecovery)
+        assertTrue(RestoreJournalPhase.RECOVERY_REQUIRED.canTransitionTo(RestoreJournalPhase.ROLLING_BACK))
+        assertFalse(RestoreJournalPhase.RECOVERY_REQUIRED.canTransitionTo(RestoreJournalPhase.COMMITTED))
     }
 
     @Test fun terminalStatesCannotBeReopened() {
-        for (state in RestoreOperationState.values().filter { it.isTerminal }) {
+        for (state in RestoreJournalPhase.values().filter { it.isTerminal }) {
             assertFalse(state.requiresRecovery)
-            for (next in RestoreOperationState.values()) assertFalse(state.canTransitionTo(next))
+            for (next in RestoreJournalPhase.values()) assertFalse(state.canTransitionTo(next))
         }
     }
 }

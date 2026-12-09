@@ -23,10 +23,14 @@ fun interface KnowledgeCatalogProvider {
 class AssetKnowledgeCatalogProvider(context: Context) : KnowledgeCatalogProvider {
     private val appContext = context.applicationContext
 
-    override fun load(): Result<KnowledgeCatalog> = runCatching {
-        val json = appContext.assets.open(CATALOG_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        json.toCatalog()
+    private val bundledCatalog by lazy {
+        runCatching {
+            val json = appContext.assets.open(CATALOG_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            json.toCatalog()
+        }
     }
+
+    override fun load(): Result<KnowledgeCatalog> = bundledCatalog
 
     companion object {
         const val CATALOG_ASSET = "knowledge/catalog-v1.json"
@@ -146,7 +150,19 @@ private fun JSONObject.toArticle(): KnowledgeArticle {
         verifiedAt = optionalLong("verifiedAt"),
         isOfflineAvailable = getBoolean("isOfflineAvailable"),
         catalogRevision = requiredInt("catalogRevision"),
-        isArchived = getBoolean("isArchived")
+        isArchived = getBoolean("isArchived"),
+        scientificName = optionalString("scientificName"),
+        regions = if (!has("regions")) emptySet() else {
+            val values = optJSONArray("regions") ?: throw JSONException("Повреждён список регионов.")
+            buildSet {
+                for (i in 0 until values.length()) {
+                    val raw = values.opt(i) as? String ?: throw JSONException("Повреждён код региона.")
+                    val region = KnowledgeRegion.entries.firstOrNull { it.name == raw }
+                        ?: throw JSONException("Неизвестный регион каталога.")
+                    if (!add(region)) throw JSONException("Повторяющийся регион каталога.")
+                }
+            }
+        }
     )
 }
 
@@ -204,6 +220,8 @@ private fun KnowledgeArticle.toJson() = JSONObject()
     .put("regionalNotes", regionalNotes).put("seasonalNotes", seasonalNotes)
     .put("sourceTitle", sourceTitle).put("sourceUrl", sourceUrl ?: JSONObject.NULL)
     .put("sourceStatus", sourceStatus.name).put("verifiedAt", verifiedAt ?: JSONObject.NULL)
+    .put("scientificName", scientificName ?: JSONObject.NULL)
+    .put("regions", JSONArray().apply { regions.forEach { put(it.name) } })
     .put("isOfflineAvailable", isOfflineAvailable).put("catalogRevision", catalogRevision).put("isArchived", isArchived)
 
 private fun KnowledgePersonalRecord.toJson() = JSONObject()

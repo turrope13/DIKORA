@@ -948,7 +948,7 @@ class BackupArchiveTest {
     }
 
     @Test
-    fun applySafetyRollbackRestoresPreviousState() = runBlocking {
+    fun fullReplacePayloadRestoresPreviousPlaces() = runBlocking {
         val store = LocalStore(context)
         val initialPlace = PlaceEntry("initial-id", "До восстановления", "Заметка", System.currentTimeMillis())
         store.updatePlaces { listOf(initialPlace) }
@@ -962,8 +962,9 @@ class BackupArchiveTest {
         store.updatePlaces { listOf(alteredPlace) }
         assertEquals("altered-id", (store.loadPlaces() as PlaceLoadResult.Success).places.single().id)
 
-        // Execute safety rollback from preRestoreFile
-        manager.applySafetyRollback(preRestoreFile)
+        // Exercise the internal writer independently of the archive-approval gate.
+        val (payload, media) = preRestoreFile.inputStream().use { manager.extractArchiveEntries(it) }
+        manager.applyPayload(payload, media, BackupRestoreMode.FULL_REPLACE, null)
 
         val restoredPlaces = (store.loadPlaces() as PlaceLoadResult.Success).places
         assertEquals("initial-id", restoredPlaces.single().id)
@@ -1652,7 +1653,7 @@ class BackupArchiveTest {
     }
 
     @Test
-    fun faultInjectionRollbackRestoresInitialStateAfterPartialMutation() = runBlocking {
+    fun fullReplacePayloadRecoversPlacesAfterPartialMutation() = runBlocking {
         val store = LocalStore(context)
         val initialPlace = PlaceEntry("init-place-1", "Начальное место", "Заметка", System.currentTimeMillis())
         store.updatePlaces { listOf(initialPlace) }
@@ -1665,8 +1666,8 @@ class BackupArchiveTest {
         store.updatePlaces { listOf(PlaceEntry("tampered-place", "Испорченное место", "Заметка", System.currentTimeMillis())) }
         assertEquals("tampered-place", (store.loadPlaces() as PlaceLoadResult.Success).places.single().id)
 
-        // Trigger rollback
-        manager.applySafetyRollback(safetyFile)
+        val (payload, media) = safetyFile.inputStream().use { manager.extractArchiveEntries(it) }
+        manager.applyPayload(payload, media, BackupRestoreMode.FULL_REPLACE, null)
 
         // Verify state is restored to initialPlace
         val recovered = (store.loadPlaces() as PlaceLoadResult.Success).places
