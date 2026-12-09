@@ -39,7 +39,6 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -99,6 +98,8 @@ import ru.dikora.app.data.weather.WeatherObservationKind
 import ru.dikora.app.data.weather.WeatherRepository
 import ru.dikora.app.data.weather.WeatherSnapshot
 import ru.dikora.app.data.weather.WeatherWriteResult
+import ru.dikora.app.ui.theme.DikoraErrorState
+import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraTokens
 import ru.dikora.app.ui.theme.DikoraAssetImage
@@ -158,27 +159,36 @@ fun WeatherScreen(
     var permissionDenied by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
 
-    fun reload() {
-        when (val result = repository.load()) {
+    LaunchedEffect(repository, retry, mapPlaces, initialMapPlaceId) {
+        val snapshotAtStart = snapshot
+        val (result, loadedSnapshot) = withContext(Dispatchers.IO) {
+            val loaded = repository.load()
+            val weather = (loaded as? WeatherLoadResult.Success)?.let {
+                WeatherSnapshot(it.locations, it.observations, it.forecasts)
+            }
+            val linked = if (weather != null && initialMapPlaceId != null &&
+                weather.locations.none { it.mapPlaceId == initialMapPlaceId }
+            ) {
+                mapPlaces.singleOrNull { it.id == initialMapPlaceId }?.let { place ->
+                    repository.saveMapPlace(place.name, place.id, place.latitude, place.longitude)
+                } as? WeatherWriteResult.Updated
+            } else null
+            loaded to (linked?.snapshot ?: weather)
+        }
+        if (snapshot !== snapshotAtStart) return@LaunchedEffect
+        when (result) {
             is WeatherLoadResult.Success -> {
-                var loadedSnapshot = WeatherSnapshot(result.locations, result.observations, result.forecasts)
-                if (initialMapPlaceId != null && loadedSnapshot.locations.none { it.mapPlaceId == initialMapPlaceId }) {
-                    mapPlaces.singleOrNull { it.id == initialMapPlaceId }?.let { place ->
-                        val added = repository.saveMapPlace(place.name, place.id, place.latitude, place.longitude)
-                        if (added is WeatherWriteResult.Updated) loadedSnapshot = added.snapshot
-                    }
-                }
-                snapshot = loadedSnapshot
+                val current = checkNotNull(loadedSnapshot)
+                snapshot = current
                 loadError = null
-                val id = initialMapPlaceId?.let { mapId -> loadedSnapshot.locations.firstOrNull { it.mapPlaceId == mapId }?.id }
-                    ?: selectedLocationId?.takeIf { current -> result.locations.any { it.id == current } }
-                    ?: result.locations.firstOrNull()?.id
-                selectedLocationId = id
+                selectedLocationId = initialMapPlaceId?.let { mapId ->
+                    current.locations.firstOrNull { it.mapPlaceId == mapId }?.id
+                } ?: selectedLocationId?.takeIf { id -> current.locations.any { it.id == id } }
+                    ?: current.locations.firstOrNull()?.id
             }
             is WeatherLoadResult.Failure -> loadError = result.message
         }
     }
-    LaunchedEffect(repository, retry, mapPlaces) { reload() }
     LaunchedEffect(initialOutingId) { if (initialOutingId != null) { outingFilter = initialOutingId; selectedSection = WeatherSection.OUTINGS } }
     LaunchedEffect(initialPlanId) { if (initialPlanId != null) { planFilter = initialPlanId; selectedSection = WeatherSection.OUTINGS } }
     LaunchedEffect(initialObservationId, snapshot, loadError) {
@@ -215,7 +225,7 @@ fun WeatherScreen(
             is WeatherWriteResult.Updated -> onSuccess(result.snapshot)
             is WeatherWriteResult.Failure -> {
                 scope.launch { snackbar.showSnackbar(result.message) }
-                if (result.uncertain) reload()
+                if (result.uncertain) retry++
             }
             null -> Unit
         }
@@ -274,11 +284,17 @@ fun WeatherScreen(
                 FilterChip(selected = selectedSection == section, onClick = { selectedSection = section }, label = { Text(section.title) })
             }
         }
-        if (loadError != null) {
-            Text(loadError.orEmpty(), modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter, vertical = 6.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { retry++ }) { Icon(Icons.Rounded.Refresh, null); Text("Повторить чтение") }
+        val weatherReadError = loadError
+        if (weatherReadError != null) {
+            DikoraErrorState(
+                message = weatherReadError,
+                onRetry = { retry++ },
+                modifier = Modifier.padding(DikoraTokens.pageGutter)
+            )
+        } else if (snapshot == null) {
+            DikoraLoadingState("Читаем сохранённые погодные данные…")
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
+        if (snapshot != null) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
             when (selectedSection) {
                 WeatherSection.NOW -> {
                     WeatherSectionHeading("Погода сейчас", "Здесь показываются только данные, реально полученные от подключённого источника.")

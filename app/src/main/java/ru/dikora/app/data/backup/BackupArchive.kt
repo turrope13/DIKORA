@@ -746,23 +746,46 @@ class BackupArchiveManager(private val context: Context) {
         }
     }
 
-    internal fun extractArchiveEntries(input: InputStream): Pair<Map<String, String>, List<Pair<String, ByteArray>>> {
+    internal fun extractArchiveEntries(
+        input: InputStream,
+        checkCancellation: () -> Unit = {}
+    ): Pair<Map<String, String>, List<Pair<String, ByteArray>>> {
         val jsonEntries = mutableMapOf<String, String>()
         val mediaFiles = mutableListOf<Pair<String, ByteArray>>()
+        val seen = hashSetOf<String>()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var totalBytes = 0L
         ZipInputStream(input.buffered()).use { zip ->
-            var entry = zip.nextEntry
-            while (entry != null) {
+            while (true) {
+                checkCancellation()
+                val entry = zip.nextEntry ?: break
                 val name = entry.name
-                if (isSafeArchivePath(name)) {
-                    val bytes = zip.readBytes()
-                    if (name.startsWith("data/") && name.endsWith(".json")) {
-                        jsonEntries[name] = String(bytes, Charsets.UTF_8)
-                    } else if (name.startsWith("media/")) {
-                        mediaFiles.add(name to bytes)
-                    }
+                if (!isSafeArchivePath(name) || !seen.add(name) || seen.size > MAX_ENTRIES) {
+                    throw IOException("Некорректная или повторяющаяся запись страховочного архива.")
                 }
+                val isJson = name.startsWith("data/") && name.endsWith(".json")
+                val isMedia = name.startsWith("media/") && !entry.isDirectory
+                val entryLimit = when {
+                    name == "manifest.json" -> MAX_MANIFEST_BYTES
+                    isJson -> MAX_JSON_BYTES
+                    else -> MAX_ROLLBACK_MEMORY_BYTES
+                }
+                val output = if (isJson || isMedia) ByteArrayOutputStream() else null
+                var entryBytes = 0L
+                while (true) {
+                    checkCancellation()
+                    val count = zip.read(buffer)
+                    if (count < 0) break
+                    entryBytes += count
+                    totalBytes += count
+                    if (entryBytes > entryLimit || totalBytes > MAX_ROLLBACK_MEMORY_BYTES) {
+                        throw IOException("Размер страховочного архива превышает лимит восстановления в памяти.")
+                    }
+                    output?.write(buffer, 0, count)
+                }
+                if (isJson) jsonEntries[name] = checkNotNull(output).toString(Charsets.UTF_8.name())
+                if (isMedia) mediaFiles.add(name to checkNotNull(output).toByteArray())
                 zip.closeEntry()
-                entry = zip.nextEntry
             }
         }
         return jsonEntries to mediaFiles
@@ -773,7 +796,10 @@ class BackupArchiveManager(private val context: Context) {
 
     internal suspend fun applySafetyRollback(safetyFile: File) {
         if (!safetyFile.exists()) throw FileNotFoundException("Файл страховочной копии не найден: ${safetyFile.absolutePath}")
-        val (jsonEntries, mediaFiles) = FileInputStream(safetyFile).use { extractArchiveEntries(it) }
+        val operationJob = currentCoroutineContext()[Job]
+        val (jsonEntries, mediaFiles) = withContext(Dispatchers.IO) {
+            FileInputStream(safetyFile).use { extractArchiveEntries(it) { operationJob?.ensureActive() } }
+        }
         val outcome = applyPayload(jsonEntries, mediaFiles, BackupRestoreMode.FULL_REPLACE, safetyFile.absolutePath)
         if (outcome.status == BackupRestoreExecutionStatus.FAILED) {
             throw IOException("Откат завершился неудачей: ${outcome.errorMessage ?: outcome.warnings.joinToString("; ")}")
@@ -2380,6 +2406,7 @@ class BackupArchiveManager(private val context: Context) {
         const val MAX_IMAGE_PIXELS = 67_108_864L
         const val MAX_JSON_DEPTH = 32
         const val MAX_STRING_LENGTH = 10 * 1024 * 1024
+        private const val MAX_ROLLBACK_MEMORY_BYTES = 64L * 1024 * 1024
         const val MAX_ARCHIVE_STREAM_BYTES = 512L * 1024 * 1024
         private const val COPY_BUFFER_SIZE = 32 * 1024
         private const val MAP_MIME = "application/vnd.mapsforge.map"

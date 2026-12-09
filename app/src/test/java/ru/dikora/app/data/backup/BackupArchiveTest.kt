@@ -77,6 +77,34 @@ class BackupArchiveTest {
         assertTrue(ZipSecurityAuditor.audit(ByteArrayInputStream(securityTestZip())).success)
     }
 
+    @Test
+    fun rollbackExtractionRejectsUnsafePathsAndOversizedManifest() {
+        val manager = BackupArchiveManager(context)
+        fun archive(name: String, size: Int) = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(ByteArray(size))
+            }
+        }.toByteArray()
+
+        assertTrue(runCatching { manager.extractArchiveEntries(archive("../escape", 1)) }
+            .exceptionOrNull() is java.io.IOException)
+        val oversized = archive("manifest.json", BackupArchiveManager.MAX_MANIFEST_BYTES.toInt() + 1)
+        assertTrue(runCatching { manager.extractArchiveEntries(oversized) }
+            .exceptionOrNull() is java.io.IOException)
+    }
+
+    @Test
+    fun rollbackExtractionPropagatesCancellation() {
+        val cancelled = kotlinx.coroutines.CancellationException("test cancellation")
+        val failure = runCatching {
+            BackupArchiveManager(context).extractArchiveEntries(ByteArrayInputStream(securityTestZip())) {
+                throw cancelled
+            }
+        }.exceptionOrNull()
+        assertTrue(failure === cancelled)
+    }
+
     private fun centralDirectoryOffset(bytes: ByteArray): Int {
         val offset = bytes.size - 22 + 16
         return (0 until 4).fold(0) { value, index ->
