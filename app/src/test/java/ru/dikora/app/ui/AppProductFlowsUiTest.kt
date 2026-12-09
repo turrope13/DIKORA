@@ -669,11 +669,41 @@ class AppProductFlowsUiTest {
         assertNotNull(started.id)
 
         // Gear:
-        val gear = gearRepo.saveItem(GearDraft(id = null, name = "Офлайн воблер", category = GearCategory.LURES, direction = GearDirection.FISHING)).getOrThrow()
+        val gear = gearRepo.saveItem(
+            GearDraft(
+                id = null,
+                name = "Офлайн воблер",
+                category = GearCategory.LURES,
+                direction = GearDirection.FISHING,
+                photoFileName = null,
+                brand = "Pontoon 21",
+                model = "Crackjack",
+                purchasedAt = null,
+                condition = GearCondition.EXCELLENT,
+                cost = 500.0,
+                quantity = 1,
+                description = "Воблер",
+                notes = ""
+            ),
+            emptySet()
+        ).getOrThrow().item
         assertNotNull(gear.id)
 
         // Planner:
-        val plan = plannerRepo.savePlan(PlannerPlanDraft(id = null, title = "Офлайн план", tripType = PlannerTripType.FISHING, startTimestamp = System.currentTimeMillis(), endTimestamp = System.currentTimeMillis() + 86400000L)).getOrThrow()
+        val plan = plannerRepo.save(
+            PlannerPlanDraft(
+                id = null,
+                title = "Офлайн план",
+                type = PlannerTripType.FISHING,
+                startsAt = System.currentTimeMillis(),
+                durationMinutes = 120,
+                placeId = null,
+                notes = "",
+                goals = "",
+                status = PlannerStatus.PLANNED,
+                gearKitIds = emptySet()
+            )
+        ).getOrThrow()
         assertNotNull(plan.id)
 
         // Verify zero crash and successful local loads
