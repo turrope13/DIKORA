@@ -36,6 +36,7 @@ import ru.dikora.app.data.PlaceVisitLoadResult
 import ru.dikora.app.data.PlaceVisitStore
 import ru.dikora.app.data.weather.WeatherLoadResult
 import ru.dikora.app.data.safety.SafetyLoadResult
+import ru.dikora.app.data.safety.SafetyWriteResult
 import ru.dikora.app.data.community.CommunityLoadResult
 import ru.dikora.app.data.ai.AiLoadResult
 import ru.dikora.app.data.community.CommunityProfileVisibility
