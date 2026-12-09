@@ -77,6 +77,36 @@ class BackupArchiveTest {
         assertTrue(ZipSecurityAuditor.audit(ByteArrayInputStream(securityTestZip())).success)
     }
 
+    private fun centralDirectoryOffset(bytes: ByteArray): Int {
+        val offset = bytes.size - 22 + 16
+        return (0 until 4).fold(0) { value, index ->
+            value or ((bytes[offset + index].toInt() and 0xff) shl (8 * index))
+        }
+    }
+
+    @Test fun securityAuditorRejectsContradictoryCompressionMethod() {
+        val bytes = securityTestZip()
+        val central = centralDirectoryOffset(bytes)
+        bytes[central + 10] = 0
+        bytes[central + 11] = 0
+        val result = ZipSecurityAuditor.audit(ByteArrayInputStream(bytes))
+        assertFalse(result.success)
+        assertEquals(BackupVerificationStatus.INVALID, result.archiveStructureStatus)
+    }
+
+    @Test fun securityAuditorRejectsContradictoryFlags() {
+        val bytes = securityTestZip()
+        val central = centralDirectoryOffset(bytes)
+        bytes[central + 8] = (bytes[central + 8].toInt() xor 8).toByte()
+        assertFalse(ZipSecurityAuditor.audit(ByteArrayInputStream(bytes)).success)
+    }
+
+    @Test fun securityAuditorRejectsEntryOnAnotherDisk() {
+        val bytes = securityTestZip()
+        bytes[centralDirectoryOffset(bytes) + 34] = 1
+        assertFalse(ZipSecurityAuditor.audit(ByteArrayInputStream(bytes)).success)
+    }
+
     @Test fun securityAuditorRejectsTruncatedEndComment() {
         val bytes = securityTestZip()
         bytes[bytes.size - 2] = 4
