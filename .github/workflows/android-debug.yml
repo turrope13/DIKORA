@@ -103,7 +103,9 @@ jobs:
           echo "=== Full Gradle task graph (--dry-run) ==="
           ./gradlew --dry-run :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug
           echo "=== Checking for APK generation tasks ==="
-          if ./gradlew --dry-run :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug | grep -E '(:app:assemble|:app:package(Debug|Release)$)'; then
+          TASK_GRAPH=$(./gradlew --dry-run --console=plain :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug)
+          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package(Debug|Release)|bundle(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
+          if [ -n "$FORBIDDEN" ]; then
             echo "::error::Assemble or package task detected in task graph!"
             exit 1
           else
