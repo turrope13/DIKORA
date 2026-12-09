@@ -205,15 +205,11 @@ class LocalMobileVisionProvider(
                 VisionTargetCategory.BIRDS
             hint.contains("гриб") || hint.contains("растен") || hint.contains("ягод") ->
                 VisionTargetCategory.PLANTS_MUSHROOMS
-            hint.contains("палатк") || hint.contains("рюкзак") || hint.contains("снаряжен") ->
-                VisionTargetCategory.GEAR_ITEM
-            else -> VisionTargetCategory.GENERAL_OUTDOOR
-        }
-    }
-            hint.contains("катушк") || hint.contains("спиннинг") || hint.contains("воблер") -> VisionTargetCategory.GEAR_TACKLE to listOf(
-                VisionEntityCandidate("Спиннинговая снасть / приманка", 0.90f, VisionTargetCategory.GEAR_TACKLE, "Рыболовное снаряжение.")
-            )
-            else -> VisionTargetCategory.GENERAL to emptyList()
+            hint.contains("катушк") || hint.contains("спиннинг") || hint.contains("воблер") || hint.contains("палатк") || hint.contains("рюкзак") || hint.contains("снаряжен") ->
+                VisionTargetCategory.GEAR_TACKLE
+            hint.contains("лагер") || hint.contains("костер") || hint.contains("бивак") || hint.contains("троп") ->
+                VisionTargetCategory.TERRAIN_CAMP
+            else -> VisionTargetCategory.GENERAL
         }
     }
 }
