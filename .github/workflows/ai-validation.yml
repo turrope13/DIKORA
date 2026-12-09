@@ -53,10 +53,10 @@ jobs:
         run: |
           echo "=== Verifying Gradle tasks to ensure NO APK is packaged ==="
           echo "=== Full Gradle task graph (--dry-run) ==="
-          ./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug
           echo "=== Checking for forbidden APK/AAB packaging tasks ==="
           TASK_GRAPH=$(./gradlew --dry-run --console=plain :app:testDebugUnitTest :app:lintDebug)
-          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package(Debug|Release)|bundle(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
+          printf '%s\n' "$TASK_GRAPH"
+          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package[^[:space:]]*(Debug|Release)|bundle[^[:space:]]*(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
           if [ -n "$FORBIDDEN" ]; then
             echo "::error::Forbidden task detected in task graph: $FORBIDDEN"
             exit 1
@@ -117,6 +117,9 @@ jobs:
                           failed_cases.append(f"{classname}#{name}: {msg}")
               except Exception as e:
                   print(f"Error parsing {f}: {e}")
+
+          if total_tests == 0:
+              raise SystemExit("No unit test results found; validation cannot pass.")
 
           passed = total_tests - (total_failures + total_errors + total_skipped)
           summary_msg = f"Unit Tests: {total_tests} total, {passed} passed, {total_failures + total_errors} failed, {total_skipped} skipped."
@@ -209,15 +212,15 @@ jobs:
         shell: bash
         run: |
           echo "=== Verifying that NO APK or AAB was packaged ==="
-          if [ -d "app/build/outputs" ]; then
-            APKS=$(find app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \) || true)
+          if [ -d "app/build" ]; then
+            APKS=$(find app/build -type f \( -name "*.apk" -o -name "*.aab" \) || true)
             if [ -n "$APKS" ]; then
               echo "::error::CRITICAL VIOLATION: APK or AAB was created!"
               echo "$APKS"
               exit 1
             fi
           fi
-          echo "CONFIRMED: Zero APK or AAB binaries exist in app/build/outputs."
+          echo "CONFIRMED: Zero APK or AAB binaries exist in app/build."
 
       - name: Package Diagnostics and Reports
         if: always()
