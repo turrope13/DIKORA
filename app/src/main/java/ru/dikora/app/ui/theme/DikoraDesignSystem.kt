@@ -1228,20 +1228,21 @@ internal fun DikoraBottomNavigation(
     Surface(color = forest, tonalElevation = 0.dp, shadowElevation = 2.dp, modifier = modifier) {
         NavigationBar(containerColor = forest, tonalElevation = 0.dp) {
             items.forEach { item ->
+                val navigationLabel: @Composable () -> Unit = {
+                    Text(
+                        item.title,
+                        fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
+                        style = labelStyle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
                 NavigationBarItem(
                     selected = item.selected,
                     onClick = item.open,
                     icon = { Icon(item.icon, contentDescription = if (iconsOnly) item.title else null) },
-                    label = if (iconsOnly) null else {
-                        Text(
-                            item.title,
-                            fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
-                            style = labelStyle,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                    },
+                    label = if (iconsOnly) null else navigationLabel,
                     colors = itemColors
                 )
             }
