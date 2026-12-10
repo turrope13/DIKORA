@@ -33,7 +33,11 @@ class SafetyReminderScheduler(private val context: Context) {
     }
 
     fun schedule(plan: SafetyPlan): SafetyReminderState {
-        cancel(plan.id)
+        try {
+            cancel(plan.id)
+        } catch (_: Exception) {
+            return SafetyReminderState.SYSTEM_UNAVAILABLE
+        }
         if (plan.status != SafetyPlanStatus.ACTIVE || plan.returnAt == null) return SafetyReminderState.NO_ACTIVE_DEADLINE
         if (!notificationsAllowed()) return SafetyReminderState.PERMISSION_REQUIRED
         return try {
@@ -44,6 +48,8 @@ class SafetyReminderScheduler(private val context: Context) {
             scheduleAlarm(plan.id, DUE, maxOf(plan.returnAt, now + MIN_ALARM_DELAY_MILLIS), plan.returnAt)
             SafetyReminderState.SCHEDULED_INEXACTLY
         } catch (_: Exception) {
+            // Avoid leaving a partially scheduled pair after an alarm registration failure.
+            runCatching { cancel(plan.id) }
             SafetyReminderState.SYSTEM_UNAVAILABLE
         }
     }
@@ -142,6 +148,7 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                     .setContentText("Открой DIKORA SAFETY и проверь план поездки.")
                     .setStyle(NotificationCompat.BigTextStyle().bigText("Открой DIKORA SAFETY, свяжись с доверенным лицом при необходимости и обнови состояние плана."))
                     .setContentIntent(content)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setAutoCancel(true)
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .build()
