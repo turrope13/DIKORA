@@ -76,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -150,10 +151,10 @@ fun KnowledgeScreen(
 ) {
     val applicationContext = LocalContext.current.applicationContext
     var textScalePercent by remember(applicationContext) {
-        mutableStateOf(KnowledgeReaderPreferences.readTextScalePercent(applicationContext))
+        mutableIntStateOf(KnowledgeReaderPreferences.readTextScalePercent(applicationContext))
     }
     var entries by remember(repository) { mutableStateOf<List<KnowledgeEntry>?>(null) }
-    var catalogRevision by remember(repository) { mutableStateOf(0) }
+    var catalogRevision by remember(repository) { mutableIntStateOf(0) }
     var personalWarning by remember(repository) { mutableStateOf<String?>(null) }
     var rawPersonalRecords by remember(repository) { mutableStateOf<List<KnowledgePersonalRecord>>(emptyList()) }
     var catalogWarning by remember(repository) { mutableStateOf<String?>(null) }
@@ -2116,7 +2117,7 @@ private fun KnowledgeGallery(articleId: String, title: String, primary: String) 
                     TextButton(onClick = { expanded = false }) { Text("Закрыть") }
                 }
                 androidx.compose.runtime.key(current.path) {
-                    var zoom by remember { mutableStateOf(1f) }
+                    var zoom by remember { mutableFloatStateOf(1f) }
                     var translation by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
                     val transform = rememberTransformableState { change, pan, _ ->
                         zoom = (zoom * change).coerceIn(1f, 4f)
