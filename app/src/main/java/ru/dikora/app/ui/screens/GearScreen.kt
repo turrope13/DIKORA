@@ -857,7 +857,7 @@ private fun GearItemEditorDialog(
     onDismiss: () -> Unit,
     onSave: (GearDraft, Set<String>, Uri?, () -> Unit) -> Unit
 ) {
-    val expectedUpdatedAt = rememberSaveable(initial?.id) { initial?.updatedAt }
+    val expectedUpdatedAt = rememberSaveable(initial?.id) { initial?.updatedAt ?: 0L }.takeIf { it > 0L }
     val expectedMembership = rememberSaveable(initial?.id, saver = listSaver<Set<String>, String>(
         save = { it.toList() }, restore = { it.toSet() })) { initialKitIds }
     var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
