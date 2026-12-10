@@ -924,19 +924,26 @@ private fun MainShell(
     }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        floatingActionButton = {
-            val hideFab = showAi || showFieldMode || showGlobalSearch || showControlCenter || showOfflineCenter ||
-                showKnowledge || showGear || showPlanner || showSafety || showWeather || showCommunity || showFeatureCatalog
-            if (!hideFab) FloatingActionButton(onClick = ::launchAiFromCurrentScreen, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = "Открыть DIKORA AI")
-            }
-        },
         bottomBar = {
-            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showAi && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter && (!showKnowledge || !contextualKnowledge)) {
+            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter && (!showKnowledge || !contextualKnowledge)) {
                 ru.dikora.app.ui.theme.DikoraBottomNavigation(
                     selectedTab = selectedTab,
-                    knowledgeSelected = showKnowledge,
+                    knowledgeSelected = showKnowledge && !showAi,
+                    aiSelected = showAi,
+                    onOpenAi = {
+                        if (!showAi) {
+                            showKnowledge = false
+                            pendingSearchKnowledgeArticleId = null
+                            pendingAiKnowledgeArticleId = null
+                            aiLaunchContext = AiLaunchContext()
+                            pendingAiQuestion = null
+                            showAi = true
+                        }
+                    },
                     onSelectTab = { tab ->
+                        showAi = false
+                        aiLaunchContext = AiLaunchContext()
+                        pendingAiQuestion = null
                         if (showKnowledge) {
                             showKnowledge = false
                             pendingSearchKnowledgeArticleId = null
@@ -945,6 +952,9 @@ private fun MainShell(
                         selectTabFromShell(tab)
                     },
                     onOpenKnowledge = {
+                        showAi = false
+                        aiLaunchContext = AiLaunchContext()
+                        pendingAiQuestion = null
                         if (!showKnowledge) {
                             returnToPlannerAfterKnowledge = false
                             pendingSearchKnowledgeArticleId = null
