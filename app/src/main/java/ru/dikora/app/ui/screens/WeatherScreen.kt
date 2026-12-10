@@ -525,6 +525,7 @@ fun WeatherScreen(
                 WeatherSection.HISTORY -> {
                     WeatherSectionHeading("История наблюдений", "Аналитика только по пользовательским записям; пропущенные поля не считаются нулями.")
                     WeatherDiaryStats(rows)
+                    WeatherObservationAnalyticsPanel(rows)
                     val monthCounts = rows.groupBy { Instant.ofEpochMilli(it.observedAt).atZone(ZoneId.systemDefault()).toLocalDate().withDayOfMonth(1) }.toSortedMap()
                     if (monthCounts.isEmpty()) WeatherEmptyState("История пока пуста", "Когда появятся записи, здесь будут только счётчики сохранённых наблюдений.")
                     monthCounts.forEach { (month, monthRows) ->
