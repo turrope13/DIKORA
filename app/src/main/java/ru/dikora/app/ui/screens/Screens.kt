@@ -508,6 +508,37 @@ fun HomeScreen(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val contextTools = ru.dikora.app.data.core.deriveWorkspaceContext(
+                    safetyResult is SafetyLoadResult.Success, overduePlans?.size,
+                    journalFlowLoaded && journalFlowError == null, activeOutingIds.size,
+                    plannerResult is PlannerLoadResult.Success, upcomingPlan != null || todayPlans.isNotEmpty(),
+                    incompletePreparationPlans.isNotEmpty()
+                )
+                SectionHeading("Рекомендации по ситуации")
+                Text(when (contextTools.mode) {
+                    ru.dikora.app.data.core.WorkspaceMode.SAFETY_REVIEW -> "Проверь контрольные сроки и доступность SAFETY"
+                    ru.dikora.app.data.core.WorkspaceMode.ACTIVE_OUTING -> "Инструменты текущего выезда"
+                    ru.dikora.app.data.core.WorkspaceMode.PREPARATION -> "Заверши подготовку"
+                    ru.dikora.app.data.core.WorkspaceMode.PLANNING -> "Подготовь следующий выезд"
+                    ru.dikora.app.data.core.WorkspaceMode.EXPLORE -> "Исследуй места и материалы"
+                    ru.dikora.app.data.core.WorkspaceMode.UNKNOWN -> "Недостаточно данных для рекомендаций"
+                }, style = MaterialTheme.typography.bodyMedium)
+                contextTools.shortcuts.forEach { shortcut ->
+                    OutlinedButton(onClick = {
+                        when (shortcut) {
+                            WorkspaceShortcut.SAFETY -> onOpenSafety()
+                            WorkspaceShortcut.FIELD -> onOpenFieldMode(fieldPlanId, openOuting?.id)
+                            WorkspaceShortcut.MAP -> onNavigate(AppTab.PLACES)
+                            WorkspaceShortcut.PLANNER -> onOpenPlannerSection(PlannerWorkspaceSection.ALL)
+                            WorkspaceShortcut.GEAR -> onOpenGear()
+                            WorkspaceShortcut.OFFLINE -> onOpenOfflineCenter()
+                            WorkspaceShortcut.WEATHER -> onOpenWeather()
+                            WorkspaceShortcut.KNOWLEDGE -> onOpenKnowledge()
+                            WorkspaceShortcut.AI -> onOpenAi()
+                            WorkspaceShortcut.SEARCH -> onOpenSearch("")
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(shortcut.label) }
+                }
                 SectionHeading("Мои инструменты")
                 WorkspaceShortcutPanel { shortcut ->
                     when (shortcut) {
