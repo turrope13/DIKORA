@@ -209,10 +209,18 @@ class GlobalSearchCoordinator(
 
         journal?.let { data ->
             val favorites = data.favoriteIds
-            data.outings.forEach { outing ->
-                val linkedPlaceId = linksByOuting[outing.id]?.let { links ->
-                    placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)
+            val linkedPlaceIds = mutableMapOf<Pair<String, Long>, String?>()
+            fun linkedPlaceIdFor(outing: OutingEntity): String? {
+                val key = outing.id to outing.updatedAt
+                if (!linkedPlaceIds.containsKey(key)) {
+                    linkedPlaceIds[key] = linksByOuting[outing.id]?.let { links ->
+                        placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)
+                    }
                 }
+                return linkedPlaceIds[key]
+            }
+            data.outings.forEach { outing ->
+                val linkedPlaceId = linkedPlaceIdFor(outing)
                 val linkedPlace = linkedPlaceId?.let(placeById::get)
                 val linkedPlan = uniquePlanByOuting[outing.id]
                 val fields = listOfNotNull(
@@ -228,9 +236,7 @@ class GlobalSearchCoordinator(
             }
             data.events.forEach { event ->
                 val outing = outingById[event.outingId] ?: return@forEach
-                val linkedPlaceId = linksByOuting[outing.id]?.let { links ->
-                    placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)
-                }
+                val linkedPlaceId = linkedPlaceIdFor(outing)
                 val linkedPlace = linkedPlaceId?.let(placeById::get)
                 val linkedPlan = uniquePlanByOuting[outing.id]
                 val fields = listOfNotNull(
