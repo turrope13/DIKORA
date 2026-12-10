@@ -1436,21 +1436,31 @@ private fun AddArticlesToCollectionDialog(
     onConfirm: (List<String>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedIds by remember(collection.id) { mutableStateOf<List<String>>(emptyList()) }
-    val available = entries.filterNot { it.article.id in collection.articleIds }
+    var selectedIds by rememberSaveable(collection.id) { mutableStateOf<List<String>>(emptyList()) }
+    val memberIds = remember(collection.articleIds) { collection.articleIds.toHashSet() }
+    val available = remember(entries, memberIds) { entries.filterNot { it.article.id in memberIds } }
+    val availableIds = remember(available) { available.mapTo(hashSetOf()) { it.article.id } }
+    val validSelection = remember(selectedIds, availableIds) { selectedIds.filter { it in availableIds } }
+    val checkedIds = remember(validSelection) { validSelection.toHashSet() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Добавить материалы") },
         text = {
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                Text("Выбери материалы для «${collection.name}». Они будут добавлены в конец в указанном порядке выбора.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                actionMessage?.let { Text(it, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = if (actionUncertain) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error) }
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                item {
+                    Text("Выбери материалы для «${collection.name}». Они будут добавлены в порядке выбора.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    actionMessage?.let { Text(it, modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall, color = if (actionUncertain) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error) }
+                }
                 if (available.isEmpty()) {
-                    Text("Все доступные статьи уже входят в эту подборку.", modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium)
-                } else available.forEach { entry ->
+                    item {
+                        Text("Все доступные статьи уже входят в эту подборку.", modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                items(available, key = { it.article.id }) { entry ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
-                            checked = entry.article.id in selectedIds,
+                            checked = entry.article.id in checkedIds,
                             onCheckedChange = { checked ->
                                 selectedIds = if (checked) selectedIds + entry.article.id else selectedIds.filterNot { it == entry.article.id }
                             },
@@ -1469,7 +1479,7 @@ private fun AddArticlesToCollectionDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(selectedIds.filter { id -> available.any { it.article.id == id } }) }, enabled = !busy && selectedIds.isNotEmpty()) {
+            TextButton(onClick = { onConfirm(validSelection) }, enabled = !busy && validSelection.isNotEmpty()) {
                 Text(if (busy) "Добавляем…" else "Добавить выбранное")
             }
         },

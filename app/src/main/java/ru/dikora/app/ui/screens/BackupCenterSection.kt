@@ -83,8 +83,8 @@ internal fun BackupCenterSection() {
         scope.launch {
             try {
                 manager.writeTo(uri, selected)
-                status = "Файл записан. Экспорт имеет статус best-effort; проверь его через «Проверить архив». При ошибке провайдера может остаться неполный файл."
-                addHistory("${Date()} · файл записан (${selected.preview.modules.sumOf { it.recordCount }} записей, ${selected.preview.photoCount} фото)")
+                status = "Архив записан и прошёл контрольное чтение (структура, CRC, SHA-256). Полнота и согласованность данных не гарантированы; восстановление остаётся заблокированным."
+                addHistory("${Date()} · контрольное чтение пройдено (${selected.preview.modules.sumOf { it.recordCount }} записей, ${selected.preview.photoCount} фото)")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {

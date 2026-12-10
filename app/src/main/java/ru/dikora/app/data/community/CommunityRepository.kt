@@ -15,36 +15,41 @@ class CommunityRepository(
     fun initialize(): CommunityWriteResult = storage.update { it }
 
     fun saveProfile(draft: CommunityProfile): CommunityWriteResult = synchronized(PHOTO_MUTATION_LOCK) {
-        val before = successfulSnapshotOrNull() ?: return@synchronized CommunityWriteResult.Failure(loadFailure())
-        val profile = draft.copy(
-            id = CommunityProfile.LOCAL_PROFILE_ID,
-            displayName = draft.displayName.trim(), bio = draft.bio.trim(), region = draft.region.trim(),
-            interests = draft.interests.distinct(), createdAt = before.profile.createdAt
-        )
-        return@synchronized finish(storage.update { latest ->
-            require(latest.profile == before.profile) { "Профиль изменился. Перечитай его перед сохранением." }
+        var before: CommunitySnapshot? = null
+        val result = storage.update { latest ->
+            before = latest
+            val profile = draft.copy(
+                id = CommunityProfile.LOCAL_PROFILE_ID,
+                displayName = draft.displayName.trim(), bio = draft.bio.trim(), region = draft.region.trim(),
+                interests = draft.interests.distinct(), createdAt = latest.profile.createdAt
+            )
             latest.copy(profile = profile)
-        }, before)
+        }
+        // Derive both cleanup candidates and persisted changes from the same atomic storage update.
+        // On first use, separate reads can synthesize different guest-profile creation timestamps.
+        before?.let { finish(result, it) } ?: result
     }
 
     fun saveDraft(draft: CommunityDraft): CommunityWriteResult = synchronized(PHOTO_MUTATION_LOCK) {
-        val before = successfulSnapshotOrNull() ?: return@synchronized CommunityWriteResult.Failure(loadFailure())
-        val old = before.drafts.singleOrNull { it.id == draft.id }
-        val now = System.currentTimeMillis()
-        val saved = draft.copy(
-            id = old?.id ?: draft.id.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString(),
-            title = draft.title.trim(), body = draft.body.trim(), region = draft.region.trim(),
-            tags = draft.tags.map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase(Locale.ROOT) },
-            status = CommunityDraftStatus.DRAFT, visibility = CommunityVisibility.PERSONAL,
-            photoPrivacyConfirmed = false, coordinateDisclosureConfirmed = false,
-            serverPostId = null, createdAt = old?.createdAt ?: now,
-            updatedAt = maxOf(now, (old?.updatedAt ?: now - 1L) + 1L)
-        )
-        val rows = if (old == null) listOf(saved) + before.drafts else before.drafts.map { if (it.id == saved.id) saved else it }
-        return@synchronized finish(storage.update { latest ->
-            require(latest.drafts == before.drafts && latest.profile == before.profile) { "Черновики COMMUNITY изменились. Перечитай список перед сохранением." }
+        var before: CommunitySnapshot? = null
+        val result = storage.update { latest ->
+            before = latest
+            val old = latest.drafts.singleOrNull { it.id == draft.id }
+            val now = System.currentTimeMillis()
+            val saved = draft.copy(
+                id = old?.id ?: draft.id.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString(),
+                title = draft.title.trim(), body = draft.body.trim(), region = draft.region.trim(),
+                tags = draft.tags.map(String::trim).filter(String::isNotEmpty).distinctBy { it.lowercase(Locale.ROOT) },
+                status = CommunityDraftStatus.DRAFT, visibility = CommunityVisibility.PERSONAL,
+                photoPrivacyConfirmed = false, coordinateDisclosureConfirmed = false,
+                serverPostId = null, createdAt = old?.createdAt ?: now,
+                updatedAt = maxOf(now, (old?.updatedAt ?: now - 1L) + 1L)
+            )
+            val rows = if (old == null) listOf(saved) + latest.drafts
+                else latest.drafts.map { if (it.id == saved.id) saved else it }
             latest.copy(drafts = rows)
-        }, before)
+        }
+        before?.let { finish(result, it) } ?: result
     }
 
     fun markReady(id: String, photoPrivacyConfirmed: Boolean, coordinateDisclosureConfirmed: Boolean): CommunityWriteResult = synchronized(PHOTO_MUTATION_LOCK) {

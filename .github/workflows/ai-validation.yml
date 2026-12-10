@@ -4,12 +4,16 @@ on:
   push:
     branches:
       - main
+      - 'fix/**'
+      - 'integration/**'
     paths:
       - 'app/**'
       - 'gradle/**'
       - '*.gradle.kts'
       - 'gradle.properties'
       - 'gradlew'
+      - 'gradlew.bat'
+      - 'scripts/ci/**'
       - '.github/workflows/ai-validation.yml'
   pull_request:
     branches:
@@ -33,6 +37,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6.3.0
@@ -56,11 +62,14 @@ jobs:
           gradle-version: '8.9'
           cache-provider: basic
 
-      - name: Prepare Gradle launcher
+      - name: Verify checked-in Gradle Wrapper
         shell: bash
         run: |
-          printf '%s\n' '#!/usr/bin/env sh' 'exec gradle "$@"' > ./gradlew
-          chmod +x ./gradlew
+          test -x ./gradlew
+          test -s gradle/wrapper/gradle-wrapper.jar
+          grep -Fx 'distributionSha256Sum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' gradle/wrapper/gradle-wrapper.properties
+          ./gradlew --version
+          git diff --exit-code -- gradlew gradle/wrapper
 
       - name: Verify Gradle task graph (ensure NO assemble or APK task is invoked)
         shell: bash
@@ -70,6 +79,9 @@ jobs:
           echo "=== Checking for forbidden APK/AAB packaging tasks ==="
           ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
             --dry-run --console=plain :app:testDebugUnitTest :app:lintDebug
+
+      - name: Download and verify Robolectric Android runtimes
+        run: bash scripts/ci/cache-robolectric-sdks.sh
 
       - name: Run Unit Tests (:app:testDebugUnitTest)
         id: unit_tests
@@ -100,7 +112,7 @@ jobs:
           import glob
           import xml.etree.ElementTree as ET
 
-          xml_files = glob.glob("app/build/test-results/**/*.xml", recursive=True)
+          xml_files = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")
           total_tests = 0
           total_failures = 0
           total_errors = 0
@@ -155,6 +167,8 @@ jobs:
                       sf.write("#### Failed Tests:\n")
                       for fc in failed_cases:
                           sf.write(f"- `{fc}`\n")
+          if total_failures or total_errors or passed <= 0:
+              raise SystemExit("Unit test XML contains failures/errors or no passing tests.")
           PY
 
       - name: Run Android Lint (:app:lintDebug)
@@ -230,6 +244,8 @@ jobs:
                   raise SystemExit(f"Error parsing lint XML: {e}")
           else:
               raise SystemExit(f"Lint XML report not found at {lint_xml}")
+          if errors:
+              raise SystemExit("Android Lint XML contains error/fatal issues.")
           PY
 
       - name: Confirm ZERO APK or AAB files created
@@ -263,7 +279,7 @@ jobs:
 
       - name: Upload Test and Lint Diagnostics Artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: dikora-ai-validation-reports
           path: artifacts/

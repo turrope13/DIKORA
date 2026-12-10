@@ -77,6 +77,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -222,6 +223,12 @@ fun WeatherScreen(
     val places = snapshot?.locations.orEmpty()
     val rows = snapshot?.observations.orEmpty()
     val selectedLocation = places.singleOrNull { it.id == selectedLocationId }
+    val showsForecast = selectedSection == WeatherSection.NOW ||
+        selectedSection == WeatherSection.FORECAST || selectedSection == WeatherSection.HOURLY
+    val forecast = if (showsForecast && selectedLocation != null) {
+        rememberForecast(repository, selectedLocation)
+    } else null
+
     fun applyWrite(result: WeatherWriteResult?, onSuccess: (WeatherSnapshot) -> Unit = {}) {
         when (result) {
             is WeatherWriteResult.Updated -> onSuccess(result.snapshot)
@@ -247,29 +254,42 @@ fun WeatherScreen(
     }
     val selectedOuting = outings.singleOrNull { it.id == outingFilter }
     val selectedPlan = plans.singleOrNull { it.id == planFilter }
+    fun requestGpsPlace() {
+        if (gpsRequesting) return
+        gpsRequesting = true
+        gpsError = null
+        scope.launch {
+            try {
+                val fix = withTimeoutOrNull(30_000L) { GpsLocationProvider(context).requestSingleFix() }
+                    ?: error("Не удалось получить новую GPS-позицию за 30 секунд.")
+                require(GpsFixPolicy.isAcceptableAccuracy(fix.accuracy)) { "Точность GPS недостаточна. Место не сохранено." }
+                when (val result = withContext(Dispatchers.IO) { repository.saveGpsPlace(fix.latitude, fix.longitude) }) {
+                    is WeatherWriteResult.Updated -> {
+                        snapshot = result.snapshot
+                        val latitude = kotlin.math.round(fix.latitude * 10_000.0) / 10_000.0
+                        val longitude = kotlin.math.round(fix.longitude * 10_000.0) / 10_000.0
+                        selectedLocationId = result.snapshot.locations.firstOrNull {
+                            it.mapPlaceId == null && it.latitude == latitude && it.longitude == longitude
+                        }?.id
+                    }
+                    is WeatherWriteResult.Failure -> {
+                        gpsError = result.message
+                        if (result.uncertain) retry++
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                gpsError = error.message ?: "Не удалось получить одноразовую GPS-позицию."
+            } finally {
+                gpsRequesting = false
+            }
+        }
+    }
+
     val forecastPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionDenied = !granted
-        if (granted) {
-            scope.launch {
-                gpsRequesting = true
-                gpsError = null
-                try {
-                    val fix = withTimeoutOrNull(30_000L) { GpsLocationProvider(context).requestSingleFix() }
-                        ?: error("Не удалось получить новую GPS-позицию за отведённое время.")
-                    require(GpsFixPolicy.isAcceptableAccuracy(fix.accuracy)) { "Точность GPS ниже требуемой. Место не сохранено." }
-                    val result = withContext(Dispatchers.IO) { repository.saveGpsPlace(fix.latitude, fix.longitude) }
-                    when (result) {
-                        is WeatherWriteResult.Updated -> {
-                            snapshot = result.snapshot
-                            selectedLocationId = result.snapshot.locations.firstOrNull { it.latitude == kotlin.math.round(fix.latitude * 10_000.0) / 10_000.0 && it.longitude == kotlin.math.round(fix.longitude * 10_000.0) / 10_000.0 }?.id
-                        }
-                        is WeatherWriteResult.Failure -> gpsError = result.message
-                    }
-                } catch (error: Exception) {
-                    gpsError = error.message ?: "Не удалось получить одноразовую GPS-позицию. Можно выбрать место MAP или ввести название вручную."
-                } finally { gpsRequesting = false }
-            }
-        } else gpsError = "Разрешение на геолокацию отклонено. WEATHER продолжает работать: выбери место MAP или введи название вручную."
+        if (granted) requestGpsPlace()
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -345,12 +365,13 @@ fun WeatherScreen(
                     Spacer(Modifier.height(12.dp))
                     if (selectedLocation == null) {
                         StatusCard(WeatherDataStatus.UNAVAILABLE, "Выбери сохранённое место MAP или введи населённый пункт. Названия вручную не геокодируются.")
-                    } else when (val current = rememberForecast(repository, selectedLocation)) {
+                    } else when (val current = forecast) {
                         is WeatherForecastResult.Available -> {
                             StatusCard(current.forecast.status(), "Источник: ${current.forecast.sourceName} · получено ${formatWeatherTime(current.forecast.fetchedAt)} · ${forecastValidityLabel(current.forecast)} · ${current.forecast.attribution}")
                             current.forecast.current?.let { point -> WeatherForecastPointCard(point) }
                                 ?: Text("Источник не предоставил текущие значения.", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                         }
+                        null -> Text("Проверяем доступность прогноза…")
                         WeatherForecastResult.NotConfigured -> StatusCard(WeatherDataStatus.NOT_CONFIGURED, "Источник прогноза не подключён. Погодные значения не запрашиваются и не подставляются автоматически.")
                         is WeatherForecastResult.Unavailable -> StatusCard(WeatherDataStatus.UNAVAILABLE, current.message)
                         is WeatherForecastResult.Failure -> StatusCard(WeatherDataStatus.ERROR, current.message)
@@ -362,19 +383,7 @@ fun WeatherScreen(
                         onClick = {
                             gpsError = null
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-                                scope.launch {
-                                    gpsRequesting = true
-                                    try {
-                                        val fix = withTimeoutOrNull(30_000L) { GpsLocationProvider(context).requestSingleFix() }
-                                            ?: error("Не удалось получить новую GPS-позицию за 30 секунд.")
-                                        require(GpsFixPolicy.isAcceptableAccuracy(fix.accuracy)) { "Точность GPS недостаточна; место не сохранено." }
-                                        when (val result = withContext(Dispatchers.IO) { repository.saveGpsPlace(fix.latitude, fix.longitude) }) {
-                                            is WeatherWriteResult.Updated -> { snapshot = result.snapshot; selectedLocationId = result.snapshot.locations.firstOrNull { it.latitude == kotlin.math.round(fix.latitude * 10_000.0) / 10_000.0 && it.longitude == kotlin.math.round(fix.longitude * 10_000.0) / 10_000.0 }?.id }
-                                            is WeatherWriteResult.Failure -> gpsError = result.message
-                                        }
-                                    } catch (error: Exception) { gpsError = error.message ?: "Не удалось получить одноразовую GPS-позицию." }
-                                    finally { gpsRequesting = false }
-                                }
+                                requestGpsPlace()
                             } else forecastPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
                         },
                         enabled = !gpsRequesting,
@@ -393,7 +402,7 @@ fun WeatherScreen(
                 WeatherSection.FORECAST, WeatherSection.HOURLY -> {
                     WeatherSectionHeading(if (selectedSection == WeatherSection.FORECAST) "Прогноз" else "Почасовая погода", "Сохранённые наблюдения пользователя не являются прогнозом.")
                     if (selectedLocation == null) StatusCard(WeatherDataStatus.UNAVAILABLE, "Выбери место, чтобы проверить доступность источника.")
-                    else when (val result = rememberForecast(repository, selectedLocation)) {
+                    else when (val result = forecast) {
                         is WeatherForecastResult.Available -> {
                             val status = result.forecast.status()
                             StatusCard(status, "Источник: ${result.forecast.sourceName} · получено ${formatWeatherTime(result.forecast.fetchedAt)} · ${forecastValidityLabel(result.forecast)} · ${result.forecast.attribution}")
@@ -401,6 +410,7 @@ fun WeatherScreen(
                             if (points.isEmpty()) Text("Для выбранного периода нет значений от источника.", modifier = Modifier.padding(top = 8.dp))
                             points.forEach { WeatherForecastPointCard(it) }
                         }
+                        null -> Text("Проверяем доступность прогноза…")
                         WeatherForecastResult.NotConfigured -> StatusCard(WeatherDataStatus.NOT_CONFIGURED, "Прогноз пока недоступен. Ни один источник не подключён; данные не запрашиваются и не имитируются.")
                         is WeatherForecastResult.Unavailable -> StatusCard(WeatherDataStatus.UNAVAILABLE, result.message)
                         is WeatherForecastResult.Failure -> StatusCard(WeatherDataStatus.ERROR, result.message)
@@ -590,9 +600,11 @@ fun WeatherScreen(
 }
 
 @Composable
-private fun rememberForecast(repository: WeatherRepository, location: WeatherLocation): WeatherForecastResult {
-    val result by produceState<WeatherForecastResult>(initialValue = WeatherForecastResult.NotConfigured, repository, location.id) {
-        value = repository.fetchForecast(location)
+private fun rememberForecast(repository: WeatherRepository, location: WeatherLocation): WeatherForecastResult? {
+    val requestKey = listOf(location.id, location.mapPlaceId, location.latitude, location.longitude, location.name)
+    var result by remember(repository, requestKey) { mutableStateOf<WeatherForecastResult?>(null) }
+    LaunchedEffect(repository, requestKey) {
+        result = withContext(Dispatchers.IO) { repository.fetchForecast(location) }
     }
     return result
 }

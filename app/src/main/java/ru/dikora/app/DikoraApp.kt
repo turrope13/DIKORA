@@ -90,6 +90,7 @@ import ru.dikora.app.data.planner.PlannerTripLinksWriteResult
 import ru.dikora.app.data.planner.PlannerTripType
 import ru.dikora.app.data.planner.PlannerJournalLaunch
 import ru.dikora.app.ui.PlannerJournalLaunchSaver
+import ru.dikora.app.ui.TabHistoryPolicy
 import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.planner.PlannerRepository
 import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
@@ -160,18 +161,22 @@ enum class AppTab(val title: String, val icon: ImageVector) {
     PROFILE("Профиль", Icons.Rounded.Person)
 }
 
-private enum class FieldModeOrigin { SHELL, PLANNER, JOURNAL, PLACES }
-private data class FieldModeReturnContext(
+private val rootTabHistoryPolicy = TabHistoryPolicy(AppTab.entries.map { it.name }.toSet(), AppTab.HOME.name)
+
+internal enum class FieldModeOrigin { SHELL, PLANNER, JOURNAL, PLACES }
+internal data class FieldModeReturnContext(
     val origin: FieldModeOrigin,
     val planId: String?,
     val outingId: String?,
     val placeId: String?
 )
 
-private val FieldModeContextSaver = listSaver<FieldModeReturnContext?, String>(
+internal val FieldModeContextSaver = listSaver<FieldModeReturnContext?, String>(
     save = { route -> route?.let { listOf(it.origin.name, it.planId.orEmpty(), it.outingId.orEmpty(), it.placeId.orEmpty()) }.orEmpty() },
-    restore = { (origin, planId, outingId, placeId) ->
-        FieldModeReturnContext(FieldModeOrigin.valueOf(origin), planId.ifEmpty { null }, outingId.ifEmpty { null }, placeId.ifEmpty { null })
+    restore = { values ->
+        if (values.size != 4) null else FieldModeOrigin.entries.firstOrNull { it.name == values[0] }?.let { origin ->
+            FieldModeReturnContext(origin, values[1].ifEmpty { null }, values[2].ifEmpty { null }, values[3].ifEmpty { null })
+        }
     }
 )
 
@@ -189,10 +194,15 @@ internal val SafetyPlanDraftSaver = listSaver<SafetyPlanDraft?, String>(
     }
 )
 
-private val AiLaunchContextSaver = listSaver<AiLaunchContext, String>(
+internal val AiLaunchContextSaver = listSaver<AiLaunchContext, String>(
     save = { listOf(it.module?.name.orEmpty(), it.recordId.orEmpty(), it.title.orEmpty()) },
-    restore = { (module, id, title) ->
-        AiLaunchContext(module.takeIf(String::isNotEmpty)?.let(AiModule::valueOf), id.ifEmpty { null }, title.ifEmpty { null })
+    restore = { values ->
+        if (values.size != 3) null else {
+            val name = values[0]
+            val module = AiModule.entries.firstOrNull { it.name == name }
+            if (name.isNotEmpty() && module == null) null
+            else AiLaunchContext(module, values[1].ifEmpty { null }, values[2].ifEmpty { null })
+        }
     }
 )
 
@@ -303,17 +313,19 @@ fun DikoraApp() {
                 MainShell(
                 selectedTab = selectedTab,
                 onSelectTab = { next ->
-                    if (next != selectedTab) {
-                        tabHistory = tabHistory.filterNot { it == next.name } + selectedTab.name
-                        selectedTab = next
-                    }
+                    tabHistory = rootTabHistoryPolicy.select(tabHistory, selectedTab.name, next.name)
+                    selectedTab = next
+                },
+                onReturnToTab = { origin ->
+                    tabHistory = rootTabHistoryPolicy.returnTo(tabHistory, selectedTab.name, origin.name)
+                    selectedTab = origin
                 },
                 onBackTab = {
-                    val previous = tabHistory.lastOrNull()?.let { name -> AppTab.entries.firstOrNull { it.name == name } }
-                    tabHistory = tabHistory.dropLast(1)
-                    selectedTab = previous ?: AppTab.HOME
+                    val step = rootTabHistoryPolicy.back(tabHistory, selectedTab.name)
+                    tabHistory = step.remaining
+                    selectedTab = AppTab.entries.firstOrNull { it.name == step.destination } ?: AppTab.HOME
                 },
-                hasTabHistory = tabHistory.isNotEmpty(),
+                hasTabHistory = rootTabHistoryPolicy.normalize(tabHistory, selectedTab.name).isNotEmpty(),
                 placeRepository = placeRepository,
                 journalRepository = journalRepository,
                 journalGearRepository = journalGearRepository,
@@ -425,6 +437,7 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
 private fun MainShell(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
+    onReturnToTab: (AppTab) -> Unit,
     onBackTab: () -> Unit,
     hasTabHistory: Boolean,
     placeRepository: PlaceRepository,
@@ -627,7 +640,7 @@ private fun MainShell(
         returnToGlobalSearchFromPlace = false
         journalDestinationId = null
         pendingPlaceId = null
-        onSelectTab(globalSearchOriginTab)
+        onReturnToTab(globalSearchOriginTab)
         showGlobalSearch = true
     }
     fun openGlobalSearchResult(result: GlobalSearchResult) {
@@ -693,8 +706,8 @@ private fun MainShell(
         when (fieldModeOrigin) {
             FieldModeOrigin.SHELL -> Unit
             FieldModeOrigin.PLANNER -> { pendingPlannerPlanId = fieldModePlanId; showPlanner = true }
-            FieldModeOrigin.JOURNAL -> { journalDestinationId = fieldModeOutingId; onSelectTab(AppTab.DIARY) }
-            FieldModeOrigin.PLACES -> { pendingPlaceId = fieldModePlaceId; onSelectTab(AppTab.PLACES) }
+            FieldModeOrigin.JOURNAL -> { journalDestinationId = fieldModeOutingId; onReturnToTab(AppTab.DIARY) }
+            FieldModeOrigin.PLACES -> { pendingPlaceId = fieldModePlaceId; onReturnToTab(AppTab.PLACES) }
         }
         if (parent != null) {
             fieldModeOrigin = parent.origin
@@ -826,10 +839,10 @@ private fun MainShell(
         returnToControlCenter = false
         if (returnToOfflineCenter) {
             returnToOfflineCenter = false
-            onSelectTab(offlineCenterOriginTab)
+            onReturnToTab(offlineCenterOriginTab)
             showOfflineCenter = true
         } else {
-            onSelectTab(AppTab.PROFILE)
+            onReturnToTab(AppTab.PROFILE)
             showControlCenter = true
         }
     }
@@ -962,7 +975,10 @@ private fun MainShell(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter && (!showKnowledge || !contextualKnowledge)) {
+            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter &&
+                !returnToControlCenter && !returnToOfflineCenter && !returnToFieldAfterModule &&
+                !returnToGlobalSearchFromJournal && !returnToGlobalSearchFromPlace &&
+                (!showKnowledge || !contextualKnowledge)) {
                 ru.dikora.app.ui.theme.DikoraBottomNavigation(
                     selectedTab = selectedTab,
                     knowledgeSelected = showKnowledge && !showAi,
@@ -1620,10 +1636,6 @@ private fun MainShell(
         }
     }
 }
-
-@Composable
-private fun DikoraBottomNavigation(selectedTab: AppTab, onSelectTab: (AppTab) -> Unit) =
-    ru.dikora.app.ui.theme.DikoraBottomNavigation(selectedTab = selectedTab, onSelectTab = onSelectTab)
 
 @Composable
 fun LogoMark(size: androidx.compose.ui.unit.Dp, inverse: Boolean = false) =

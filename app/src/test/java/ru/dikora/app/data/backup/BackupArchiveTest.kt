@@ -1656,6 +1656,47 @@ class BackupArchiveTest {
     }
 
     @Test
+    fun stalledArchiveStreamIsRejectedAndPartialFileRemoved() {
+        val destination = java.io.File(context.cacheDir, "test_stalled_spool.dikora")
+        val stalled = object : java.io.InputStream() {
+            var calls = 0
+            override fun read(): Int = -1
+            override fun read(b: ByteArray, off: Int, len: Int): Int = if (calls++ == 0) 0 else -1
+        }
+        assertThrows(java.io.IOException::class.java) {
+            BackupArchiveManager.spoolBoundedStream(stalled, destination, maxBytes = 1024)
+        }
+        assertFalse(destination.exists())
+    }
+
+    @Test
+    fun archiveSpoolAcceptsExactLimitAndPreservesBytes() {
+        val destination = java.io.File(context.cacheDir, "test_exact_spool.dikora")
+        try {
+            val payload = byteArrayOf(1, 2, 3)
+            assertEquals(3L, BackupArchiveManager.spoolBoundedStream(payload.inputStream(), destination, maxBytes = 3))
+            assertTrue(payload.contentEquals(destination.readBytes()))
+        } finally {
+            destination.delete()
+        }
+    }
+
+    @Test
+    fun exportReadbackMustMatchWrittenArchiveIdentityAndIntegrity() {
+        val valid = BackupValidationReport(BackupValidationStatus.VALID, backupId = "expected")
+        requireVerifiedBackupReadback("expected", valid)
+        assertThrows(java.io.IOException::class.java) {
+            requireVerifiedBackupReadback("expected", valid.copy(backupId = "old"))
+        }
+        assertThrows(java.io.IOException::class.java) {
+            requireVerifiedBackupReadback("expected", valid.copy(status = BackupValidationStatus.INVALID))
+        }
+        assertThrows(java.io.IOException::class.java) {
+            requireVerifiedBackupReadback("expected", valid.copy(sha256Integrity = BackupVerificationStatus.NOT_VERIFIED))
+        }
+    }
+
+    @Test
     fun restoreBoundedStreamingEnforcesByteLimit() = runBlocking {
         val destination = java.io.File(context.cacheDir, "test_bounded_spool.dikora")
         val infiniteStream = object : java.io.InputStream() {
