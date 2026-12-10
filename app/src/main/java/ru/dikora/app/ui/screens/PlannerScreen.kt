@@ -109,6 +109,7 @@ import ru.dikora.app.data.planner.PlannerJournalLaunch
 import ru.dikora.app.data.planner.PlannerLoadResult
 import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.planner.PlannerPlan
+import ru.dikora.app.data.planner.assessPlannerReadiness
 import ru.dikora.app.data.planner.PlannerGearPreparationKey
 import ru.dikora.app.data.planner.PlannerGearPreparationLoadResult
 import ru.dikora.app.data.planner.PlannerGearPreparationState
@@ -798,6 +799,19 @@ private fun PlannerPlanDetailsDialog(
         },
         text = {
             Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (gearError == null && preparationError == null) {
+                    val expected = kits.filter { it.id in plan.gearKitIds }.flatMap { it.itemIds }.toSet()
+                    val missingKits = plan.gearKitIds.toSet() - kits.map { it.id }.toSet()
+                    val readiness = assessPlannerReadiness(plan, expected, items.map { it.id }.toSet(), preparation)
+                    Text("ГОТОВНОСТЬ К ВЫЕЗДУ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
+                    Text("Задачи: ${readiness.completedTasks}/${readiness.totalTasks} · Обязательные предметы: ${readiness.completedRequiredItems}/${readiness.totalRequiredItems}")
+                    Text("Упаковано: ${readiness.packedGear}/${readiness.totalGear}")
+                    if (readiness.missingGearIds.isNotEmpty() || missingKits.isNotEmpty()) {
+                        Text("Недоступные предметы: ${readiness.missingGearIds.size} · Комплекты: ${missingKits.size}", color = MaterialTheme.colorScheme.error)
+                    }
+                    Text("Процент отражает отметки подготовки, а не безопасность выезда.", style = MaterialTheme.typography.bodySmall)
+                }
                 Text("ОСНОВНАЯ ИНФОРМАЦИЯ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("Начало: ${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = onOpenFieldMode, modifier = Modifier.fillMaxWidth()) {
