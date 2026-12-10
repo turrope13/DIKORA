@@ -9,8 +9,11 @@ class KnowledgeRepository(
 ) {
     fun load(): KnowledgeLoadResult {
         return try {
-        val storedCatalogState = catalogStorage.load()
-        val catalog = when (val synced = syncBundledCatalog()) {
+        val (storedCatalogState, syncedCatalog) = synchronized(catalogUpdateLock) {
+            val stored = catalogStorage.load()
+            stored to syncBundledCatalog(stored)
+        }
+        val catalog = when (val synced = syncedCatalog) {
             is KnowledgeCatalogLoadResult.Success -> synced.catalog
             is KnowledgeCatalogLoadResult.Failure -> return KnowledgeLoadResult.Failure(synced.message)
         } ?: return KnowledgeLoadResult.Failure("Встроенный каталог знаний пуст.")
@@ -51,12 +54,13 @@ class KnowledgeRepository(
     }
 
     fun openArticle(articleId: String): Result<KnowledgeEntry> {
-        val article = when (val loaded = load()) {
-            is KnowledgeLoadResult.Success -> loaded.entries.firstOrNull { it.article.id == articleId }?.article
+        val article = when (val loaded = syncBundledCatalog()) {
+            is KnowledgeCatalogLoadResult.Success -> loaded.catalog?.articles?.firstOrNull { it.id == articleId }
                 ?: return Result.failure(IllegalArgumentException("Материал не найден."))
-            is KnowledgeLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
+            is KnowledgeCatalogLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
         }
-        val viewed = updatePersonal(articleId) { it.copy(lastViewedAt = maxOf(System.currentTimeMillis(), (it.lastViewedAt ?: 0L) + 1L)) }
+        // The article was already resolved above; avoid loading/sorting the whole catalogue again.
+        val viewed = updateKnownPersonal(articleId) { it.copy(lastViewedAt = maxOf(System.currentTimeMillis(), (it.lastViewedAt ?: 0L) + 1L)) }
         val personal = viewed.getOrElse {
             // Reading reference material must not depend on a successful history write.
             loadPersonalRecord(articleId).getOrElse { KnowledgePersonalRecord(articleId) }
@@ -99,8 +103,8 @@ class KnowledgeRepository(
         }
     }
 
-    private fun syncBundledCatalog(): KnowledgeCatalogLoadResult = synchronized(catalogUpdateLock) {
-        val current = catalogStorage.load()
+    private fun syncBundledCatalog(stored: KnowledgeCatalogLoadResult? = null): KnowledgeCatalogLoadResult = synchronized(catalogUpdateLock) {
+        val current = stored ?: catalogStorage.load()
         val bundledResult = catalogProvider.load()
         if (current is KnowledgeCatalogLoadResult.Failure) {
             // Keep the damaged stored document untouched, but still make bundled offline articles readable.
@@ -142,6 +146,10 @@ class KnowledgeRepository(
             is KnowledgeCatalogLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
         }
         if (articles.none { it.id == articleId }) return Result.failure(IllegalArgumentException("Материал больше не существует."))
+        return updateKnownPersonal(articleId, transform)
+    }
+
+    private fun updateKnownPersonal(articleId: String, transform: (KnowledgePersonalRecord) -> KnowledgePersonalRecord): Result<KnowledgePersonalRecord> {
         var updatedRecord: KnowledgePersonalRecord? = null
         return when (val write = personalStorage.update { records ->
             val matches = records.filter { it.articleId == articleId }

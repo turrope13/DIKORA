@@ -1,9 +1,37 @@
 package ru.dikora.app.ui.theme
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Test
 
 class DikoraImagePolicyTest {
+    @Test fun sharedDecoderLimitsParallelWorkAndReleasesPermitAfterFailure() = runBlocking {
+        val limiter = DikoraImageDecodeLimiter(2)
+        val active = AtomicInteger()
+        val peak = AtomicInteger()
+        withTimeout(5_000) {
+            (1..12).map {
+                async(Dispatchers.Default) {
+                    limiter.run {
+                        val count = active.incrementAndGet()
+                        peak.updateAndGet { previous -> maxOf(previous, count) }
+                        try { Thread.sleep(15) } finally { active.decrementAndGet() }
+                    }
+                }
+            }.awaitAll()
+        }
+        assertTrue(peak.get() in 1..2)
+        val failure = runCatching { limiter.run { error("decode failed") } }
+        assertTrue(failure.isFailure)
+        assertEquals("ok", withTimeout(1_000) { limiter.run { "ok" } })
+    }
+
     @Test fun smallImageUnchanged() = assertEquals(1, dikoraImageSampleSize(800, 600))
     @Test fun largeImageReduced() = assertEquals(4, dikoraImageSampleSize(6000, 4000))
     @Test fun portraitImageReduced() = assertEquals(2, dikoraImageSampleSize(1000, 3000))
