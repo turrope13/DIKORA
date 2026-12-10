@@ -280,11 +280,21 @@ fun AiAssistantScreen(
         Column(Modifier.fillMaxSize().padding(padding)) {
             DikoraModuleHeader("ИИ-помощник", "Ответы, источники и история диалогов", Icons.Rounded.AutoAwesome, onBack)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = { newConversation() }, enabled = !mutationLoading && !processing) { Text("＋ Новый диалог") }
+                TextButton(onClick = { newConversation() }, enabled = !mutationLoading && !processing) { Text("Новый диалог") }
                 TextButton(onClick = { showHistory = true }, enabled = !processing && !mutationLoading) { Text("История (${current?.conversations?.size ?: 0})") }
-                TextButton(onClick = { showPrivacy = true }) { Icon(Icons.Rounded.Tune, null); Text("Приватность") }
-                TextButton(onClick = { showInsights = true; loadInsights() }) { Text("Сводка и связи") }
-                TextButton(onClick = { if (conversation != null) runWrite({ repository.clearConversationContext(conversation.id) }) }, enabled = conversation != null && !processing && !mutationLoading) { Text("Сбросить контекст") }
+                Box {
+                    var menuExpanded by remember { mutableStateOf(false) }
+                    TextButton(onClick = { menuExpanded = true }) { Text("Ещё") }
+                    androidx.compose.material3.DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Приватность") }, onClick = { menuExpanded = false; showPrivacy = true })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Сводка и связи") }, onClick = { menuExpanded = false; showInsights = true; loadInsights() })
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Сбросить контекст") },
+                            enabled = conversation != null && !processing && !mutationLoading,
+                            onClick = { menuExpanded = false; if (conversation != null) runWrite({ repository.clearConversationContext(conversation.id) }) }
+                        )
+                    }
+                }
             }
             error?.let { AiNotice(it, isError = true) }
             if (current == null && error == null && !processing) {
@@ -295,7 +305,7 @@ fun AiAssistantScreen(
                 val allowedNames = pref.enabledModules.joinToString { it.label }
                 "Личные данные включены: ${allowedNames.ifBlank { "модули не выбраны" }}"
             } else {
-                "Личные данные выключены · доступен только справочник KNOWLEDGE"
+                "Личные данные выключены · доступен справочник"
             }
             Surface(
                 Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutterCompact, vertical = 2.dp),
