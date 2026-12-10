@@ -699,7 +699,7 @@ private fun PlannerPlanCard(
                 placeName?.let { Text("⌖  $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 progress?.let { prep ->
                     if (prep.totalWork > 0) {
-                        LinearProgressIndicator(progress = prep.fraction, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        LinearProgressIndicator(progress = { prep.fraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         Text("Подготовка ${prep.percent}% · задачи ${prep.completedTasks}/${prep.totalTasks} · взять ${prep.completedRequiredItems}/${prep.totalRequiredItems} · GEAR: взято ${prep.packedGear}/${prep.selectedGear}, проверено ${prep.checkedGear}/${prep.selectedGear}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     } else Text("Подготовка ещё не задана", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -857,7 +857,7 @@ private fun PlannerPlanDetailsDialog(
                             if (prep.totalWork == 0) Text("Подготовка ещё не задана", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             else {
                                 Text("Прогресс подготовки · ${prep.percent}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                LinearProgressIndicator(progress = prep.fraction, modifier = Modifier.fillMaxWidth())
+                                LinearProgressIndicator(progress = { prep.fraction }, modifier = Modifier.fillMaxWidth())
                                 Text("Задачи: ${prep.completedTasks}/${prep.totalTasks} · нужные вещи: ${prep.completedRequiredItems}/${prep.totalRequiredItems}", style = MaterialTheme.typography.bodySmall)
                                 Text("Снаряжение: взято ${prep.packedGear}/${prep.selectedGear} · проверено ${prep.checkedGear}/${prep.selectedGear}", style = MaterialTheme.typography.bodySmall)
                             }
