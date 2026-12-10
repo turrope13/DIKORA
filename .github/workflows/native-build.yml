@@ -2,6 +2,14 @@ name: Android Native Build — llama.cpp (No APK)
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/src/main/cpp/**'
+      - 'app/src/test/cpp/**'
+      - 'app/build.gradle.kts'
+      - 'scripts/check-native-16k.sh'
+      - '.github/workflows/native-build.yml'
 
 permissions:
   contents: read
@@ -52,6 +60,12 @@ jobs:
           grep -Fx 'distributionSha256Sum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' gradle/wrapper/gradle-wrapper.properties
           ./gradlew --version
           git diff --exit-code -- gradlew gradle/wrapper
+
+      - name: Test native inference policy
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp \
+            app/src/test/cpp/inference_policy_test.cpp -o "$RUNNER_TEMP/inference-policy-test"
+          "$RUNNER_TEMP/inference-policy-test"
 
       - name: Verify Gradle task graph (ensure no assemble task is invoked)
         shell: bash
@@ -105,7 +119,7 @@ jobs:
             "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenize"
             "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeEval"
             "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeSampleNext"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenToStr"
+            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenPiece"
             "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeIsEog"
             "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeFreeContext"
             "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeFreeModel"
@@ -119,6 +133,9 @@ jobs:
             echo "Symbol verified: $sym"
           done
           echo "All 11 JNI symbols exported successfully."
+
+      - name: Verify 16 KiB ELF segment alignment
+        run: bash scripts/check-native-16k.sh "$(dirname "$TARGET_SO")"
 
       - name: Verify Dynamic Linkage and Dependencies
         shell: bash
