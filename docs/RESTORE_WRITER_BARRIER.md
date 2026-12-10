@@ -17,3 +17,7 @@ Added admission at LocalStore place updates, all PlaceVisitStore edge mutations,
 ## Cycle 060
 
 Guarded direct photo copy and deletion in MAP, GEAR, JOURNAL, WEATHER and COMMUNITY; journal temporary-file cleanup also participates, including initialization cleanup. Journal and gear directories are created on admitted copy instead of on construction. Workspace shortcut settings and gear maintenance entries are guarded. This is operation-level admission only: independent multi-step UI edits, repository-level Weather/Community photo+metadata sequences, other preferences, model downloads, offline maps, alarms, direct DAO and file access, and cross-process/restart isolation remain to be audited. No public restore enabled.
+
+## Cycle 061
+
+Admission now covers OfflineMapCatalog import, verification (which writes index state), activation, deactivation and removal; AI model import, download, deletion and temporary part cleanup, plus incidental model-directory creation and verification-cache writes. Leases survive suspension and are released in finally. These are ordinary writer leases, not mutual exclusion between normal writers. Alarm delivery is deliberately not suppressed. Remaining gaps include cross-store read isolation, running model/renderer sessions, background alarm reconciliation, raw DAO and preference paths, independent UI sequences, and restart recovery. Public restore stays blocked.

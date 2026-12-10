@@ -1,5 +1,6 @@
 package ru.dikora.app.data.map
 
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -109,231 +110,256 @@ class OfflineMapCatalog(context: Context) {
     }
 
     suspend fun verify(id: String): OfflineMapVerificationResult = withContext(Dispatchers.IO) {
-        val entry = synchronized(indexLock) {
-            val current = readIndex()
-            val found = current.entries.firstOrNull { it.id == id }
-                ?: return@withContext OfflineMapVerificationResult.Failed(
-                    OfflineMapCatalogEntry(id, "Карта", 0, "", 0), "Файл больше не найден в каталоге."
-                )
-            val verifying = found.copy(state = OfflineMapState.VERIFYING, stateMessage = "Проверяем заголовок Mapsforge…")
-            writeIndex(current.copy(entries = current.entries.map { if (it.id == id) verifying else it }))
-            verifying
-        }
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return@withContext OfflineMapVerificationResult.Failed(OfflineMapCatalogEntry(id, "Карта", 0, "", 0), "Операция временно заблокирована.")
         try {
-            val file = ownedFile(id)
-            require(file.isFile) { "Файл карты отсутствует в локальном хранилище." }
-            require(file.length() == entry.byteCount) { "Размер файла карты изменился после импорта." }
-            require(isMapsforgeHeader(file)) {
-                "Файл не содержит сигнатуру Mapsforge binary OSM. Возможно, файл повреждён или не является картой Mapsforge."
+            val entry = synchronized(indexLock) {
+                val current = readIndex()
+                val found = current.entries.firstOrNull { it.id == id }
+                    ?: return@withContext OfflineMapVerificationResult.Failed(
+                        OfflineMapCatalogEntry(id, "Карта", 0, "", 0), "Файл больше не найден в каталоге."
+                    )
+                val verifying = found.copy(state = OfflineMapState.VERIFYING, stateMessage = "Проверяем заголовок Mapsforge…")
+                writeIndex(current.copy(entries = current.entries.map { if (it.id == id) verifying else it }))
+                verifying
             }
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
+            try {
+                val file = ownedFile(id)
+                require(file.isFile) { "Файл карты отсутствует в локальном хранилище." }
+                require(file.length() == entry.byteCount) { "Размер файла карты изменился после импорта." }
+                require(isMapsforgeHeader(file)) {
+                    "Файл не содержит сигнатуру Mapsforge binary OSM. Возможно, файл повреждён или не является картой Mapsforge."
                 }
-            }
-            require(digest.digest().toHex() == entry.sha256) { "Контрольная сумма SHA-256 изменилась после импорта." }
-            val mapFile = MapFile(file)
-            val metadata = try {
-                val info = mapFile.mapFileInfo
-                require(info.fileSize > 0L) { "Заголовок Mapsforge сообщает нулевой или некорректный размер карты." }
-                require(file.length() >= info.fileSize) {
-                    "Файл повреждён или обрезан: размер на диске (${file.length()} Б) меньше размера в заголовке (${info.fileSize} Б)."
+                val digest = MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        digest.update(buffer, 0, count)
+                    }
                 }
-                require(info.fileVersion in 3..5) {
-                    "Версия формата Mapsforge v${info.fileVersion} не поддерживается (поддерживаются v3..v5)."
-                }
-                val box = info.boundingBox
-                require(
-                    box != null &&
-                    box.minLatitude in -90.0..90.0 &&
-                    box.maxLatitude in -90.0..90.0 &&
-                    box.minLongitude in -180.0..180.0 &&
-                    box.maxLongitude in -180.0..180.0 &&
-                    box.minLatitude <= box.maxLatitude &&
-                    box.minLongitude <= box.maxLongitude
-                ) {
-                    "Заголовок Mapsforge содержит некорректные географические границы покрытия."
-                }
+                require(digest.digest().toHex() == entry.sha256) { "Контрольная сумма SHA-256 изменилась после импорта." }
+                val mapFile = MapFile(file)
+                val metadata = try {
+                    val info = mapFile.mapFileInfo
+                    require(info.fileSize > 0L) { "Заголовок Mapsforge сообщает нулевой или некорректный размер карты." }
+                    require(file.length() >= info.fileSize) {
+                        "Файл повреждён или обрезан: размер на диске (${file.length()} Б) меньше размера в заголовке (${info.fileSize} Б)."
+                    }
+                    require(info.fileVersion in 3..5) {
+                        "Версия формата Mapsforge v${info.fileVersion} не поддерживается (поддерживаются v3..v5)."
+                    }
+                    val box = info.boundingBox
+                    require(
+                        box != null &&
+                        box.minLatitude in -90.0..90.0 &&
+                        box.maxLatitude in -90.0..90.0 &&
+                        box.minLongitude in -180.0..180.0 &&
+                        box.maxLongitude in -180.0..180.0 &&
+                        box.minLatitude <= box.maxLatitude &&
+                        box.minLongitude <= box.maxLongitude
+                    ) {
+                        "Заголовок Mapsforge содержит некорректные географические границы покрытия."
+                    }
 
-                // Render verification: read actual tile data block from the map file
-                val start = info.startPosition ?: box.centerPoint
-                val zoom = (info.startZoomLevel?.toInt() ?: ((info.zoomLevelMin + info.zoomLevelMax) / 2)).coerceIn(0, 22).toByte()
-                val tileX = MercatorProjection.longitudeToTileX(start.longitude, zoom)
-                val tileY = MercatorProjection.latitudeToTileY(start.latitude, zoom)
-                val testTile = Tile(tileX, tileY, zoom, 256)
-                val testRead = runCatching { mapFile.readMapData(testTile) }.getOrNull()
+                    // Render verification: read actual tile data block from the map file
+                    val start = info.startPosition ?: box.centerPoint
+                    val zoom = (info.startZoomLevel?.toInt() ?: ((info.zoomLevelMin + info.zoomLevelMax) / 2)).coerceIn(0, 22).toByte()
+                    val tileX = MercatorProjection.longitudeToTileX(start.longitude, zoom)
+                    val tileY = MercatorProjection.latitudeToTileY(start.latitude, zoom)
+                    val testTile = Tile(tileX, tileY, zoom, 256)
+                    val testRead = runCatching { mapFile.readMapData(testTile) }.getOrNull()
 
-                val verifiedState = if (testRead != null) OfflineMapState.RENDER_VERIFIED else OfflineMapState.RENDERER_OPENED
-                val stateMsg = if (testRead != null) {
-                    "Mapsforge v${info.fileVersion}: прочитан заголовок и доступен тестовый блок карты."
-                } else {
-                    "Mapsforge v${info.fileVersion}: заголовок прочитан, но тестовые блоки данных не вернули геометрию."
+                    val verifiedState = if (testRead != null) OfflineMapState.RENDER_VERIFIED else OfflineMapState.RENDERER_OPENED
+                    val stateMsg = if (testRead != null) {
+                        "Mapsforge v${info.fileVersion}: прочитан заголовок и доступен тестовый блок карты."
+                    } else {
+                        "Mapsforge v${info.fileVersion}: заголовок прочитан, но тестовые блоки данных не вернули геометрию."
+                    }
+
+                    entry.copy(
+                        state = verifiedState,
+                        stateMessage = stateMsg,
+                        formatVersion = info.fileVersion,
+                        coverage = OfflineMapCoverage(
+                            box.minLatitude,
+                            box.minLongitude,
+                            box.maxLatitude,
+                            box.maxLongitude
+                        ),
+                        mapDateEpochMillis = info.mapDate,
+                        createdBy = info.createdBy,
+                        sourceComment = info.comment
+                    )
+                } finally {
+                    mapFile.close()
                 }
-
-                entry.copy(
-                    state = verifiedState,
-                    stateMessage = stateMsg,
-                    formatVersion = info.fileVersion,
-                    coverage = OfflineMapCoverage(
-                        box.minLatitude,
-                        box.minLongitude,
-                        box.maxLatitude,
-                        box.maxLongitude
-                    ),
-                    mapDateEpochMillis = info.mapDate,
-                    createdBy = info.createdBy,
-                    sourceComment = info.comment
+                synchronized(indexLock) {
+                    val latest = readIndex()
+                    val updatedEntries = latest.entries.map { if (it.id == id) metadata else it }
+                    writeIndex(latest.copy(entries = updatedEntries))
+                }
+                OfflineMapVerificationResult.Opened(metadata)
+            } catch (cancelled: CancellationException) {
+                synchronized(indexLock) {
+                    val latest = readIndex()
+                    writeIndex(latest.copy(entries = latest.entries.map {
+                        if (it.id == id) entry.copy(state = OfflineMapState.CANDIDATE, stateMessage = "Проверка отменена.") else it
+                    }))
+                }
+                throw cancelled
+            } catch (failure: Exception) {
+                val failed = entry.copy(
+                    state = OfflineMapState.OPEN_FAILED,
+                    stateMessage = failure.message ?: "Mapsforge не смог открыть карту."
                 )
-            } finally {
-                mapFile.close()
+                synchronized(indexLock) {
+                    val latest = readIndex()
+                    val active = latest.activeMapId.takeUnless { it == id }
+                    writeIndex(latest.copy(
+                        entries = latest.entries.map { if (it.id == id) failed else it },
+                        activeMapId = active
+                    ))
+                }
+                OfflineMapVerificationResult.Failed(failed, failed.stateMessage ?: "Карта не открыта.")
             }
-            synchronized(indexLock) {
-                val latest = readIndex()
-                val updatedEntries = latest.entries.map { if (it.id == id) metadata else it }
-                writeIndex(latest.copy(entries = updatedEntries))
-            }
-            OfflineMapVerificationResult.Opened(metadata)
-        } catch (cancelled: CancellationException) {
-            synchronized(indexLock) {
-                val latest = readIndex()
-                writeIndex(latest.copy(entries = latest.entries.map {
-                    if (it.id == id) entry.copy(state = OfflineMapState.CANDIDATE, stateMessage = "Проверка отменена.") else it
-                }))
-            }
-            throw cancelled
-        } catch (failure: Exception) {
-            val failed = entry.copy(
-                state = OfflineMapState.OPEN_FAILED,
-                stateMessage = failure.message ?: "Mapsforge не смог открыть карту."
-            )
-            synchronized(indexLock) {
-                val latest = readIndex()
-                val active = latest.activeMapId.takeUnless { it == id }
-                writeIndex(latest.copy(
-                    entries = latest.entries.map { if (it.id == id) failed else it },
-                    activeMapId = active
-                ))
-            }
-            OfflineMapVerificationResult.Failed(failed, failed.stateMessage ?: "Карта не открыта.")
+        } finally {
+            restoreLease.close()
         }
     }
 
     suspend fun activate(id: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            synchronized(indexLock) {
-                val data = readIndex()
-                val selected = data.entries.firstOrNull { it.id == id }
-                    ?: error("Карта больше не найдена в каталоге.")
-                check(selected.state == OfflineMapState.RENDERER_OPENED || selected.state == OfflineMapState.RENDER_VERIFIED) {
-                    "Сначала проверьте карту движком Mapsforge."
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return@withContext Result.failure(IllegalStateException("Операция временно заблокирована."))
+        try {
+            runCatching {
+                synchronized(indexLock) {
+                    val data = readIndex()
+                    val selected = data.entries.firstOrNull { it.id == id }
+                        ?: error("Карта больше не найдена в каталоге.")
+                    check(selected.state == OfflineMapState.RENDERER_OPENED || selected.state == OfflineMapState.RENDER_VERIFIED) {
+                        "Сначала проверьте карту движком Mapsforge."
+                    }
+                    val file = ownedFile(id)
+                    check(file.isFile && file.length() == selected.byteCount) { "Файл карты отсутствует или изменился. Проверьте карту." }
+                    writeIndex(data.copy(activeMapId = id))
                 }
-                val file = ownedFile(id)
-                check(file.isFile && file.length() == selected.byteCount) { "Файл карты отсутствует или изменился. Проверьте карту." }
-                writeIndex(data.copy(activeMapId = id))
             }
+        } finally {
+            restoreLease.close()
         }
     }
 
     suspend fun deactivate(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            synchronized(indexLock) {
-                val data = readIndex()
-                writeIndex(data.copy(activeMapId = null))
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return@withContext Result.failure(IllegalStateException("Операция временно заблокирована."))
+        try {
+            runCatching {
+                synchronized(indexLock) {
+                    val data = readIndex()
+                    writeIndex(data.copy(activeMapId = null))
+                }
             }
+        } finally {
+            restoreLease.close()
         }
     }
 
     suspend fun remove(id: String): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            synchronized(indexLock) {
-                require(runCatching { UUID.fromString(id) }.isSuccess) { "Некорректный идентификатор каталога." }
-                val data = readIndex()
-                require(data.entries.any { it.id == id }) { "Карта больше не найдена в локальном каталоге." }
-                val file = ownedFile(id)
-                require(!file.exists() || (file.isFile && file.delete())) { "Не удалось удалить файл из каталога карт." }
-                writeIndex(data.copy(entries = data.entries.filterNot { it.id == id }, activeMapId = data.activeMapId.takeUnless { it == id }))
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return@withContext Result.failure(IllegalStateException("Операция временно заблокирована."))
+        try {
+            runCatching {
+                synchronized(indexLock) {
+                    require(runCatching { UUID.fromString(id) }.isSuccess) { "Некорректный идентификатор каталога." }
+                    val data = readIndex()
+                    require(data.entries.any { it.id == id }) { "Карта больше не найдена в локальном каталоге." }
+                    val file = ownedFile(id)
+                    require(!file.exists() || (file.isFile && file.delete())) { "Не удалось удалить файл из каталога карт." }
+                    writeIndex(data.copy(entries = data.entries.filterNot { it.id == id }, activeMapId = data.activeMapId.takeUnless { it == id }))
+                }
             }
+        } finally {
+            restoreLease.close()
         }
     }
 
     suspend fun import(uri: Uri): OfflineMapImportResult = withContext(Dispatchers.IO) {
-        val displayName = queryDisplayName(uri)
-            ?: return@withContext OfflineMapImportResult.Rejected("Не удалось прочитать имя выбранного файла.")
-        if (!displayName.endsWith(".map", ignoreCase = true)) {
-            return@withContext OfflineMapImportResult.Rejected("Выберите файл .map. MBTiles и PMTiles не подходят для движка Mapsforge.")
-        }
-        val declaredSize = querySize(uri)
-        if (declaredSize != null && declaredSize > maxImportBytes) {
-            return@withContext OfflineMapImportResult.Rejected("Файл больше допустимого лимита 2 ГиБ.")
-        }
-        if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) {
-            return@withContext OfflineMapImportResult.Rejected("Не удалось создать локальный каталог карт.")
-        }
-        val availableBeforeCopy = root.usableSpace
-        if (declaredSize != null && declaredSize > availableBeforeCopy) {
-            return@withContext OfflineMapImportResult.Rejected("Недостаточно свободного места для импорта.")
-        }
-        val temp = File(root, ".import-${UUID.randomUUID()}.tmp")
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return@withContext OfflineMapImportResult.Rejected("Операция временно заблокирована.")
         try {
-            val input = resolver.openInputStream(uri)
-                ?: return@withContext OfflineMapImportResult.Rejected("Файл больше недоступен через SAF.")
-            var copied = 0L
-            val digest = MessageDigest.getInstance("SHA-256")
+            val displayName = queryDisplayName(uri)
+                ?: return@withContext OfflineMapImportResult.Rejected("Не удалось прочитать имя выбранного файла.")
+            if (!displayName.endsWith(".map", ignoreCase = true)) {
+                return@withContext OfflineMapImportResult.Rejected("Выберите файл .map. MBTiles и PMTiles не подходят для движка Mapsforge.")
+            }
+            val declaredSize = querySize(uri)
+            if (declaredSize != null && declaredSize > maxImportBytes) {
+                return@withContext OfflineMapImportResult.Rejected("Файл больше допустимого лимита 2 ГиБ.")
+            }
+            if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) {
+                return@withContext OfflineMapImportResult.Rejected("Не удалось создать локальный каталог карт.")
+            }
+            val availableBeforeCopy = root.usableSpace
+            if (declaredSize != null && declaredSize > availableBeforeCopy) {
+                return@withContext OfflineMapImportResult.Rejected("Недостаточно свободного места для импорта.")
+            }
+            val temp = File(root, ".import-${UUID.randomUUID()}.tmp")
             try {
-                input.use { source ->
-                    FileOutputStream(temp).use { target ->
-                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val count = source.read(buffer)
-                            if (count < 0) break
-                            copied += count
-                            if (copied > maxImportBytes) throw ImportRejected("Файл больше допустимого лимита 2 ГиБ.")
-                            if (copied > availableBeforeCopy) throw ImportRejected("Недостаточно свободного места для импорта.")
-                            digest.update(buffer, 0, count)
-                            target.write(buffer, 0, count)
+                val input = resolver.openInputStream(uri)
+                    ?: return@withContext OfflineMapImportResult.Rejected("Файл больше недоступен через SAF.")
+                var copied = 0L
+                val digest = MessageDigest.getInstance("SHA-256")
+                try {
+                    input.use { source ->
+                        FileOutputStream(temp).use { target ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val count = source.read(buffer)
+                                if (count < 0) break
+                                copied += count
+                                if (copied > maxImportBytes) throw ImportRejected("Файл больше допустимого лимита 2 ГиБ.")
+                                if (copied > availableBeforeCopy) throw ImportRejected("Недостаточно свободного места для импорта.")
+                                digest.update(buffer, 0, count)
+                                target.write(buffer, 0, count)
+                            }
+                            target.fd.sync()
                         }
-                        target.fd.sync()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (rejected: ImportRejected) {
+                    throw rejected
+                } catch (failure: Exception) {
+                    return@withContext OfflineMapImportResult.Rejected(failure.message ?: "Не удалось скопировать выбранный файл.")
+                }
+                if (copied == 0L) return@withContext OfflineMapImportResult.Rejected("Выбранный файл пуст.")
+                if (declaredSize != null && declaredSize != copied) {
+                    return@withContext OfflineMapImportResult.Rejected("Размер источника изменился или файл был прочитан не полностью.")
+                }
+                val id = UUID.randomUUID().toString()
+                val file = ownedFile(id)
+                val entry = OfflineMapCatalogEntry(id, displayName, copied, digest.digest().toHex(), System.currentTimeMillis())
+                synchronized(indexLock) {
+                    val latest = readIndex()
+                    promoteAtomically(temp, file)
+                    try {
+                        writeIndex(latest.copy(entries = latest.entries + entry))
+                    } catch (failure: Exception) {
+                        file.delete()
+                        throw failure
                     }
                 }
+                OfflineMapImportResult.Imported(entry)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (rejected: ImportRejected) {
-                throw rejected
+                OfflineMapImportResult.Rejected(rejected.message ?: "Импорт отклонён.")
             } catch (failure: Exception) {
-                return@withContext OfflineMapImportResult.Rejected(failure.message ?: "Не удалось скопировать выбранный файл.")
+                OfflineMapImportResult.Rejected(failure.message ?: "Не удалось импортировать файл.")
+            } finally {
+                if (temp.exists()) temp.delete()
             }
-            if (copied == 0L) return@withContext OfflineMapImportResult.Rejected("Выбранный файл пуст.")
-            if (declaredSize != null && declaredSize != copied) {
-                return@withContext OfflineMapImportResult.Rejected("Размер источника изменился или файл был прочитан не полностью.")
-            }
-            val id = UUID.randomUUID().toString()
-            val file = ownedFile(id)
-            val entry = OfflineMapCatalogEntry(id, displayName, copied, digest.digest().toHex(), System.currentTimeMillis())
-            synchronized(indexLock) {
-                val latest = readIndex()
-                promoteAtomically(temp, file)
-                try {
-                    writeIndex(latest.copy(entries = latest.entries + entry))
-                } catch (failure: Exception) {
-                    file.delete()
-                    throw failure
-                }
-            }
-            OfflineMapImportResult.Imported(entry)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (rejected: ImportRejected) {
-            OfflineMapImportResult.Rejected(rejected.message ?: "Импорт отклонён.")
-        } catch (failure: Exception) {
-            OfflineMapImportResult.Rejected(failure.message ?: "Не удалось импортировать файл.")
         } finally {
-            if (temp.exists()) temp.delete()
+            restoreLease.close()
         }
     }
 
