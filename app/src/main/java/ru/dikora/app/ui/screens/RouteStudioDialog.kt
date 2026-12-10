@@ -28,6 +28,29 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SavedRoute?>(null) }
     var placeQuery by remember { mutableStateOf("") }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+    val exportPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val bytes = store.exportSnapshot().getOrThrow().toString().toByteArray(Charsets.UTF_8)
+                        require(bytes.size <= 4 * 1024 * 1024) { "Снимок превышает лимит импорта 4 МБ" }
+                        val output = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                        output.use { it.write(bytes); it.flush() }
+                    }
+                    exportMessage = "Файл маршрутов записан"
+                    error = null
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { error = e.message ?: "Ошибка экспорта"; exportMessage = null }
+                finally { busy = false }
+            }
+        }
+    }
     var importPreview by remember { mutableStateOf<RouteImportPreview?>(null) }
     val importPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -66,6 +89,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Маршруты") }, text = {
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            exportMessage?.let { Text(it) }
             val current = draft
             if (current == null) {
                 if (routes == null && error == null) CircularProgressIndicator()
@@ -75,6 +99,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                         TextButton(onClick = { pendingDelete = route }, enabled = !busy) { Text("Удалить") }
                     }
                 }
+                OutlinedButton(onClick = { exportMessage = null; exportPicker.launch("dikora-routes.json") }, enabled = !busy && routes != null) { Text("Экспорт JSON маршрутов") }
                 OutlinedButton(onClick = { importPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !busy && routes != null) { Text("Проверить JSON маршрутов") }
                 Button(onClick = { draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList()) }, enabled = routes != null && !busy) { Text("Новый маршрут") }
             } else {
