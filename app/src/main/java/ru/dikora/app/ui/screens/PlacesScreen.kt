@@ -547,8 +547,12 @@ fun PlacesScreen(
                                         Text("${"%.5f".format(Locale.ROOT, latitude)}, ${"%.5f".format(Locale.ROOT, longitude)} · посещения: ${if (place.id in lastVisitedAtByPlaceId) formatPlaceDate(lastVisitedAtByPlaceId[place.id]!!) else "нет связанных записей"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         val user = mapUserPosition
                                         if (user != null) {
-                                            val distM = PlaceOverlayProvider.distanceMeters(user.coordinates, PlaceCoordinates(latitude, longitude))
-                                            Text("${PlaceOverlayProvider.formatDistance(distM)} по прямой · не маршрут", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            ru.dikora.app.data.map.OfflineGeodesy.leg(user.coordinates, PlaceCoordinates(latitude, longitude))?.let { leg ->
+                                                val direction = leg.bearingDegrees?.let { degrees ->
+                                                    " · ${ru.dikora.app.data.map.OfflineGeodesy.cardinalDirection(degrees)} ${"%.0f".format(Locale.ROOT, degrees)}°"
+                                                }.orEmpty()
+                                                Text("${PlaceOverlayProvider.formatDistance(leg.meters)} по прямой$direction · не маршрут", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                            }
                                         }
                                     }
                                     Row(
