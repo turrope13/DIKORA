@@ -465,9 +465,10 @@ fun GearScreen(
             kits = kits,
             initialKitIds = emptySet(),
             onDismiss = { creatingItem = false },
-            onSave = { draft, selectedKitIds, newPhotoUri ->
+            onSave = { draft, selectedKitIds, newPhotoUri, onPhotoCopied ->
                 runMutation({
                     val outcome = repository.saveItem(draft, selectedKitIds, newPhotoUri).getOrThrow()
+                    onPhotoCopied()
                     if (outcome.photosLeftBehind > 0) snackbar.showSnackbar("Сохранено, но старое фото не удалось удалить из закрытого хранилища.")
                 }) { creatingItem = false }
             }
@@ -480,9 +481,10 @@ fun GearScreen(
             kits = kits,
             initialKitIds = kits.filter { item.id in it.itemIds }.mapTo(mutableSetOf()) { it.id },
             onDismiss = { editingItemId = null },
-            onSave = { draft, selectedKitIds, newPhotoUri ->
+            onSave = { draft, selectedKitIds, newPhotoUri, onPhotoCopied ->
                 runMutation({
                     val outcome = repository.saveItem(draft, selectedKitIds, newPhotoUri).getOrThrow()
+                    onPhotoCopied()
                     if (outcome.photosLeftBehind > 0) snackbar.showSnackbar("Сохранено, но старое фото не удалось удалить из закрытого хранилища.")
                 }) { editingItemId = null }
             }
@@ -851,7 +853,7 @@ private fun GearItemEditorDialog(
     kits: List<GearKit>,
     initialKitIds: Set<String>,
     onDismiss: () -> Unit,
-    onSave: (GearDraft, Set<String>, Uri?) -> Unit
+    onSave: (GearDraft, Set<String>, Uri?, () -> Unit) -> Unit
 ) {
     var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var direction by rememberSaveable(initial?.id) { mutableStateOf(initial?.direction ?: GearDirection.FISHING) }
@@ -1001,7 +1003,7 @@ private fun GearItemEditorDialog(
                         description = description,
                         notes = notes
                     )
-                    onSave(draft, selectedKitIds, photoUri)
+                    onSave(draft, selectedKitIds, photoUri, ::releasePhotoGrant)
                 }
             ) { Text("Сохранить") }
         },
