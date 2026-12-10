@@ -149,12 +149,14 @@ fun GearScreen(
     var photoBytes by remember(repository) { mutableLongStateOf(0L) }
     var showKits by rememberSaveable { mutableStateOf(false) }
     var initialKitQuery by rememberSaveable { mutableStateOf("") }
-    var editingItem by remember { mutableStateOf<GearItem?>(null) }
-    var creatingItem by remember { mutableStateOf(false) }
+    var editingItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingItem = snapshot?.items?.singleOrNull { it.id == editingItemId }
+    var creatingItem by rememberSaveable { mutableStateOf(false) }
     var selectedItemId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedItem = selectedItemId?.let { id -> snapshot?.items?.singleOrNull { it.id == id } }
-    var editingKit by remember { mutableStateOf<GearKit?>(null) }
-    var creatingKit by remember { mutableStateOf(false) }
+    var editingKitId by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingKit = snapshot?.kits?.singleOrNull { it.id == editingKitId }
+    var creatingKit by rememberSaveable { mutableStateOf(false) }
     var deletingKit by remember { mutableStateOf<GearKit?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var direction by rememberSaveable { mutableStateOf<GearDirection?>(null) }
@@ -243,7 +245,7 @@ fun GearScreen(
     LaunchedEffect(initialCreateRequest, snapshot, loadError) {
         if (initialCreateRequest > 0 && snapshot != null && loadError == null) {
             showKits = false
-            editingItem = null
+            editingItemId = null
             selectedItemId = null
             creatingItem = true
             onInitialCreateConsumed()
@@ -293,7 +295,7 @@ fun GearScreen(
                     items = snapshot?.items.orEmpty(),
                     repository = repository,
                     onCreate = { creatingKit = true },
-                    onEdit = { editingKit = it },
+                    onEdit = { editingKitId = it.id },
                     onDelete = { deletingKit = it },
                     onCopy = { kit -> runMutation({ repository.saveKit(GearKitDraft(null, "${kit.name} — копия", kit.itemIds.toSet())).getOrThrow() }) },
                     onOpenRelatedPlans = onOpenRelatedPlans,
@@ -455,7 +457,7 @@ fun GearScreen(
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 
-    if (creatingItem) {
+    if (creatingItem && snapshot != null) {
         GearItemEditorDialog(
             initial = null,
             repository = repository,
@@ -476,12 +478,12 @@ fun GearScreen(
             repository = repository,
             kits = kits,
             initialKitIds = kits.filter { item.id in it.itemIds }.mapTo(mutableSetOf()) { it.id },
-            onDismiss = { editingItem = null },
+            onDismiss = { editingItemId = null },
             onSave = { draft, selectedKitIds, newPhotoUri ->
                 runMutation({
                     val outcome = repository.saveItem(draft, selectedKitIds, newPhotoUri).getOrThrow()
                     if (outcome.photosLeftBehind > 0) snackbar.showSnackbar("Сохранено, но старое фото не удалось удалить из закрытого хранилища.")
-                }) { editingItem = null }
+                }) { editingItemId = null }
             }
         )
     }
@@ -508,7 +510,7 @@ fun GearScreen(
             onOpenRelatedPlans = onOpenRelatedPlans,
             onOpenRelatedOuting = onOpenRelatedOuting,
             onDismiss = { selectedItemId = null },
-            onEdit = { editingItem = item; selectedItemId = null },
+            onEdit = { editingItemId = item.id; selectedItemId = null },
             onDelete = {
                 runMutation({
                     val result = repository.deleteItem(item.id).getOrThrow()
@@ -520,7 +522,7 @@ fun GearScreen(
             }
         )
     }
-    if (creatingKit) {
+    if (creatingKit && snapshot != null) {
         GearKitEditorDialog(
             initial = null,
             items = items,
@@ -532,8 +534,8 @@ fun GearScreen(
         GearKitEditorDialog(
             initial = kit,
             items = items,
-            onDismiss = { editingKit = null },
-            onSave = { draft -> runMutation({ repository.saveKit(draft).getOrThrow() }) { editingKit = null } }
+            onDismiss = { editingKitId = null },
+            onSave = { draft -> runMutation({ repository.saveKit(draft).getOrThrow() }) { editingKitId = null } }
         )
     }
     deletingKit?.let { kit ->
