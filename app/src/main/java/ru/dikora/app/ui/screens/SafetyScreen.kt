@@ -133,7 +133,12 @@ fun SafetyScreen(
     var contactEditId by rememberSaveable { mutableStateOf<String?>(null) }
     val contactToEdit = snapshot?.contacts?.singleOrNull { it.id == contactEditId }
     var showContactForm by rememberSaveable { mutableStateOf(false) }
-    var checklistItemToEdit by remember { mutableStateOf<Pair<SafetyChecklistKind, SafetyChecklistItem>?>(null) }
+    var checklistEditKind by rememberSaveable { mutableStateOf<SafetyChecklistKind?>(null) }
+    var checklistEditId by rememberSaveable { mutableStateOf<String?>(null) }
+    val checklistItemToEdit = checklistEditKind?.let { kind ->
+        snapshot?.checklists?.singleOrNull { it.kind == kind }?.items
+            ?.singleOrNull { it.id == checklistEditId }?.let { kind to it }
+    }
     var checklistToAdd by rememberSaveable { mutableStateOf<SafetyChecklistKind?>(null) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
     var showReminderExplanation by remember { mutableStateOf(false) }
@@ -253,7 +258,7 @@ fun SafetyScreen(
                     groups = snapshot!!.checklists, busy = busy,
                     onToggle = { kind, item -> mutate({ repository.setChecklistChecked(kind, item.id, !item.checked) }) },
                     onAdd = { checklistToAdd = it },
-                    onEdit = { kind, item -> checklistItemToEdit = kind to item },
+                    onEdit = { kind, item -> checklistEditKind = kind; checklistEditId = item.id },
                     onDelete = { kind, item -> mutate({ repository.deleteChecklistItem(kind, item.id) }) },
                     onRestore = { showRestoreConfirm = true }
                 )
@@ -283,8 +288,8 @@ fun SafetyScreen(
     checklistToAdd?.let { kind -> SafetyChecklistTextDialog("Добавить пункт", "Название пункта", onDismiss = { checklistToAdd = null }) { text ->
         mutate({ repository.addChecklistItem(kind, text) }) { checklistToAdd = null }
     } }
-    checklistItemToEdit?.let { (kind, item) -> SafetyChecklistTextDialog("Изменить пункт", "Название пункта", item.title, onDismiss = { checklistItemToEdit = null }) { text ->
-        mutate({ repository.updateChecklistItem(kind, item.id, text) }) { checklistItemToEdit = null }
+    checklistItemToEdit?.let { (kind, item) -> SafetyChecklistTextDialog("Изменить пункт", "Название пункта", item.title, onDismiss = { checklistEditKind = null; checklistEditId = null }) { text ->
+        mutate({ repository.updateChecklistItem(kind, item.id, text) }) { checklistEditKind = null; checklistEditId = null }
     } }
     if (showRestoreConfirm) AlertDialog(
         onDismissRequest = { showRestoreConfirm = false },
