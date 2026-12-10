@@ -80,6 +80,9 @@ jobs:
           ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
             --dry-run --console=plain :app:testDebugUnitTest :app:lintDebug
 
+      - name: Download and verify Robolectric Android runtimes
+        run: bash scripts/ci/cache-robolectric-sdks.sh
+
       - name: Run Unit Tests (:app:testDebugUnitTest)
         id: unit_tests
         shell: bash
