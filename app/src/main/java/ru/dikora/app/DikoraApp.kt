@@ -224,23 +224,6 @@ fun DikoraApp() {
     }
     val safetyRepository = remember { SafetyRepository(SharedPreferencesSafetyStorage(context.applicationContext)) }
     val safetyReminderScheduler = remember { SafetyReminderScheduler(context.applicationContext) }
-    val globalSearchCoordinator = remember {
-        GlobalSearchCoordinator(
-            journalRepository, journalFavoriteStore, placeRepository, placeVisitStore,
-            gearRepository, gearFavoriteStore, plannerRepository, plannerFavoriteStore, plannerTripLinksStore,
-            knowledgeRepository, weatherRepository, safetyRepository, communityRepository
-        )
-    }
-    val aiRepository = remember {
-        val modelMgr = ru.dikora.app.data.ai.AiModelManager(context.applicationContext)
-        val localLlm = ru.dikora.app.data.ai.LocalLlmProvider(modelMgr)
-        AiRepository(
-            SharedPreferencesAiStorage(context.applicationContext),
-            AiContextGateway(journalRepository, placeRepository, placeVisitStore, gearRepository, gearMaintenanceStore, journalGearRepository,
-                plannerRepository, plannerGearPreparationStore, plannerTripLinksStore, knowledgeRepository, weatherRepository, safetyRepository, communityRepository),
-            localLlmProvider = localLlm
-        )
-    }
     var darkTheme by remember { mutableStateOf(store.isDarkTheme) }
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var welcomeDone by remember { mutableStateOf(store.hasCompletedWelcome) }
@@ -283,7 +266,25 @@ fun DikoraApp() {
                 store.hasCompletedWelcome = true
                 welcomeDone = true
             }
-            else -> MainShell(
+            else -> {
+                val globalSearchCoordinator = remember {
+                    GlobalSearchCoordinator(
+                        journalRepository, journalFavoriteStore, placeRepository, placeVisitStore,
+                        gearRepository, gearFavoriteStore, plannerRepository, plannerFavoriteStore, plannerTripLinksStore,
+                        knowledgeRepository, weatherRepository, safetyRepository, communityRepository
+                    )
+                }
+                val aiRepository = remember {
+                    val modelMgr = ru.dikora.app.data.ai.AiModelManager(context.applicationContext)
+                    val localLlm = ru.dikora.app.data.ai.LocalLlmProvider(modelMgr)
+                    AiRepository(
+                        SharedPreferencesAiStorage(context.applicationContext),
+                        AiContextGateway(journalRepository, placeRepository, placeVisitStore, gearRepository, gearMaintenanceStore, journalGearRepository,
+                            plannerRepository, plannerGearPreparationStore, plannerTripLinksStore, knowledgeRepository, weatherRepository, safetyRepository, communityRepository),
+                        localLlmProvider = localLlm
+                    )
+                }
+                MainShell(
                 selectedTab = selectedTab,
                 onSelectTab = { selectedTab = it },
                 placeRepository = placeRepository,
@@ -314,7 +315,8 @@ fun DikoraApp() {
                     darkTheme = it
                     store.isDarkTheme = it
                 }
-            )
+                )
+            }
         }
       }
     }
