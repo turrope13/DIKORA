@@ -30,7 +30,9 @@ internal class OnlineTileClient(context: Context) {
             connection.setRequestProperty("User-Agent", "DIKORA/1.1.0 (https://github.com/turrope13/DIKORA)")
             connection.setRequestProperty("Accept", "image/png")
             check(connection.responseCode == 200) { "Карта недоступна: HTTP ${connection.responseCode}" }
-            check(connection.contentType?.substringBefore(';') == "image/png") { "Неверный формат тайла" }
+            check(connection.contentType?.substringBefore(';')?.trim()?.equals("image/png", ignoreCase = true) == true) { "Неверный формат тайла" }
+            check(connection.contentLength <= MAX_TILE_BYTES) { "Тайл превышает допустимый размер" }
+            coroutineContext.ensureActive()
             connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
@@ -41,6 +43,8 @@ internal class OnlineTileClient(context: Context) {
                     check(output.size() + count <= MAX_TILE_BYTES) { "Тайл превышает допустимый размер" }
                     output.write(buffer, 0, count)
                 }
+                coroutineContext.ensureActive()
+                check(output.size() > 0) { "Получен пустой тайл" }
                 output.toByteArray()
             }
         } finally {
