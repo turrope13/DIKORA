@@ -868,8 +868,17 @@ private fun GearItemEditorDialog(
     var photoUri by rememberSaveable(initial?.id) { mutableStateOf<Uri?>(null) }
     var photoRemoved by rememberSaveable(initial?.id) { mutableStateOf(false) }
     var selectedKitIds by rememberSaveable(initial?.id, stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(initialKitIds) }
+    val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { photoUri = uri; photoRemoved = false }
+        if (uri != null) {
+            try {
+                resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // Some document providers only grant temporary access.
+            }
+            photoUri = uri
+            photoRemoved = false
+        }
     }
     val availableCategories = GearCategory.entries.filter { it.isAvailableFor(direction) }
     val parsedCost = costText.replace(',', '.').toDoubleOrNull()
