@@ -1252,7 +1252,7 @@ private fun PlannerPlanEditorDialog(
     onDismiss: () -> Unit,
     onSave: (PlannerPlanDraft) -> Unit
 ) {
-    val expectedUpdatedAt = rememberSaveable(initial?.id) { initial?.updatedAt }
+    val expectedUpdatedAt = rememberSaveable(initial?.id) { initial?.updatedAt ?: 0L }.takeIf { it > 0L }
     val fields = rememberPlannerPlanEditorFields(initial, initialStatus)
     var title by fields.title
     var type by fields.type
