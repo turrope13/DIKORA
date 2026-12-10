@@ -38,9 +38,9 @@ class SafetyReminderScheduler(private val context: Context) {
         } catch (_: Exception) {
             return SafetyReminderState.SYSTEM_UNAVAILABLE
         }
-        if (plan.status != SafetyPlanStatus.ACTIVE || plan.returnAt == null) return SafetyReminderState.NO_ACTIVE_DEADLINE
-        if (!notificationsAllowed()) return SafetyReminderState.PERMISSION_REQUIRED
+        if (plan.status != SafetyPlanStatus.ACTIVE || plan.returnAt == null || plan.returnAt <= 0L) return SafetyReminderState.NO_ACTIVE_DEADLINE
         return try {
+            if (!notificationsAllowed()) return SafetyReminderState.PERMISSION_REQUIRED
             ensureChannel()
             val now = System.currentTimeMillis()
             val warningAt = plan.returnAt - APPROACHING_MILLIS
@@ -159,6 +159,8 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                 } catch (_: Exception) {
                     // A failed reminder must not crash the receiver.
                 }
+            } catch (_: Exception) {
+                // Android service or storage failure must not crash the broadcast receiver.
             } finally {
                 pending.finish()
             }
@@ -175,6 +177,8 @@ class SafetyBootReceiver : BroadcastReceiver() {
                 val snapshot = (SharedPreferencesSafetyStorage(context).load() as? SafetyLoadResult.Success)?.snapshot ?: return@Thread
                 val scheduler = SafetyReminderScheduler(context)
                 snapshot.plans.filter { it.status == SafetyPlanStatus.ACTIVE && it.returnAt != null }.forEach { scheduler.schedule(it) }
+            } catch (_: Exception) {
+                // Android service or storage failure must not crash the broadcast receiver.
             } finally {
                 pending.finish()
             }
