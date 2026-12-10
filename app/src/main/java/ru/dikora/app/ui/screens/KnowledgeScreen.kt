@@ -455,13 +455,13 @@ fun KnowledgeScreen(
     }
     val selectedEntry = allEntries.firstOrNull { it.article.id == selectedArticleId }
     val selectedCollection = collections?.firstOrNull { it.id == selectedCollectionId }
-    val recommendations = selectedEntry?.let { recommendKnowledgeEntries(it, allEntries) }.orEmpty()
-    val adjacentArticles = selectedEntry?.let { adjacentKnowledgeEntries(it, allEntries) }
+    val recommendations = remember(selectedEntry, allEntries) { selectedEntry?.let { recommendKnowledgeEntries(it, allEntries) }.orEmpty() }
+    val adjacentArticles = remember(selectedEntry, allEntries) { selectedEntry?.let { adjacentKnowledgeEntries(it, allEntries) } }
     val hasActiveFilters = query.isNotBlank() || favoritesOnly || offlineOnly || recentOnly ||
         materialTypeFilter != null || sourceStatusFilter != null || selectedRegion != null || withPhoto || showArchive || regionQuery.isNotBlank() || seasonQuery.isNotBlank()
     val sectionEntries = remember(allEntries, selectedSection, query.isNotBlank(), showArchive, favoritesOnly, recentOnly, offlineOnly) {
         val scope = if (query.isNotBlank()) allEntries else selectedSection?.let { allEntries.forBrowseSection(it) } ?: allEntries
-        scope.filter { if (showArchive) it.article.isArchived else favoritesOnly || recentOnly || offlineOnly || !it.article.isArchived }
+        scope.filter { if (showArchive) it.article.isArchived || it.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN else favoritesOnly || recentOnly || offlineOnly || (!it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN) }
     }
     val searchKey = remember(sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter, selectedRegion, withPhoto) { Any() }
     val searchResult by produceState<Pair<Any, List<KnowledgeEntry>>?>(null, searchKey) {
@@ -485,7 +485,7 @@ fun KnowledgeScreen(
     }
     val searchPending = searchResult?.first !== searchKey
     val filteredEntries = if (searchPending) emptyList() else searchResult?.second.orEmpty()
-    val visibleEntries = if (recentOnly) recentKnowledge(filteredEntries, 30) else filteredEntries
+    val visibleEntries = remember(recentOnly, filteredEntries) { if (recentOnly) recentKnowledge(filteredEntries, 30) else filteredEntries }
     val showArticleResults = selectedSection != null || hasActiveFilters
 
     fun resetBrowseState() {
