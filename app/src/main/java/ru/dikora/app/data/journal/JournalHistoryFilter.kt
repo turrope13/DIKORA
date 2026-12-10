@@ -48,7 +48,7 @@ fun resolveJournalDateRange(
     }
 }
 
-fun normalizeJournalSearchQuery(query: String): String = query.trim().lowercase(Locale.ROOT)
+fun normalizeJournalSearchQuery(query: String): String = query.trim().lowercase(Locale.ROOT).replace('ё', 'е').replace(Regex("\\s+"), " ")
 
 /** Searches persisted outing text and, when supplied by the app boundary, the real linked MAP place name. */
 fun matchesJournalOutingSearch(outing: OutingEntity, query: String, relatedPlaceName: String? = null): Boolean {
@@ -56,7 +56,7 @@ fun matchesJournalOutingSearch(outing: OutingEntity, query: String, relatedPlace
     if (normalizedQuery.isEmpty()) return true
     return sequenceOf(outing.title, outing.note, outing.finalComment, outing.place, relatedPlaceName)
         .filterNotNull()
-        .any { field -> field.lowercase(Locale.ROOT).contains(normalizedQuery) }
+        .any { field -> normalizeJournalSearchQuery(field).contains(normalizedQuery) }
 }
 
 /** Pure in-memory filter over Room's existing outing stream; never mutates the source rows. */
@@ -83,5 +83,5 @@ private fun matchesNormalizedJournalSearch(outing: OutingEntity, normalizedQuery
     if (normalizedQuery.isEmpty()) return true
     return sequenceOf(outing.title, outing.note, outing.finalComment, outing.place, relatedPlaceName)
         .filterNotNull()
-        .any { it.lowercase(Locale.ROOT).contains(normalizedQuery) }
+        .any { normalizeJournalSearchQuery(it).contains(normalizedQuery) }
 }
