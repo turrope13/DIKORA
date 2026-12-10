@@ -22,7 +22,10 @@ data class RouteIntegrityReport(val routes: Int, val incompleteRoutes: Int, val 
 class RouteStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
 
-    fun load(): Result<List<SavedRoute>> = synchronized(lock) { runCatching { read() } }
+    fun load(): Result<List<SavedRoute>> =
+        ru.dikora.app.data.core.PerformanceMonitor.session.measure("Чтение маршрутов") {
+            synchronized(lock) { runCatching { read() } }
+        }
 
     fun save(route: SavedRoute): Result<Unit> = synchronized(lock) {
         runCatching {
