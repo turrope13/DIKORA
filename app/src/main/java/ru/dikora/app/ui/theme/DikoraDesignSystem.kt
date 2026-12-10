@@ -381,7 +381,7 @@ fun DikoraIllustratedEmptyState(
 }
 
 @Composable
-fun DikoraLoadingState(label: String = "Загружаем…", modifier: Modifier = Modifier) {
+fun DikoraLoadingState(modifier: Modifier = Modifier, label: String = "Загружаем…") {
     Column(modifier.fillMaxWidth().padding(DikoraTokens.spaceLarge), horizontalAlignment = Alignment.CenterHorizontally) {
         CircularProgressIndicator(modifier = Modifier.size(DikoraTokens.iconMedium), strokeWidth = 2.dp)
         Spacer(Modifier.size(DikoraTokens.spaceSmall))
@@ -627,8 +627,8 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
     DikoraEmptyState(icon, title, body, modifier)
 
 @Composable
-fun LoadingState(label: String = "Загружаем…", modifier: Modifier = Modifier) =
-    DikoraLoadingState(label, modifier)
+fun LoadingState(modifier: Modifier = Modifier, label: String = "Загружаем…") =
+    DikoraLoadingState(modifier = modifier, label = label)
 
 @Composable
 fun ErrorState(message: String, modifier: Modifier = Modifier, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null) =
