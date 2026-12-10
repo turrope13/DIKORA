@@ -975,6 +975,7 @@ private fun MainShell(
                     onDarkThemeChange = onDarkThemeChange,
                     version = BuildConfig.VERSION_NAME,
                     moduleInfo = controlCenterModuleInfo,
+                    journalRepository = journalRepository,
                     storeStates = controlCenterStoreStates,
                     onOpenModule = ::openControlCenterModule,
                     onOpenCommunityPrivacy = {
