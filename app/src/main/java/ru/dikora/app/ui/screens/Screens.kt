@@ -47,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -93,6 +94,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -383,6 +385,29 @@ fun HomeScreen(
             }
         }
 
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeFeatureTile("Энциклопедия", "Природа России", Icons.Rounded.MenuBook, onOpenKnowledge, Modifier.weight(1f), true)
+                    HomeFeatureTile("Карты", "Места и маршруты", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }, Modifier.weight(1f))
+                    HomeFeatureTile("Дневник", "Твои выезды", Icons.Rounded.History, { onNavigate(AppTab.DIARY) }, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeFeatureTile("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather, Modifier.weight(1f))
+                    HomeFeatureTile("Планировщик", "Подготовка", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }, Modifier.weight(1f))
+                    HomeFeatureTile("Снаряжение", "Комплекты", Icons.Rounded.Backpack, onOpenGear, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeFeatureTile("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety, Modifier.weight(1f))
+                    HomeFeatureTile("Помощник ИИ", "Локальные знания", Icons.Rounded.AutoAwesome, onOpenAi, Modifier.weight(1f))
+                    HomeFeatureTile("Полевой режим", "В пути", Icons.Rounded.Explore, { onOpenFieldMode(fieldPlanId, openOuting?.id) }, Modifier.weight(1f))
+                }
+            }
+        }
+        item {
+            HomeFeatureTile("Поиск", "По всему приложению", Icons.Rounded.Search, { onOpenSearch("") }, Modifier.fillMaxWidth())
+        }
+
         if (!journalFlowLoaded || plannerResult == null) {
             item {
                 Text("Загрузка выездов и планов…", style = MaterialTheme.typography.bodySmall,
@@ -526,32 +551,6 @@ fun HomeScreen(
                             }
                         }
                     }
-                }
-            }
-        }
-
-        item {
-            SectionHeader(title = "Исследуй природу")
-            Spacer(Modifier.height(8.dp))
-            HomeFeatureTile("Энциклопедия природы", knowledgeMaterialCount?.let { "$it материалов • офлайн" } ?: "Животные, растения и грибы", Icons.Rounded.MenuBook, onOpenKnowledge, Modifier.fillMaxWidth(), true)
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HomeFeatureTile("Карты", "Места и маршруты", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }, Modifier.weight(1f))
-                    HomeFeatureTile("Дневник", "Твои выезды", Icons.Rounded.MenuBook, { onNavigate(AppTab.DIARY) }, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HomeFeatureTile("Погода", "Условия на природе", Icons.Rounded.Cloud, onOpenWeather, Modifier.weight(1f))
-                    HomeFeatureTile("Снаряжение", "Подготовка", Icons.Rounded.Build, onOpenGear, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HomeFeatureTile("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety, Modifier.weight(1f))
-                    HomeFeatureTile("Полевой режим", "В пути", Icons.Rounded.Explore, { onOpenFieldMode(fieldPlanId, openOuting?.id) }, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HomeFeatureTile("Поиск", "По всему приложению", Icons.Rounded.Search, { onOpenSearch("") }, Modifier.weight(1f))
-                    HomeFeatureTile("Помощник ИИ", "Локальные знания", Icons.Rounded.AutoAwesome, onOpenAi, Modifier.weight(1f))
                 }
             }
         }
@@ -1894,21 +1893,19 @@ private fun HomeFeatureTile(
     val foreground = if (featured) colors.onPrimaryContainer else colors.onSurface
     Card(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 112.dp),
+        modifier = modifier.heightIn(min = 124.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = if (featured) colors.primaryContainer else colors.surface),
         border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(shape = RoundedCornerShape(12.dp), color = if (featured) colors.primary else colors.secondaryContainer) {
                     Icon(icon, contentDescription = null, modifier = Modifier.padding(9.dp).size(24.dp), tint = if (featured) colors.onPrimary else colors.onSecondaryContainer)
                 }
-                Spacer(Modifier.weight(1f))
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = foreground)
             }
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = foreground)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = if (featured) foreground else colors.onSurfaceVariant)
+            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = foreground, textAlign = TextAlign.Center)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = if (featured) foreground else colors.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 }
