@@ -384,6 +384,7 @@ fun FieldModeScreen(
                     if (chosenOuting != null) FieldInfoLine("JOURNAL", "${chosenOuting.status.label} · ${fieldDateTime(chosenOuting.startedAt)}")
                     if (plan != null) FieldInfoLine("PLANNER", "${plan.status.label} · ${fieldDateTime(plan.startsAt)}")
                     selectedPlace?.let { FieldInfoLine("МЕСТО", "${it.name} · ${it.category.label}") }
+                    if (plan != null) PlanRoutePanel(plan.id)
                     if (plan != null && plan.goals.isNotBlank()) FieldInfoLine("ЦЕЛЬ", plan.goals)
                     if (safetyLinksForPlan.size > 1 || (safetyLinksForPlan.size == 1 && linkedSafety == null)) {
                         FieldNotice("Связь с планом безопасности не подтверждена. Проверь SAFETY.", error = true)
