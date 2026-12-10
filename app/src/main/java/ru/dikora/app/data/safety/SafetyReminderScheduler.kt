@@ -41,7 +41,7 @@ class SafetyReminderScheduler(private val context: Context) {
             if (!notificationsAllowed()) return SafetyReminderState.PERMISSION_REQUIRED
             ensureChannel()
             val now = System.currentTimeMillis()
-            val warningAt = plan.returnAt - APPROACHING_MILLIS
+            val warningAt = plan.returnAt - SAFETY_WARNING_WINDOW_MILLIS
             if (warningAt > now) scheduleAlarm(plan.id, WARNING, warningAt, plan.returnAt)
             scheduleAlarm(plan.id, DUE, maxOf(plan.returnAt, now + MIN_ALARM_DELAY_MILLIS), plan.returnAt)
             SafetyReminderState.SCHEDULED_INEXACTLY
@@ -84,7 +84,6 @@ class SafetyReminderScheduler(private val context: Context) {
         const val EXTRA_DEADLINE = "safety_reminder_deadline"
         const val WARNING = "approaching"
         const val DUE = "return_due"
-        private const val APPROACHING_MILLIS = 30 * 60 * 1000L
         private const val MIN_ALARM_DELAY_MILLIS = 1_000L
 
         private fun reminderPendingIntent(context: Context, planId: String, kind: String, deadline: Long, flag: Int): PendingIntent? {
@@ -118,14 +117,14 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                     kind !in setOf(SafetyReminderScheduler.WARNING, SafetyReminderScheduler.DUE)) return@Thread
                 val snapshot = (SharedPreferencesSafetyStorage(context).load() as? SafetyLoadResult.Success)?.snapshot ?: return@Thread
                 val plan = snapshot.plans.singleOrNull { it.id == planId } ?: return@Thread
-                val deadline = plan.returnAt ?: return@Thread
                 val scheduledDeadline = intent.getLongExtra(SafetyReminderScheduler.EXTRA_DEADLINE, 0L)
-                val now = System.currentTimeMillis()
-                if (plan.status != SafetyPlanStatus.ACTIVE || deadline != scheduledDeadline) return@Thread
-                if (kind == SafetyReminderScheduler.WARNING && deadline <= now) return@Thread
-                if (kind == SafetyReminderScheduler.DUE && deadline > now) {
-                    SafetyReminderScheduler(context).schedule(plan)
-                    return@Thread
+                when (safetyAlarmDecision(plan, scheduledDeadline, kind == SafetyReminderScheduler.WARNING, System.currentTimeMillis())) {
+                    SafetyAlarmDecision.IGNORE -> return@Thread
+                    SafetyAlarmDecision.RESCHEDULE -> {
+                        SafetyReminderScheduler(context).schedule(plan)
+                        return@Thread
+                    }
+                    SafetyAlarmDecision.DELIVER -> Unit
                 }
                 val scheduler = SafetyReminderScheduler(context)
                 if (!scheduler.notificationsAllowed()) return@Thread
