@@ -55,12 +55,16 @@ internal fun OnlineRasterSurface(
     val tiles = remember(center, z, size) {
         visibleOnlineTiles(center, z, size.width.coerceAtMost(8192), size.height.coerceAtMost(8192))
     }
-    val keys = tiles.map { it.tile }.distinct()
+    val keys = remember(tiles) { tiles.sortedBy { tile ->
+        val dx = tile.left + 128.0 - size.width / 2.0
+        val dy = tile.top + 128.0 - size.height / 2.0
+        dx * dx + dy * dy
+    }.map { it.tile }.distinct().take(96) }
     val images = remember { mutableStateMapOf<OnlineTileCoordinates, ImageBitmap>() }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     val latestError by rememberUpdatedState(onRendererError)
-    LaunchedEffect(keys, retry) {
+    LaunchedEffect(keys.toSet(), retry) {
         images.keys.toList().filterNot { it in keys }.forEach { images.remove(it) }
         failed = false
         for (tile in keys) {
