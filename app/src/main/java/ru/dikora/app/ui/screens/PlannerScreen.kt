@@ -121,6 +121,7 @@ import ru.dikora.app.data.weather.WeatherObservation
 import ru.dikora.app.data.export.plannerExportRecord
 import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.planner.PlannerStatus
+import ru.dikora.app.data.planner.ExpeditionTemplate
 import ru.dikora.app.data.planner.PlannerTripType
 import ru.dikora.app.data.planner.activePlannerGearItems
 import ru.dikora.app.data.planner.visiblePlannerOutings
@@ -1233,6 +1234,7 @@ private fun PlannerPlanEditorDialog(
     var goals by remember(initial?.id) { mutableStateOf(initial?.goals.orEmpty()) }
     var status by remember(initial?.id) { mutableStateOf(initialStatus) }
     var selectedKitIds by remember(initial?.id) { mutableStateOf(initial?.gearKitIds?.toSet().orEmpty()) }
+    var selectedTemplate by remember(initial?.id) { mutableStateOf<ExpeditionTemplate?>(null) }
     var showPlaceMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -1245,6 +1247,23 @@ private fun PlannerPlanEditorDialog(
         title = { Text(if (initial == null) "Новый план" else "Редактировать план", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (initial == null) {
+                    Text("Быстрый старт", style = MaterialTheme.typography.titleSmall)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ExpeditionTemplate.entries.forEach { template ->
+                            FilterChip(selected = selectedTemplate == template, onClick = {
+                                selectedTemplate = template
+                                type = template.type
+                                durationMinutes = template.minutes.toString()
+                                if (title.isBlank()) title = template.label
+                            }, label = { Text(template.label) })
+                        }
+                    }
+                    selectedTemplate?.let { template ->
+                        Text("Будут добавлены задачи и необходимые вещи: ${template.tasks.size + template.items.size}. Тип и длительность можно изменить.")
+                        TextButton(onClick = { selectedTemplate = null }) { Text("Без шаблона чек-листа") }
+                    }
+                }
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Название *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     PlannerTripType.entries.forEach { option -> FilterChip(selected = type == option, onClick = { type = option }, label = { Text(option.label) }) }
@@ -1317,7 +1336,7 @@ private fun PlannerPlanEditorDialog(
                     id = initial?.id, title = title, type = type, startsAt = startsAt,
                     durationMinutes = minutes, placeId = placeId,
                     notes = notes, goals = goals, status = status, gearKitIds = selectedKitIds,
-                    checklist = initial?.checklist.orEmpty()
+                    checklist = initial?.checklist ?: selectedTemplate?.newChecklist().orEmpty()
                 ))
             }) { Text("Сохранить") }
         },
