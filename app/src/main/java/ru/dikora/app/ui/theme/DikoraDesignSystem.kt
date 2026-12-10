@@ -27,7 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -35,7 +35,7 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -487,7 +487,7 @@ fun LeafIcon(modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorSch
         drawPath(path, color = tint, style = Stroke(width = 2.dp.toPx()))
         val vein = Path().apply {
             moveTo(w * 0.22f, h * 0.88f)
-            quadraticBezierTo(w * 0.48f, h * 0.58f, w * 0.78f, h * 0.22f)
+            quadraticTo(w * 0.48f, h * 0.58f, w * 0.78f, h * 0.22f)
         }
         drawPath(vein, color = tint, style = Stroke(width = 1.8.dp.toPx()))
     }
@@ -1085,7 +1085,7 @@ fun ActionCard(
                 }
             }
             Icon(
-                Icons.Rounded.ArrowForward,
+                Icons.AutoMirrored.Rounded.ArrowForward,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                 modifier = Modifier.size(18.dp)
@@ -1271,7 +1271,7 @@ fun DikoraBottomNavigation(
                         selected = knowledgeSelected,
                         alwaysShowLabel = !largeText,
                         onClick = onOpenKnowledge,
-                        icon = { Icon(Icons.Rounded.MenuBook, contentDescription = if (largeText && !knowledgeSelected) "Знания" else null) },
+                        icon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = if (largeText && !knowledgeSelected) "Знания" else null) },
                         label = { Text("Знания", style = MaterialTheme.typography.labelMedium, fontWeight = if (knowledgeSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = forest, selectedTextColor = active, indicatorColor = active,
