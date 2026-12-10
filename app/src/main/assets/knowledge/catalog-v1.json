@@ -1,5 +1,5 @@
 {
-  "revision": 20,
+  "revision": 21,
   "articles": [
     {
       "id": "fish-perch-eu",
@@ -12023,6 +12023,330 @@
         "осень",
         "лес",
         "видимость"
+      ]
+    },
+    {
+      "id": "mammal-sable",
+      "title": "Соболь",
+      "category": "MAMMALS",
+      "summary": "Представитель куньих, связанный с лесами Сибири.",
+      "body": "В научном обзоре вида описаны местообитания в равнинной и горной тайге, а также в смешанных лесных условиях. Эта карточка знакомит с видом, но не позволяет надёжно отличить его от близких куньих по одному следу.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammalian Species — Martes zibellina",
+      "sourceUrl": "https://academic.oup.com/mspecies/article/43/876/75/2642981",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Martes zibellina",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://academic.oup.com/mspecies/article/43/876/75/2642981"
+        }
+      ]
+    },
+    {
+      "id": "mammal-siberian-chipmunk",
+      "title": "Сибирский бурундук",
+      "category": "MAMMALS",
+      "summary": "Наземный представитель семейства беличьих.",
+      "body": "В базе MDD российская часть распространения охватывает север европейской части страны, Сибирь и островные территории Дальнего Востока. Научное название приведено в трактовке MDD; в старой литературе возможны другие сочетания родового названия.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1001719/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Eutamias sibiricus",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1001719/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-russian-desman",
+      "title": "Русская выхухоль",
+      "category": "MAMMALS",
+      "summary": "Полуводное млекопитающее семейства кротовых.",
+      "body": "Научная публикация о выхухоли рассматривает её распространение и численность в Среднем Поволжье. Это не указание на современное местообитание конкретной особи. Не разыскивай убежища и не публикуй точные координаты наблюдений.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Исследование распространения выхухоли в Среднем Поволжье",
+      "sourceUrl": "https://reference-global.com/article/10.2478/fsmu-2019-0012",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Desmana moschata",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://reference-global.com/article/10.2478/fsmu-2019-0012"
+        }
+      ]
+    },
+    {
+      "id": "mammal-bobak",
+      "title": "Степной сурок (байбак)",
+      "category": "MAMMALS",
+      "summary": "Сурок степной зоны.",
+      "body": "MDD указывает степи восточной Европы и территории России в распространении этого вида. Не следует считать все наблюдения сурков в степях подтверждением байбака: существуют другие виды этого рода.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1001724/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Marmota bobak",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1001724/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-siberian-weasel",
+      "title": "Колонок",
+      "category": "MAMMALS",
+      "summary": "Млекопитающее семейства куньих.",
+      "body": "В описании распространения MDD представлены российские территории от Урала через Сибирь до Дальнего Востока, а также часть европейской России. Для отличия от других куньих требуется более полное определение признаков.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1005877/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Mustela sibirica",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1005877/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-gray-marmot",
+      "title": "Серый сурок",
+      "category": "MAMMALS",
+      "summary": "Вид сурков, встречающийся в горных районах.",
+      "body": "Согласно MDD, ареал включает Алтай и юго-запад Сибири, в том числе территории России. Горное местообитание само по себе не подтверждает вид; сравнение с близкими сурками требует определителя.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1001723/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Marmota baibacina",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1001723/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-tarbagan",
+      "title": "Тарбаган (монгольский сурок)",
+      "category": "MAMMALS",
+      "summary": "Вид сурка, известный в том числе из российской Даурии.",
+      "body": "База MDD приводит научное название и литературу о восстановлении популяции в охраняемых районах Даурии России. Карточка не описывает текущую численность и не указывает местонахождение колоний.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1001736/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Marmota sibirica",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1001736/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-common-hamster",
+      "title": "Хомяк обыкновенный",
+      "category": "MAMMALS",
+      "summary": "Представитель семейства хомяковых.",
+      "body": "Россия указана среди стран распространения вида в MDD. Страновая запись не показывает непрерывный ареал или современную численность. Не используй её для определения вида по одному косвенному признаку.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1002207/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Cricetus cricetus",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1002207/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-roborovski-hamster",
+      "title": "Хомячок Роборовского",
+      "category": "MAMMALS",
+      "summary": "Мелкий представитель семейства хомяковых.",
+      "body": "В описании MDD среди российских территорий указана Тыва. Это общее сведение о распространении, а не указание на конкретное место наблюдения.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1002214/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Phodopus roborovskii",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1002214/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-long-tailed-hamster",
+      "title": "Длиннохвостый хомячок",
+      "category": "MAMMALS",
+      "summary": "Мелкое млекопитающее семейства хомяковых.",
+      "body": "В MDD отмечены Алтай и Тыва в российской части распространения. Название и общая география помогают искать литературу; для полевого определения нужны дополнительные признаки.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1002205/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Cricetulus longicaudatus",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1002205/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-radde-hamster",
+      "title": "Хомяк Радде",
+      "category": "MAMMALS",
+      "summary": "Вид хомяков Кавказа.",
+      "body": "MDD указывает Россию и Грузию среди стран распространения. Карточка относится только к российской части ареала и не устанавливает границы локальных популяций.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1002211/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Mesocricetus raddei",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1002211/"
+        }
+      ]
+    },
+    {
+      "id": "mammal-rat-like-hamster",
+      "title": "Крысовидный хомячок",
+      "category": "MAMMALS",
+      "summary": "Представитель хомяковых востока России.",
+      "body": "В таксономической записи MDD приведены сведения, связанные с Приморским краем. Название помогает найти научную литературу; точное распространение и современное состояние популяций требуют дополнительных источников.\n\nСправочный профиль: проверка названия и общих сведений о присутствии в России по указанному источнику; не полный определитель и не оценка охранного статуса.",
+      "imageAssetPath": null,
+      "regionalNotes": "Общие сведения о присутствии в России. Точный ареал, региональные границы и актуальное состояние не подтверждены этой карточкой.",
+      "seasonalNotes": "Сезонные особенности требуют отдельной проверки.",
+      "sourceTitle": "Mammal Diversity Database",
+      "sourceUrl": "https://www.mammaldiversity.org/taxon/1002216/",
+      "sourceStatus": "PARTIALLY_VERIFIED",
+      "verifiedAt": 1796947200000,
+      "isOfflineAvailable": true,
+      "catalogRevision": 21,
+      "isArchived": false,
+      "scientificName": "Tscherskia triton",
+      "regions": [],
+      "subjects": [],
+      "evidence": [
+        {
+          "kind": "TAXONOMY",
+          "checkedOn": "2026-12-11",
+          "sourceUrl": "https://www.mammaldiversity.org/taxon/1002216/"
+        }
       ]
     }
   ]
