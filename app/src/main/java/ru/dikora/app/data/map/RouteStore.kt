@@ -41,6 +41,23 @@ class RouteStore(context: Context) {
         }
     }
 
+    /** Consistent read-only snapshot for future backup integration. */
+    fun exportSnapshot(): Result<JSONObject> = synchronized(lock) {
+        runCatching {
+            read()
+            val links = JSONObject()
+            prefs.all.filterKeys { it.startsWith("plan_route:") }.toSortedMap().forEach { (key, value) ->
+                val planId = key.removePrefix("plan_route:")
+                require(planId.isNotBlank())
+                require(value is String && value.isNotBlank())
+                links.put(planId, value)
+            }
+            val routes = prefs.getString("routes", null)?.let(::JSONObject)
+                ?: JSONObject().put("version", 1).put("routes", JSONArray())
+            JSONObject().put("schemaVersion", 1).put("library", routes).put("planLinks", links)
+        }
+    }
+
     private fun read(): List<SavedRoute> {
         val raw = prefs.getString("routes", null) ?: return emptyList()
         val root = JSONObject(raw)
