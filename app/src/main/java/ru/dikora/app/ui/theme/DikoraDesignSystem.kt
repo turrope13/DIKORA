@@ -713,6 +713,18 @@ object DikoraAssetBitmapCache {
     fun get(path: String): Bitmap? = synchronized(cache) { cache.get(path) }
     fun put(path: String, bitmap: Bitmap) { synchronized(cache) { cache.put(path, bitmap) } }
     fun clear() { synchronized(cache) { cache.evictAll() } }
+    private val decodeLocks = Array(16) { kotlinx.coroutines.sync.Mutex() }
+    suspend fun getOrDecode(path: String, decode: () -> Bitmap?): Bitmap? {
+        get(path)?.let { return it }
+        val lock = decodeLocks[(path.hashCode() and Int.MAX_VALUE) % decodeLocks.size]
+        lock.lock()
+        try {
+            get(path)?.let { return it }
+            return decode()?.also { put(path, it) }
+        } finally {
+            lock.unlock()
+        }
+    }
 }
 
 @Composable
@@ -733,7 +745,7 @@ fun DikoraAssetImage(
             return@produceState
         }
         val loaded = withContext(Dispatchers.IO) {
-            DikoraAssetBitmapCache.get(assetPath) ?: try {
+            DikoraAssetBitmapCache.getOrDecode(assetPath) { try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, bounds) }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
@@ -748,10 +760,7 @@ fun DikoraAssetImage(
                 throw cancelled
             } catch (_: Exception) {
                 null
-            }
-        }
-        if (loaded != null) {
-            DikoraAssetBitmapCache.put(assetPath, loaded)
+            } }
         }
         value = loaded
     }
