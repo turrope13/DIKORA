@@ -108,8 +108,9 @@ class MultiDomainSearchEngine {
         userProfile: AiUserProfile? = null,
         feedbackProfile: AiFeedbackProfile? = null
     ): List<ScoredRecord> {
+        val tokenSeparator = Regex("[^\\p{L}\\p{N}]+")
         val cleanQuery = query.lowercase(Locale.ROOT).replace('ё', 'е').trim()
-        val tokens = cleanQuery.split(Regex("[^\\p{L}\\p{N}]+"))
+        val tokens = cleanQuery.split(tokenSeparator)
             .filter { it.length >= 2 }
             .distinct()
 
@@ -122,19 +123,23 @@ class MultiDomainSearchEngine {
         val results = mutableListOf<ScoredRecord>()
 
         for (record in records) {
+            if (record.module == AiModule.KNOWLEDGE && (record.fields["archived"] == "true" ||
+                    record.fields["status"] == KnowledgeSourceStatus.WITHDRAWN.label)) continue
             var score = 0.0f
             val reasons = mutableListOf<String>()
 
             val normTitle = record.title.lowercase(Locale.ROOT).replace('ё', 'е')
             val normBody = record.body.lowercase(Locale.ROOT).replace('ё', 'е')
-            val titleTokens = normTitle.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
-            val titleStems = titleTokens.map { AiRussianStemmer.stem(it) }
-            val bodyTokens = normBody.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
-            val bodyStems = bodyTokens.map { AiRussianStemmer.stem(it) }
+            val titleTokens = normTitle.split(tokenSeparator).filter { it.length >= 2 }
+            val titleStems = titleTokens.mapTo(hashSetOf()) { AiRussianStemmer.stem(it) }
+            val titleWords = titleTokens.toHashSet()
+            val bodyTokens = normBody.split(tokenSeparator).filter { it.length >= 2 }
+            val bodyStems = bodyTokens.mapTo(hashSetOf()) { AiRussianStemmer.stem(it) }
+            val bodyWords = bodyTokens.toHashSet()
 
             // 1. Direct and Stemmed Title Match
             for (token in tokens) {
-                if (normTitle.contains(token)) {
+                if (token in titleWords) {
                     score += 8.0f
                     reasons += "Заголовок содержит '$token'"
                 }
@@ -148,7 +153,7 @@ class MultiDomainSearchEngine {
 
             // 2. Direct and Stemmed Body Match
             for (token in tokens) {
-                if (normBody.contains(token)) {
+                if (token in bodyWords) {
                     score += 3.0f
                 }
             }
@@ -182,8 +187,9 @@ class MultiDomainSearchEngine {
             // 5. Category and Meta Fields Match
             record.fields.forEach { (key, value) ->
                 val normVal = value.lowercase(Locale.ROOT).replace('ё', 'е')
+                val fieldStems = normVal.split(tokenSeparator).mapTo(hashSetOf()) { AiRussianStemmer.stem(it) }
                 for (stem in tokenStems) {
-                    if (normVal.contains(stem)) {
+                    if (stem in fieldStems) {
                         score += 2.0f
                         reasons += "$key: совпадение '$stem'"
                     }
@@ -263,6 +269,7 @@ class MultiDomainSearchEngine {
         return results.sortedWith(
             compareByDescending<ScoredRecord> { it.score }
                 .thenByDescending { it.record.date ?: 0L }
+                .thenBy { it.record.module.ordinal }.thenBy { it.record.id }
         )
     }
 }
