@@ -151,6 +151,7 @@ import ru.dikora.app.data.journal.OutingStatus
 import ru.dikora.app.data.knowledge.KnowledgeRepository
 import ru.dikora.app.data.knowledge.KnowledgeCollectionRepository
 import ru.dikora.app.data.planner.PlannerJournalLaunch
+import ru.dikora.app.ui.PlannerJournalLaunchSaver
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -276,9 +277,9 @@ fun JournalScreen(
     var selectedPeriod by remember { mutableStateOf(JournalHistoryPeriod.ALL_DATES) }
     var customStartDate by remember { mutableStateOf<LocalDate?>(null) }
     var customEndDate by remember { mutableStateOf<LocalDate?>(null) }
-    var showStartForm by remember { mutableStateOf(false) }
+    var plannerLaunchForForm by rememberSaveable(stateSaver = PlannerJournalLaunchSaver) { mutableStateOf<PlannerJournalLaunch?>(null) }
+    var showStartForm by remember { mutableStateOf(plannerLaunchForForm != null) }
     var showKnowledgeReference by remember { mutableStateOf(false) }
-    var plannerLaunchForForm by remember { mutableStateOf<PlannerJournalLaunch?>(null) }
     var startPlaceForForm by remember { mutableStateOf<PlaceEntry?>(null) }
     LaunchedEffect(initialStartRequest, initialStartPlaceId) {
         if (initialStartRequest > 0) {
