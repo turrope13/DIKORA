@@ -108,6 +108,7 @@ import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.gear.GearSnapshot
 import ru.dikora.app.data.gear.GearSort
 import ru.dikora.app.data.gear.filterGear
+import ru.dikora.app.data.gear.analyzeGearInventory
 import ru.dikora.app.data.journal.JournalGearListResult
 import ru.dikora.app.data.journal.JournalGearRepository
 import ru.dikora.app.data.planner.PlannerLoadResult
@@ -301,10 +302,29 @@ fun GearScreen(
             }
         } else {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
+                val inventory = remember(snapshot) { snapshot?.let(::analyzeGearInventory) }
+                if (inventory != null && !loading && loadError == null) {
+                    Card(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Состояние инвентаря", style = MaterialTheme.typography.titleMedium)
+                            Text("Позиций: ${inventory.distinctItems} · Единиц: ${inventory.totalUnits}")
+                            Text("Требуют ремонта: ${inventory.repairItems.size} · Изношены: ${inventory.wornItems.size}")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = conditionFilter == GearCondition.REPAIR,
+                                    onClick = { conditionFilter = if (conditionFilter == GearCondition.REPAIR) null else GearCondition.REPAIR },
+                                    label = { Text("Ремонт") })
+                                FilterChip(selected = conditionFilter == GearCondition.WORN,
+                                    onClick = { conditionFilter = if (conditionFilter == GearCondition.WORN) null else GearCondition.WORN },
+                                    label = { Text("Износ") })
+                            }
+                            Text("По сохранённым данным, не проверка исправности.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 DikoraSearchField(
                     value = query,
                     onValueChange = { query = it },
-                    label = "Название, бренд, модель или описание",
+                    label = "Название, бренд, модель, описание или заметки",
                     modifier = Modifier.padding(top = DikoraTokens.spaceSmall)
                 )
                 Spacer(Modifier.height(8.dp))
