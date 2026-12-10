@@ -289,7 +289,7 @@ internal fun PersonalControlCenterScreen(
         }
         CenterSection("Диагностика данных") {
             val context = LocalContext.current
-            var refresh by remember { mutableStateOf(0) }
+            var refresh by remember { mutableIntStateOf(0) }
             var report by remember { mutableStateOf<Result<ru.dikora.app.data.map.RouteIntegrityReport>?>(null) }
             LaunchedEffect(context, refresh) {
                 report = null
