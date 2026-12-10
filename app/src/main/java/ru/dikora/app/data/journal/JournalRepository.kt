@@ -11,6 +11,7 @@ import ru.dikora.app.data.PlaceVisitMutationResult
 import ru.dikora.app.data.PlaceVisitStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -24,10 +25,10 @@ class JournalRepository(
 ) {
     private val dao = database.journalDao()
 
-    fun observeOutings(): Flow<List<OutingEntity>> = dao.observeOutings()
-    fun observeOpenOuting(): Flow<OutingEntity?> = dao.observeOpenOuting()
-    fun observeOuting(id: String): Flow<OutingEntity?> = dao.observeOuting(id)
-    fun observeOutingWithEvents(id: String): Flow<OutingWithEvents?> = dao.observeOutingWithEvents(id)
+    fun observeOutings(): Flow<List<OutingEntity>> = dao.observeOutings().distinctUntilChanged()
+    fun observeOpenOuting(): Flow<OutingEntity?> = dao.observeOpenOuting().distinctUntilChanged()
+    fun observeOuting(id: String): Flow<OutingEntity?> = dao.observeOuting(id).distinctUntilChanged()
+    fun observeOutingWithEvents(id: String): Flow<OutingWithEvents?> = dao.observeOutingWithEvents(id).distinctUntilChanged()
     suspend fun loadOutingWithEventsForExport(id: String): OutingWithEvents? = dao.getOutingWithEventsForExport(id)
     suspend fun loadAllEventsForAnalytics(): List<JournalEventEntity> = dao.getAllEventsForAnalytics()
     suspend fun loadOutingPhotosForExport(id: String): List<JournalPhotoEntity> = dao.getOutingPhotos(id)
