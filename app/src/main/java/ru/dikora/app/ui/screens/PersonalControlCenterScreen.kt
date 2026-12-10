@@ -26,7 +26,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import ru.dikora.app.data.map.RouteStore
+import ru.dikora.app.data.map.SavedRoute
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +85,26 @@ internal fun PersonalControlCenterScreen(
                 onBack = onBack
             )
         Spacer(Modifier.height(20.dp))
+        CenterSection("Личный обзор") {
+            val context = LocalContext.current
+            var routes by remember { mutableStateOf<Result<List<SavedRoute>>?>(null) }
+            LaunchedEffect(context) { routes = withContext(Dispatchers.IO) { RouteStore(context).load() } }
+            val result = routes
+            val saved = result?.getOrNull()
+            CenterRow("Маршруты", when {
+                result == null -> "Загрузка"
+                saved == null -> "Недоступно"
+                else -> saved.size.toString()
+            }, "Сохранённые локальные маршруты")
+            if (saved != null) {
+                CenterRow("Остановки", saved.sumOf { it.stops.size.toLong() }.toString(), "Сумма остановок всех маршрутов")
+                CenterRow("Маршруты с полной геометрией", saved.count { it.geometry().completeMeters != null }.toString(), "Расстояния по прямой, не фактически пройденный путь")
+            }
+            OutlinedButton(onClick = { onOpenModule(ControlCenterModule.MAP) }, modifier = Modifier.fillMaxWidth()) { Text("Мои места и маршруты") }
+            OutlinedButton(onClick = { onOpenModule(ControlCenterModule.JOURNAL) }, modifier = Modifier.fillMaxWidth()) { Text("История выездов") }
+            OutlinedButton(onClick = { onOpenModule(ControlCenterModule.PLANNER) }, modifier = Modifier.fillMaxWidth()) { Text("Мои планы") }
+        }
+        Spacer(Modifier.height(18.dp))
         CenterSection("Настройки приложения") {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
