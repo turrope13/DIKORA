@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.http.HttpResponseCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.URL
@@ -34,6 +35,7 @@ internal class OnlineTileClient(context: Context) {
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
                 while (true) {
+                    coroutineContext.ensureActive()
                     val count = input.read(buffer)
                     if (count == -1) break
                     check(output.size() + count <= MAX_TILE_BYTES) { "Тайл превышает допустимый размер" }
