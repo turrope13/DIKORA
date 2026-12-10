@@ -97,8 +97,21 @@ internal fun PersonalControlCenterScreen(
                 else -> saved.size.toString()
             }, "Сохранённые локальные маршруты")
             if (saved != null) {
-                CenterRow("Остановки", saved.sumOf { it.stops.size.toLong() }.toString(), "Сумма остановок всех маршрутов")
-                CenterRow("Маршруты с полной геометрией", saved.count { it.geometry().completeMeters != null }.toString(), "Расстояния по прямой, не фактически пройденный путь")
+                val stats = remember(saved) { ru.dikora.app.data.map.personalRouteStatistics(saved) }
+                CenterRow("Остановки", stats.stops.toString(), "Сумма остановок всех маршрутов")
+                CenterRow("Маршруты с полной геометрией", stats.completeRoutes.toString(), "Расстояния по прямой, не фактически пройденный путь")
+                CenterRow("Запланировано по прямой", String.format(java.util.Locale.ROOT, "%.1f км", stats.plannedDirectMeters / 1000), "Только маршруты с полной геометрией")
+                Text("Личные отметки", modifier = Modifier.padding(14.dp), fontWeight = FontWeight.Bold)
+                ru.dikora.app.data.map.RouteMilestone.entries.forEach { milestone ->
+                    val label = when (milestone) {
+                        ru.dikora.app.data.map.RouteMilestone.FIRST_ROUTE -> "Первый маршрут"
+                        ru.dikora.app.data.map.RouteMilestone.FIVE_ROUTES -> "Пять маршрутов"
+                        ru.dikora.app.data.map.RouteMilestone.FIRST_COMPLETE_ROUTE -> "Полная геометрия"
+                        ru.dikora.app.data.map.RouteMilestone.FIRST_COMPLETE_LOOP -> "Первый кольцевой маршрут"
+                    }
+                    CenterRow(label, if (milestone in stats.milestones) "Выполнено" else "Не выполнено", null)
+                }
+                CenterParagraph("Отметки отражают текущую библиотеку, а не фактически пройденные маршруты.")
             }
             OutlinedButton(onClick = { onOpenModule(ControlCenterModule.MAP) }, modifier = Modifier.fillMaxWidth()) { Text("Мои места и маршруты") }
             OutlinedButton(onClick = { onOpenModule(ControlCenterModule.JOURNAL) }, modifier = Modifier.fillMaxWidth()) { Text("История выездов") }
