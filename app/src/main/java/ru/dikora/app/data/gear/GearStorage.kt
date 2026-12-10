@@ -28,8 +28,12 @@ class SharedPreferencesGearStorage(context: Context) : GearStorage {
             return@synchronized GearUpdateResult.Rejected(error.message ?: "Изменение снаряжения отклонено.")
         }
         try {
-            if (persistUnsafe(updated)) {
+            val committed = persistUnsafe(updated)
+            val observed = loadUnsafe()
+            if (committed && observed is GearLoadResult.Success && observed.snapshot == updated) {
                 GearUpdateResult.Updated(updated)
+            } else if (committed) {
+                GearUpdateResult.WriteFailed("Сохранение GEAR не подтверждено повторным чтением. Проверь данные перед повтором.")
             } else {
                 GearUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
             }
