@@ -384,6 +384,7 @@ internal fun PersonalControlCenterScreen(
                 CenterRow("Ссылки подборок без материала", knowledgeData.collectionReferencesWithoutArticle?.toString() ?: "Не проверено", null)
                 CenterParagraph("Сверка с доступным каталогом без его обновления. Отсутствие материала не означает потерю личной записи.")
             }
+            TripLinkIntegrityPanel(context, refresh)
             var backupReport by remember { mutableStateOf<ru.dikora.app.data.backup.BackupValidationReport?>(null) }
             var backupBusy by remember { mutableStateOf(false) }
             var backupError by remember { mutableStateOf<String?>(null) }
