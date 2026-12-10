@@ -56,6 +56,11 @@ object PlaceCoordinateFormatter {
 }
 
 object CoordinateValidator {
+    private val decimalPattern = Regex("[+-]?(?:[0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)")
+
+    private fun parseDecimal(text: String): Double? =
+        text.takeIf { decimalPattern.matches(it) }?.replace(',', '.')?.toDoubleOrNull()
+
     fun parse(latitude: String, longitude: String): CoordinateInputResult {
         val latText = latitude.trim()
         val lonText = longitude.trim()
@@ -63,9 +68,9 @@ object CoordinateValidator {
         if (latText.isEmpty() || lonText.isEmpty()) {
             return CoordinateInputResult.Invalid("Укажи и широту, и долготу.")
         }
-        val lat = latText.replace(',', '.').toDoubleOrNull()
+        val lat = parseDecimal(latText)
             ?: return CoordinateInputResult.Invalid("Широта должна быть числом.")
-        val lon = lonText.replace(',', '.').toDoubleOrNull()
+        val lon = parseDecimal(lonText)
             ?: return CoordinateInputResult.Invalid("Долгота должна быть числом.")
         if (!isValid(lat, lon)) {
             return CoordinateInputResult.Invalid("Широта: от −90 до 90, долгота: от −180 до 180.")
