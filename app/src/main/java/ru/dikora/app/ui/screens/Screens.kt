@@ -413,6 +413,23 @@ fun HomeScreen(
             }
         }
         item {
+            Card(onClick = onOpenKnowledge, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 132.dp)) {
+                    DikoraAssetImage("images/knowledge_hero.jpg", null, Modifier.matchParentSize(), shape = RoundedCornerShape(22.dp))
+                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0x66102216), Color(0xF5102B1C)))))
+                    Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.weight(0.35f))
+                        Column(Modifier.weight(1f)) {
+                            Text("Природа России", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("Животные, растения, грибы и места обитания", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White)
+                    }
+                }
+            }
+        }
+
+        item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeading("Инструменты для выезда")
                 FeatureRow("Планировщик", "Подготовка маршрута и задач", Icons.Rounded.CalendarMonth) { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }
@@ -750,23 +767,6 @@ fun HomeScreen(
                     onClick = onOpenSafety,
                     modifier = Modifier.weight(1f)
                 )
-            }
-        }
-
-        item {
-            Card(onClick = onOpenKnowledge, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 132.dp)) {
-                    DikoraAssetImage("images/knowledge_hero.jpg", null, Modifier.matchParentSize(), shape = RoundedCornerShape(22.dp))
-                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0x33102216), Color(0xEE102B1C)))))
-                    Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(0.65f))
-                        Column(Modifier.weight(1f)) {
-                            Text("Природа России", style = MaterialTheme.typography.titleLarge, color = Color.White, fontWeight = FontWeight.Bold)
-                            Text("Животные, растения, грибы и места обитания", style = MaterialTheme.typography.bodyMedium, color = Color.White)
-                        }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = Color.White)
-                    }
-                }
             }
         }
 
