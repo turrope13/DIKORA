@@ -26,6 +26,7 @@ object BackupMergePolicy {
         val incomingByKey = incoming.groupingBy { it.module to it.stableId }.eachCount()
         return incoming.map { candidate ->
             val key = candidate.module to candidate.stableId
+            val candidateHash = safeCanonicalHash(candidate.json)
             when {
                 candidate.module.isBlank() || candidate.stableId.isBlank() -> MergeItemResult(
                     candidate.module, candidate.stableId, MergeDecision.SKIPPED, "Module and stable ID are required."
@@ -33,13 +34,16 @@ object BackupMergePolicy {
                 (incomingByKey[key] ?: 0) > 1 -> MergeItemResult(
                     candidate.module, candidate.stableId, MergeDecision.CONFLICT, "Archive contains duplicate stable IDs; no record is selected."
                 )
+                candidateHash == null -> MergeItemResult(
+                    candidate.module, candidate.stableId, MergeDecision.SKIPPED, "Archive payload is not a valid JSON object."
+                )
                 existingByKey[key].isNullOrEmpty() -> MergeItemResult(
                     candidate.module, candidate.stableId, MergeDecision.ADD, "ID is not present locally; candidate only, no write performed."
                 )
                 existingByKey.getValue(key).size > 1 -> MergeItemResult(
                     candidate.module, candidate.stableId, MergeDecision.CONFLICT, "Local store contains ambiguous duplicate IDs; no write performed."
                 )
-                canonicalHash(existingByKey.getValue(key).single().json) == canonicalHash(candidate.json) -> MergeItemResult(
+                safeCanonicalHash(existingByKey.getValue(key).single().json) == candidateHash -> MergeItemResult(
                     candidate.module, candidate.stableId, MergeDecision.ALREADY_EXISTS, "Stable ID and canonical payload match."
                 )
                 else -> MergeItemResult(
@@ -47,6 +51,15 @@ object BackupMergePolicy {
                 )
             }
         }
+    }
+
+    private fun safeCanonicalHash(value: String): String? = try {
+        canonicalHash(value)
+    } catch (_: Exception) {
+        null
+    } catch (_: StackOverflowError) {
+        // Deeply nested untrusted JSON cannot authorize a merge.
+        null
     }
 
     private fun canonicalHash(value: String): String = MessageDigest.getInstance("SHA-256")
@@ -128,10 +141,12 @@ object PortableMergeAnalyzer {
         }
         val incomingMediaCounts = incoming.media.groupingBy { it.mediaId }.eachCount()
         val localByMediaId = local.media.groupBy { it.mediaId }
-        val localByHash = local.media.groupBy { it.sha256.lowercase() }
+        val localByHash = local.media.filter(::isVerifiedMedia).groupBy { it.sha256.lowercase() }
         val mediaResults = incoming.media.sortedWith(compareBy({ it.mediaId }, { it.sha256.lowercase() }, { it.archivePath })).map { candidate ->
             val sameId = localByMediaId[candidate.mediaId].orEmpty()
-            val sameContent = localByHash[candidate.sha256.lowercase()].orEmpty()
+            val sameContent = localByHash[candidate.sha256.lowercase()].orEmpty().filter {
+                it.byteSize == candidate.byteSize && localByMediaId[it.mediaId]?.size == 1
+            }
             when {
                 incoming.status in setOf(PortableDataStatus.INVALID, PortableDataStatus.UNSUPPORTED) || local.status in setOf(PortableDataStatus.INVALID, PortableDataStatus.UNSUPPORTED) -> PortableMergeMediaResult(
                     candidate.mediaId, PortableMediaMergeDecision.SKIPPED, emptyList(), "A local or incoming snapshot is invalid/unsupported; media matching is not trusted."
@@ -139,7 +154,10 @@ object PortableMergeAnalyzer {
                 (incomingMediaCounts[candidate.mediaId] ?: 0) > 1 || sameId.size > 1 -> PortableMergeMediaResult(
                     candidate.mediaId, PortableMediaMergeDecision.MEDIA_ID_CONFLICT, emptyList(), "Duplicate media identity; no file is selected."
                 )
-                sameId.any { !it.sha256.equals(candidate.sha256, ignoreCase = true) } -> PortableMergeMediaResult(
+                !isVerifiedMedia(candidate) -> PortableMergeMediaResult(
+                    candidate.mediaId, PortableMediaMergeDecision.SKIPPED, emptyList(), "Incoming media lacks verified digest or valid size."
+                )
+                sameId.any { !isVerifiedMedia(it) || it.byteSize != candidate.byteSize || !it.sha256.equals(candidate.sha256, ignoreCase = true) } -> PortableMergeMediaResult(
                     candidate.mediaId, PortableMediaMergeDecision.MEDIA_ID_CONFLICT, sameId.map { it.mediaId }.distinct().sorted(),
                     "Stable media ID exists locally with different bytes; no replacement is proposed."
                 )
@@ -155,16 +173,21 @@ object PortableMergeAnalyzer {
             }
         }
         val localRelationsById = local.relationships.groupBy { it.relationshipId }
+        val incomingRelationCounts = incoming.relationships.groupingBy { it.relationshipId }.eachCount()
         val localExclusive = local.relationships.filter { it.exclusive }.groupBy { relationKey(it) }
         val relationshipResults = incoming.relationships.sortedWith(compareBy({ it.relationshipId }, { it.sourceModule }, { it.sourceEntityType }, { it.sourceStableId }, { it.relationshipType }, { it.targetModule }, { it.targetEntityType }, { it.targetStableId }, { it.status.name })).map { candidate ->
             val sameId = localRelationsById[candidate.relationshipId].orEmpty()
-            val conflicting = localExclusive[relationKey(candidate)].orEmpty().any { it.targetStableId != candidate.targetStableId }
+            val conflicting = localExclusive[relationKey(candidate)].orEmpty().any {
+                it.targetModule != candidate.targetModule || it.targetEntityType != candidate.targetEntityType || it.targetStableId != candidate.targetStableId
+            }
+            val duplicateIdentity = sameId.size > 1 || (incomingRelationCounts[candidate.relationshipId] ?: 0) > 1
             val graphMissing = candidate.status != PortableRelationshipStatus.VALID
             val untrustedSnapshot = local.status in setOf(PortableDataStatus.INVALID, PortableDataStatus.UNSUPPORTED) ||
                 incoming.status in setOf(PortableDataStatus.INVALID, PortableDataStatus.UNSUPPORTED)
-            val isConflict = untrustedSnapshot || conflicting || sameId.any { !sameRelationshipEdge(it, candidate) } || graphMissing
+            val isConflict = untrustedSnapshot || duplicateIdentity || conflicting || sameId.any { !sameRelationshipEdge(it, candidate) } || graphMissing
             PortableMergeRelationshipResult(candidate.relationshipId, isConflict, when {
                 untrustedSnapshot -> "A local or incoming snapshot is invalid/unsupported; relationship analysis is not trusted."
+                duplicateIdentity -> "Duplicate relationship identity; no edge is selected."
                 conflicting -> "Exclusive relationship points to different targets locally and in archive."
                 graphMissing -> "Relationship graph status is ${candidate.status}; unresolved edge is not applied."
                 sameId.isNotEmpty() && sameId.all { sameRelationshipEdge(it, candidate) } -> "Identical relationship already exists."
@@ -177,13 +200,17 @@ object PortableMergeAnalyzer {
             add("No tombstones or delete instructions are applied; destructive merge is disabled.")
             if (incoming.status != PortableDataStatus.COMPLETE) add("Incoming archive is ${incoming.status}; missing/partial module data may conceal conflicts.")
             if (local.status != PortableDataStatus.COMPLETE) add("Local snapshot is ${local.status}; local absence/equality is not proof of full coverage.")
-            if (recordResults.any { it.decision == PortableMergeDecision.CONFLICT } || relationshipResults.any { it.conflict }) add("Conflicts require explicit user resolution; local values are never overwritten here.")
+            if (recordResults.any { it.decision == PortableMergeDecision.CONFLICT } || mediaResults.any { it.decision == PortableMediaMergeDecision.MEDIA_ID_CONFLICT } || relationshipResults.any { it.conflict }) add("Conflicts require explicit user resolution; local values are never overwritten here.")
         }
         return PortableMergeAnalysis(recordResults, mediaResults, relationshipResults, warnings, mutationApplied = false)
     }
 
+    private fun isVerifiedMedia(media: PortableMediaManifestEntry): Boolean =
+        media.verificationStatus == PortableMediaVerificationStatus.VERIFIED && media.byteSize > 0L &&
+            media.sha256.matches(Regex("[a-fA-F0-9]{64}"))
+
     private fun sameRecord(local: PortableRecord, incoming: PortableRecord): Boolean =
-        local.key == incoming.key && canonical(local.payload) == canonical(incoming.payload) &&
+        local.key == incoming.key && local.schemaVersion == incoming.schemaVersion && canonical(local.payload) == canonical(incoming.payload) &&
             local.references.map(::referenceKey).map { it.joinToString("\u0000") }.sorted() ==
             incoming.references.map(::referenceKey).map { it.joinToString("\u0000") }.sorted() &&
             local.mediaReferences.map { Triple(it.role, it.mediaId, it.position) }.sortedWith(compareBy({ it.first }, { it.second }, { it.third ?: -1 })) ==
