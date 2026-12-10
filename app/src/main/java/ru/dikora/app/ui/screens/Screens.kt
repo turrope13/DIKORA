@@ -1,5 +1,6 @@
 package ru.dikora.app.ui.screens
 
+import ru.dikora.app.ui.theme.DikoraNatureMark
 import ru.dikora.app.ui.theme.DikoraTokens
 import ru.dikora.app.ui.theme.DikoraPalette
 import ru.dikora.app.ui.theme.DikoraPrimaryButton
@@ -378,8 +379,8 @@ fun HomeScreen(
                             Icon(Icons.Rounded.CloudOff, contentDescription = "Офлайн-центр", tint = Color.White)
                         }
                     }
-                    Icon(Icons.Rounded.Terrain, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
-                    Text("DIKORA", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    DikoraNatureMark(Modifier.size(width = 92.dp, height = 60.dp), Color.White)
+                    Text("DIKORA", style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp), fontWeight = FontWeight.Bold, color = Color.White)
                     Text("Природа России рядом", style = MaterialTheme.typography.titleMedium, color = Color.White)
                 }
             }
