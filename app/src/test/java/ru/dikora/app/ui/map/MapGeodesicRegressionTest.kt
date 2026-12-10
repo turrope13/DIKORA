@@ -11,7 +11,8 @@ class MapGeodesicRegressionTest {
     fun antipodalDistanceIsFinite() {
         val distance = PlaceOverlayProvider.distanceMeters(
             PlaceCoordinates(48.123, 12.456), PlaceCoordinates(-48.123, -167.544))
-        assertEquals(Math.PI * 6371000.0, distance, 1.0)
+        // IUGG mean Earth radius used by the shared OfflineGeodesy engine.
+        assertEquals(Math.PI * 6_371_008.8, distance, 1.0)
     }
 
     @Test
