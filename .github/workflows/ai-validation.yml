@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dikora/improvements
+      - roadmap/005-stabilization
     paths:
       - 'app/**'
       - 'gradle/**'
