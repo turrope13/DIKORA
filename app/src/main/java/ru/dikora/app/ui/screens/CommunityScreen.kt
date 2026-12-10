@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -124,7 +125,7 @@ fun CommunityScreen(
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<CommunitySnapshot?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    var retry by remember { mutableStateOf(0) }
+    var retry by remember { mutableIntStateOf(0) }
     var section by rememberSaveable { mutableStateOf(CommunitySection.OVERVIEW) }
     var draftStatusFilter by rememberSaveable { mutableStateOf(CommunityDraftStatusFilter.DRAFT) }
     var draftTypeFilter by rememberSaveable { mutableStateOf<CommunityPostType?>(null) }
@@ -712,7 +713,7 @@ private fun CommunityDraftEditorDialog(
     var body by remember(initial.id) { mutableStateOf(initial.body) }
     var type by remember(initial.id) { mutableStateOf(initial.type) }
     var tagsText by remember(initial.id) { mutableStateOf(initial.tags.joinToString(", ")) }
-    var happenedAt by remember(initial.id) { mutableStateOf(initial.happenedAt) }
+    var happenedAt by remember(initial.id) { mutableLongStateOf(initial.happenedAt) }
     var outingId by remember(initial.id) { mutableStateOf(initial.outingId) }
     var mapPlaceId by remember(initial.id) { mutableStateOf(initial.mapPlaceId) }
     var gearItemId by remember(initial.id) { mutableStateOf(initial.gearItemId) }
