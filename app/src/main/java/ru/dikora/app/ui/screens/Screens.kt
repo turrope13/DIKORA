@@ -343,7 +343,7 @@ fun HomeScreen(
     val overduePlans = (safetyResult as? SafetyLoadResult.Success)?.snapshot?.let {
         ru.dikora.app.data.safety.overdueSafetyPlans(it, now)
     }
-    val openOuting = outings.firstOrNull { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED }
+    val openOuting = if (journalFlowError == null) outings.singleOrNull { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED } else null
     val upcomingPlan = plans.asSequence()
         .filter { it.startsAt >= now && it.status in setOf(PlannerStatus.DRAFT, PlannerStatus.PLANNED, PlannerStatus.PREPARING) }
         .minByOrNull(PlannerPlan::startsAt)
@@ -369,7 +369,7 @@ fun HomeScreen(
         ?.filter { it.status != CommunityDraftStatus.PUBLISHED }
         ?.sortedByDescending { it.updatedAt }.orEmpty()
     val homeInsight = intelligenceAnswers.firstOrNull { it.insightKey != "intelligence:coverage" }
-    val fieldPlanId = if (openOuting == null) upcomingPlan?.id else plans.singleOrNull { openOuting.id in it.linkedOutingIds }?.id
+    val fieldPlanId = if (journalFlowError != null || plannerResult !is PlannerLoadResult.Success) null else if (openOuting == null) upcomingPlan?.id else plans.singleOrNull { openOuting.id in it.linkedOutingIds && it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }?.id
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -407,7 +407,9 @@ fun HomeScreen(
                     } else if (overduePlans != null && overduePlans.isNotEmpty()) {
                         FeatureRow("Проверь возвращение", "Контрольное время наступило: ${overduePlans.size}", Icons.Rounded.Security, onOpenSafety)
                     }
-                    if (openOuting != null && journalFlowError == null) {
+                    if (journalFlowError != null) {
+                        FeatureRow("Дневник недоступен", "Не удалось проверить активный выезд", Icons.Rounded.History) { onNavigate(AppTab.DIARY) }
+                    } else if (openOuting != null) {
                         FeatureRow("Активный выезд", openOuting.title, Icons.Rounded.History) { onOpenOuting(openOuting.id) }
                     }
                     if (plannerResult is PlannerLoadResult.Success && gearResult is GearLoadResult.Success && prepResult is PlannerGearPreparationLoadResult.Success && incompletePreparationPlans.isNotEmpty()) {
