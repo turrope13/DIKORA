@@ -135,21 +135,8 @@ fun searchKnowledge(
     val normalizedRegion = normalize(regionQuery)
     val normalizedSeason = normalize(seasonQuery)
     data class Ranked(val entry: KnowledgeEntry, val normalizedTitle: String, val score: Int)
-    fun score(entry: KnowledgeEntry, title: String): Int {
-        val article = entry.article
-        if (!terms.all { title.contains(it) }) {
-            val fields = buildList {
-                addAll(listOf(article.id, article.category.label, article.category.materialType().label,
-                    article.scientificName.orEmpty(), article.summary, article.body, article.regionalNotes, article.seasonalNotes,
-                    article.sourceTitle, article.sourceUrl.orEmpty(), article.sourceStatus.label, entry.personal.note))
-                addAll(article.subjects)
-                if (!article.isArchived) addAll(article.regions.map { it.label })
-            }.map(::normalize)
-            if (!terms.all { term -> title.contains(term) || fields.any { it.contains(term) } }) return -1
-        }
-        return (if (title == normalized) 1000 else if (title.startsWith(normalized)) 500 else if (title.contains(normalized)) 250 else 0) +
-            terms.count { title.contains(it) } * 20
-    }
+    fun score(entry: KnowledgeEntry, title: String): Int =
+        rankKnowledgeText(entry, title, normalized, terms, ::normalize, checkCancellation)
     val ranked = entries.asSequence()
         .onEach { checkCancellation() }
         .filter { region == null || (!it.article.isArchived && region in it.article.regions) }
