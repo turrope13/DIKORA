@@ -200,11 +200,13 @@ class GlobalSearchCoordinator(
             planIds.singleOrNull()?.let(uniquePlanById::get)?.let { itemId to it }
         }.toMap()
 
-        val results = mutableListOf<GlobalSearchResult>()
+        val results = linkedMapOf<GlobalSearchModule, BoundedSearchResults<GlobalSearchResult>>()
         fun add(module: GlobalSearchModule, result: GlobalSearchResult?) {
             activeContext.ensureActive()
             if (result == null) return
-            results += result
+            val bucket = results.getOrPut(module) { BoundedSearchResults(MAX_RESULTS_PER_MODULE, RESULT_ORDER) }
+            bucket.add(result)
+            if (bucket.truncated) limited += module
         }
 
         journal?.let { data ->
@@ -378,11 +380,7 @@ class GlobalSearchCoordinator(
             }
         }
 
-        val capped = results.groupBy(GlobalSearchResult::module).flatMap { (module, rows) ->
-            val sorted = rows.sortedWith(RESULT_ORDER)
-            if (sorted.size > MAX_RESULTS_PER_MODULE) limited += module
-            sorted.take(MAX_RESULTS_PER_MODULE)
-        }.sortedWith(RESULT_ORDER).take(MAX_RESULTS_TOTAL)
+        val capped = results.values.flatMap { it.sorted() }.sortedWith(RESULT_ORDER).take(MAX_RESULTS_TOTAL)
         GlobalSearchLoad(capped, errors.toMap(), warnings.toMap(), limited.toSet())
         }
     }
@@ -603,3 +601,28 @@ private fun appendWarning(current: String?, next: String): String = listOfNotNul
 private val PHONE_PATTERN = Regex("(?<!\\w)(?:\\+?\\d[\\d\\s().-]{5,}\\d)(?!\\w)")
 private val COORDINATE_PAIR_PATTERN = Regex("(?<!\\d)[+-]?\\d{1,3}[.,]\\d{4,}\\s*[,;/]\\s*[+-]?\\d{1,3}[.,]\\d{4,}(?!\\d)")
 private val DATE_ONLY_PATTERN = Regex("\\d{4}-\\d{2}-\\d{2}")
+
+/** Retains only the best rows, with original encounter order for equal ranks. */
+internal class BoundedSearchResults<T>(private val limit: Int, private val order: Comparator<T>) {
+    init { require(limit > 0) }
+    private data class Ranked<T>(val value: T, val sequence: Long)
+    private val ranking = Comparator<Ranked<T>> { a, b ->
+        order.compare(a.value, b.value).takeIf { it != 0 } ?: a.sequence.compareTo(b.sequence)
+    }
+    private val heap = java.util.PriorityQueue<Ranked<T>>(limit, ranking.reversed())
+    private var sequence = 0L
+    var truncated = false
+        private set
+    fun add(value: T) {
+        val row = Ranked(value, sequence++)
+        if (heap.size < limit) heap.add(row)
+        else {
+            truncated = true
+            if (ranking.compare(row, heap.peek()) < 0) {
+                heap.poll()
+                heap.add(row)
+            }
+        }
+    }
+    fun sorted(): List<T> = heap.sortedWith(ranking).map { it.value }
+}
