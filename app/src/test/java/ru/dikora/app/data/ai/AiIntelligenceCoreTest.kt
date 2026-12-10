@@ -470,7 +470,7 @@ class AiIntelligenceCoreTest {
                 title = "Поимка щуки",
                 body = "щука 3 шт",
                 kind = "event",
-                fields = mapOf("outingId" to "out-1", "fishSpecies" to "щука", "fishCount" to "3")
+                fields = mapOf("outingId" to "out-1", "eventType" to "FISHING_RESULT", "fishSpecies" to "щука", "fishCount" to "3")
             ),
             AiLocalRecord(
                 module = AiModule.WEATHER,
