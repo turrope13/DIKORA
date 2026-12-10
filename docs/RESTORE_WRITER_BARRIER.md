@@ -9,3 +9,7 @@ Next: inventory mutation entry points, move leases outward to entire logical mut
 ## Cycles 057–058
 
 Repository-level leases cover journal, place and gear mutations, including their associated media operations. Document-level admission now also covers Weather, Safety, Community, AI, Knowledge catalog, personal records and collections. AI legacy-key cleanup takes a nonblocking writer lease even when initiated by a read. Ordinary reads are not globally isolated. Direct storage and file writers, visit/route/link stores, separate preferences, scheduled jobs and notification side effects still need auditing. No production exclusive acquisition or restore authorization.
+
+## Cycle 059
+
+Added admission at LocalStore place updates, all PlaceVisitStore edge mutations, RouteStore save/delete/link/import, PlannerTripLinksStore, PlannerGearPreparationStore and three favorite stores. Existing read paths remain available; blocked writes preserve their result contracts. Nested leases keep outer journal or route operations admitted until their inner changes finish. Legacy trips/theme/welcome setters, other settings, independent media and alarms remain outside coverage. No public restore activation.
