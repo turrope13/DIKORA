@@ -24,8 +24,7 @@ fun calculateFishingAnalytics(
 ): FishingAnalytics {
     val completed = outings.filter { it.kind == OutingKind.FISHING && it.status == OutingStatus.COMPLETED }
         .map { it.id }.toSet()
-    val results = events.filter { it.outingId in completed && it.type == JournalEventType.FISHING_RESULT }
-        .distinctBy { it.id }
+    val results = selectedFishingResults(events, completed)
     val byOuting = results.groupBy { it.outingId }
     val positive = completed.count { id -> byOuting[id].orEmpty().any { (it.fishCount ?: 0) > 0 } }
     val zero = completed.count { id ->
