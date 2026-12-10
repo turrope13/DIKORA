@@ -68,8 +68,8 @@ data class CrossAnalyticsReport(
 class CrossDomainAnalyticsEngine {
 
     fun extractOutingSummaries(records: List<AiLocalRecord>): List<OutingSummary> {
-        val outingRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "outing" }
-        val eventRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "event" }
+        val outingRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "outing" }.distinctBy { it.id }
+        val eventRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "event" }.distinctBy { it.fields["eventId"]?.takeIf(String::isNotBlank) ?: it }
         val weatherRecords = records.filter { it.module == AiModule.WEATHER && it.kind == "observation" }
 
         val eventsByOuting = eventRecords.groupBy { it.fields["outingId"].orEmpty().ifBlank { it.id } }
@@ -83,7 +83,7 @@ class CrossDomainAnalyticsEngine {
             var catchCount = 0
             relEvents.forEach { ev ->
                 val sp = ev.fields["fishSpecies"].orEmpty().ifBlank { ev.fields["animalSpecies"].orEmpty() }
-                val cnt = ev.fields["fishCount"]?.toIntOrNull() ?: if (sp.isNotBlank()) 1 else 0
+                val cnt = recordedFishCount(ev.fields)
                 if (sp.isNotBlank()) {
                     speciesList += sp
                     catchCount += cnt
@@ -120,7 +120,7 @@ class CrossDomainAnalyticsEngine {
         val insights = mutableListOf<String>()
 
         val disclaimer = if (!isSufficient) {
-            "⚠️ Недостаточный размер выборки (всего $sampleSize выезд(а/ов)). Для надёжных статистических выводов рекомендуется не менее 5 выездов. Статистическая корреляция не означает причинно-следственную связь; совпадения в имеющейся выборке не гарантируют аналогичный клёв или активность дичи в будущем."
+            "⚠️ Недостаточный размер выборки (всего $sampleSize выезд(а/ов)). Пять выездов — минимальный порог отображения, а не доказательство статистической надёжности. Статистическая корреляция не означает причинно-следственную связь; совпадения в имеющейся выборке не гарантируют аналогичный клёв или активность дичи в будущем."
         } else {
             "⚠️ Статистическая корреляция не означает причинно-следственную связь. Погодные данные в выборке ($sampleSize выездов) отражают зафиксированные совпадения, но не являются прямой гарантией будущих результатов."
         }
@@ -190,7 +190,7 @@ class CrossDomainAnalyticsEngine {
             val diff = out1.weatherPressure - out2.weatherPressure
             points += "Давление: %.1f hPa vs %.1f hPa (разница: %+.1f hPa)".format(Locale.ROOT, out1.weatherPressure, out2.weatherPressure, diff)
             if (Math.abs(diff) > 5) {
-                hypotheses += "Значительное различие атмосферного давления могло повлиять на горизонт стоянки рыбы."
+                hypotheses += "Давление различалось; по двум выездам нельзя установить его влияние на поведение рыбы."
             }
         }
 
@@ -258,15 +258,15 @@ class CrossDomainAnalyticsEngine {
 
     fun generateReport(records: List<AiLocalRecord>, userProfile: AiUserProfile? = null): CrossAnalyticsReport {
         val outings = extractOutingSummaries(records)
-        val eventRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "event" }
-        val knowledgeRecords = records.filter { it.module == AiModule.KNOWLEDGE }
+        val eventRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "event" }.distinctBy { it.fields["eventId"]?.takeIf(String::isNotBlank) ?: it }
+        val knowledgeRecords = records.filter { it.module == AiModule.KNOWLEDGE && it.verifiedAt != null }
 
         val speciesMap = mutableMapOf<String, Pair<Int, MutableSet<String>>>() // species -> (count, outingIds)
         var totalCatches = 0
 
         eventRecords.forEach { ev ->
             val sp = ev.fields["fishSpecies"].orEmpty().ifBlank { ev.fields["animalSpecies"].orEmpty() }
-            val cnt = ev.fields["fishCount"]?.toIntOrNull() ?: if (sp.isNotBlank()) 1 else 0
+            val cnt = recordedFishCount(ev.fields)
             val outingId = ev.fields["outingId"].orEmpty().ifBlank { ev.id }
             if (sp.isNotBlank()) {
                 val current = speciesMap.getOrPut(sp) { 0 to mutableSetOf() }
@@ -308,7 +308,7 @@ class CrossDomainAnalyticsEngine {
         if (outings.isNotEmpty()) {
             epistemicStatements += EpistemicStatement(
                 category = EpistemicCategory.USER_RECORD,
-                statement = "В журнале зафиксировано ${outings.size} выездов и $totalCatches трофеев/уловов.",
+                statement = "В журнале зафиксировано ${outings.size} выездов и $totalCatches рыб с указанным количеством.",
                 sourceReference = "JOURNAL"
             )
         }
@@ -338,3 +338,6 @@ class CrossDomainAnalyticsEngine {
         )
     }
 }
+
+internal fun recordedFishCount(fields: Map<String, String>): Int =
+    if (fields["eventType"] == "FISHING_RESULT") fields["fishCount"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0 else 0
