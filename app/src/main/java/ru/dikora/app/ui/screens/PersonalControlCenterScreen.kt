@@ -112,6 +112,22 @@ internal fun PersonalControlCenterScreen(
                     }
                     stats.outingsByKind.forEach { (kind, count) -> CenterRow(kind.label, count.toString(), null) }
                     CenterRow("Месяцев с выездами", stats.outingsByMonth.size.toString(), "По локальному календарю")
+                    if (stats.outingsByMonth.isNotEmpty()) {
+                        val currentMonth = java.time.YearMonth.now()
+                        val months = (5 downTo 0).map { currentMonth.minusMonths(it.toLong()) }
+                        val maximum = months.maxOf { stats.outingsByMonth[it] ?: 0 }.coerceAtLeast(1)
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Активность за последние 6 месяцев", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            months.forEach { month ->
+                                val count = stats.outingsByMonth[month] ?: 0
+                                Text("${month.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.forLanguageTag("ru")))} · $count", style = MaterialTheme.typography.bodyMedium)
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { count.toFloat() / maximum }, modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Text("По датам начала выездов; шкала относительно самого активного месяца периода.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     val unfinished = snapshot.count { it.status == ru.dikora.app.data.journal.OutingStatus.ACTIVE || it.status == ru.dikora.app.data.journal.OutingStatus.PAUSED }
                     if (unfinished > 0) {
                         CenterRow("Незавершённые выезды", unfinished.toString(), "Проверь журнал перед началом новой поездки")
