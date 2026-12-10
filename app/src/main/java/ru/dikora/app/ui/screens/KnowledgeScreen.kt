@@ -112,6 +112,9 @@ import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.rememberUpdatedState
 import ru.dikora.app.data.knowledge.CollectionOperationResult
 import ru.dikora.app.data.knowledge.KnowledgeArticle
+import ru.dikora.app.data.knowledge.KnowledgePhoto
+import ru.dikora.app.data.knowledge.KnowledgePhotoGallery
+import ru.dikora.app.data.knowledge.readKnowledgePhotoGallery
 import ru.dikora.app.data.knowledge.KnowledgeCategory
 import ru.dikora.app.data.knowledge.KnowledgeCollection
 import ru.dikora.app.data.knowledge.KnowledgeCollectionRepository
@@ -2103,36 +2106,40 @@ private fun categoryIcon(category: KnowledgeCategory): ImageVector = when (categ
 
 private fun formatKnowledgeDate(millis: Long): String = SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(millis))
 
-private data class KnowledgePhoto(
-    val path: String, val author: String, val license: String,
-    val source: String, val licenseUrl: String, val description: String
-)
-
 @Composable
 private fun KnowledgeGallery(articleId: String, title: String, primary: String) {
+    // produceState retains its value across key changes; key the entire reader gallery.
+    androidx.compose.runtime.key(articleId, primary) {
+        KnowledgeGalleryContent(articleId, title, primary)
+    }
+}
+
+@Composable
+private fun KnowledgeGalleryContent(articleId: String, title: String, primary: String) {
     val context = LocalContext.current.applicationContext
-    val fallback = remember(primary) { KnowledgePhoto(primary, "", "", "", "", title) }
-    val photos by produceState(listOf(fallback), context, articleId, primary) {
+    val gallery by produceState<KnowledgePhotoGallery?>(null, context, articleId, primary) {
         value = withContext(Dispatchers.IO) {
             try {
                 context.assets.open("knowledge/photo-credits.json").bufferedReader(Charsets.UTF_8).use {
-                    val root = org.json.JSONObject(it.readText())
-                    val row = root.getJSONObject(articleId)
-                    fun photo(obj: org.json.JSONObject) = KnowledgePhoto(
-                        obj.getString("assetPath"), obj.getString("author"), obj.getString("license"),
-                        obj.getString("sourceUrl"), obj.getString("licenseUrl"), obj.getString("description")
-                    )
-                    val cover = photo(row).takeIf { it.path == primary } ?: fallback
-                    val additional = row.optJSONArray("gallery")
-                    (listOf(cover) + List(additional?.length() ?: 0) { i -> photo(checkNotNull(additional).getJSONObject(i)) })
-                        .distinctBy(KnowledgePhoto::path)
+                    readKnowledgePhotoGallery(org.json.JSONObject(it.readText()), articleId, primary)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                listOf(fallback)
+                KnowledgePhotoGallery(emptyList())
             }
         }
+    }
+    val loaded = gallery
+    if (loaded == null) {
+        Text("Проверяем сведения об иллюстрации…", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val photos = loaded.photos
+    if (photos.isEmpty()) {
+        Text("Иллюстрация недоступна: не удалось подтвердить сведения об авторстве.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
     }
     var expanded by rememberSaveable(articleId, primary) { mutableStateOf(false) }
     var selected by rememberSaveable(articleId, primary) { mutableIntStateOf(0) }
@@ -2146,6 +2153,7 @@ private fun KnowledgeGallery(articleId: String, title: String, primary: String) 
     )
     TextButton(onClick = { selected = 0; expanded = true }) { Text("Фотографии · ${photos.size}") }
     PhotoAttribution(photos.first())
+    if (loaded.omittedCount > 0) Text("Часть иллюстраций скрыта: сведения об авторстве не подтверждены.", style = MaterialTheme.typography.bodySmall)
     if (expanded) Dialog(onDismissRequest = { expanded = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val page = selected.coerceIn(0, photos.lastIndex)
         val current = photos[page]
@@ -2194,6 +2202,7 @@ private fun PhotoAttribution(photo: KnowledgePhoto) {
     Text("Фото: ${photo.author} · ${photo.license}", style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(photo.description, style = MaterialTheme.typography.bodySmall)
+    Text("Обработка: ${photo.transformations}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         for ((label, url) in listOf("Источник" to photo.source, "Лицензия" to photo.licenseUrl)) {
             if (url.isOpenableKnowledgeSource()) {
