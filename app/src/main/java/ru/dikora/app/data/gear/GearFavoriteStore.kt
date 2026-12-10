@@ -1,6 +1,7 @@
 package ru.dikora.app.data.gear
 
 import android.content.Context
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 
 /** Sidecar favorites preserve the existing snapshot_v1 representation and every stable item ID. */
@@ -21,17 +22,19 @@ class GearFavoriteStore(context: Context) {
         }
     }
 
-    fun setFavorite(itemId: String, favorite: Boolean): Result<Set<String>> = synchronized(STORE_LOCK) {
-        if (itemId.isBlank()) return@synchronized Result.failure(IllegalArgumentException("ID предмета указан неверно."))
-        val current = load().getOrElse { return@synchronized Result.failure(it) }
-        val updated = if (favorite) current + itemId else current - itemId
-        val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
-        val saved = runCatching { preferences.edit().putString(KEY_FAVORITE_IDS, encoded).commit() }.getOrDefault(false)
-        if (saved) Result.success(updated)
-        else {
-            val observed = load().getOrNull()
-            if (observed == updated) Result.success(updated)
-            else Result.failure(IllegalStateException("Не удалось подтвердить сохранение избранного GEAR."))
+    fun setFavorite(itemId: String, favorite: Boolean): Result<Set<String>> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(STORE_LOCK) {
+            if (itemId.isBlank()) return@synchronized Result.failure(IllegalArgumentException("ID предмета указан неверно."))
+            val current = load().getOrElse { return@synchronized Result.failure(it) }
+            val updated = if (favorite) current + itemId else current - itemId
+            val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
+            val saved = runCatching { preferences.edit().putString(KEY_FAVORITE_IDS, encoded).commit() }.getOrDefault(false)
+            if (saved) Result.success(updated)
+            else {
+                val observed = load().getOrNull()
+                if (observed == updated) Result.success(updated)
+                else Result.failure(IllegalStateException("Не удалось подтвердить сохранение избранного GEAR."))
+            }
         }
     }
 

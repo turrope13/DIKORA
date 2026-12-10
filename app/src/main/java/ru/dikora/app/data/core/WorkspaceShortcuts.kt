@@ -1,5 +1,6 @@
 package ru.dikora.app.data.core
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import android.content.Context
 
 enum class WorkspaceShortcut(val label: String) {
@@ -48,9 +49,9 @@ class WorkspaceShortcutStore(context: Context) {
         return decodeWorkspaceShortcuts(snapshot["shortcuts"] as? String) to
             decodeWorkspaceDensity(snapshot["density"] as? String)
     }
-    fun save(values: List<WorkspaceShortcut>, density: WorkspaceDensity = loadDensity()): Boolean {
+    fun save(values: List<WorkspaceShortcut>, density: WorkspaceDensity = loadDensity()): Boolean = withRestoreDocumentWrite({ false }) {
         require(values.isNotEmpty() && values.size <= 6 && values.distinct().size == values.size)
-        return prefs.edit().putString("shortcuts", values.joinToString(",") { it.name }).putString("density", density.name).commit()
+        prefs.edit().putString("shortcuts", values.joinToString(",") { it.name }).putString("density", density.name).commit()
     }
 }
 

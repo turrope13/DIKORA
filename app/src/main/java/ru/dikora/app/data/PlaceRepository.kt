@@ -1,10 +1,13 @@
 package ru.dikora.app.data
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
+import ru.dikora.app.data.backup.withRestoreWriter
 import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import ru.dikora.app.data.backup.withRestoreWriterResult
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,7 +56,7 @@ class LocalPlaceRepository(
 
     override suspend fun savePlace(draft: PlaceDraft, newPhotoUris: List<Uri>): Result<PlaceSaveOutcome> =
         withContext(Dispatchers.IO) {
-            mutationMutex.withLock {
+            mutationMutex.withRestoreWriterResult {
                 captureResult {
                     val cleanName = draft.name.trim()
                     require(cleanName.isNotEmpty()) { "Укажи название места." }
@@ -155,7 +158,7 @@ class LocalPlaceRepository(
         }
 
     override suspend fun deletePlace(id: String): Result<PlaceDeleteOutcome> = withContext(Dispatchers.IO) {
-        mutationMutex.withLock {
+        mutationMutex.withRestoreWriterResult {
             captureResult {
                 var target: PlaceEntry? = null
                 when (val update = storage.updatePlaces { current ->
@@ -180,7 +183,7 @@ class LocalPlaceRepository(
     }
 
     override suspend fun setFavorite(id: String, favorite: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
-        mutationMutex.withLock {
+        mutationMutex.withRestoreWriterResult {
             captureResult {
                 when (val update = storage.updatePlaces { current ->
                     val matches = current.count { it.id == id }
@@ -216,7 +219,8 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
     private val resolver = context.applicationContext.contentResolver
     private val directory = File(context.applicationContext.filesDir, "places/photos")
 
-    override suspend fun copyFrom(uri: Uri): String = withContext(Dispatchers.IO) {
+    override suspend fun copyFrom(uri: Uri): String = withRestoreWriter {
+        withContext(Dispatchers.IO) {
         val mimeType = resolver.getType(uri)
         require(mimeType?.startsWith("image/") == true) { "Выбери файл изображения." }
         synchronized(PHOTO_STORAGE_LOCK) {
@@ -259,11 +263,14 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
             }
         }
     }
+    }
 
-    override fun delete(fileName: String): Boolean {
-        if (!isSafeFileName(fileName)) return false
-        val target = File(directory, fileName)
-        return if (!target.exists()) true else runCatching { target.delete() }.getOrDefault(false)
+    override fun delete(fileName: String): Boolean = withRestoreDocumentWrite({ false }) {
+        if (!isSafeFileName(fileName)) false
+        else {
+            val target = File(directory, fileName)
+            !target.exists() || runCatching { target.delete() }.getOrDefault(false)
+        }
     }
 
     override fun file(fileName: String): File {

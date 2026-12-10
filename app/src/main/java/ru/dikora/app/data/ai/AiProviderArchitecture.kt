@@ -1,5 +1,6 @@
 package ru.dikora.app.data.ai
 
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import android.app.ActivityManager
 import android.content.ContentResolver
 import android.content.Context
@@ -225,14 +226,21 @@ class AiModelManager(private val context: Context) {
     private val importMutex = Mutex()
 
     private val modelsDir: File
-        get() = File(context.filesDir, "ai_models").apply { if (!exists()) mkdirs() }
+        get() = File(context.filesDir, "ai_models").apply {
+            if (!exists()) LocalRestoreWriteBarrier.instance.tryWriter()?.use { mkdirs() }
+        }
 
     // Preserve partial downloads across manager recreation for HTTP Range resume.
 
     fun cleanupLeftoverPartFiles() {
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return
         try {
-            modelsDir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
-        } catch (_: Exception) {}
+            try {
+                modelsDir.listFiles { file -> file.name.endsWith(".part") }?.forEach { it.delete() }
+            } catch (_: Exception) {}
+        } finally {
+            restoreLease.close()
+        }
     }
 
     fun getModelFile(metadata: AiModelMetadata): File {
@@ -302,18 +310,25 @@ class AiModelManager(private val context: Context) {
 
         val isVerified = verifyIntegrity(metadata)
         if (isVerified) {
-            prefs.edit()
-                .putString("verified_sha256_${metadata.id}", metadata.sha256Checksum)
-                .putLong("verified_timestamp_${metadata.id}", file.lastModified())
-                .putLong("verified_length_${metadata.id}", file.length())
-                .apply()
+            LocalRestoreWriteBarrier.instance.tryWriter()?.use {
+                prefs.edit()
+                    .putString("verified_sha256_${metadata.id}", metadata.sha256Checksum)
+                    .putLong("verified_timestamp_${metadata.id}", file.lastModified())
+                    .putLong("verified_length_${metadata.id}", file.length())
+                    .commit()
+            }
         }
         return isVerified
     }
 
     fun deleteModel(metadata: AiModelMetadata): Boolean {
-        val file = getModelFile(metadata)
-        return if (file.exists()) file.delete() else true
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return false
+        try {
+            val file = getModelFile(metadata)
+            return if (file.exists()) file.delete() else true
+        } finally {
+            restoreLease.close()
+        }
     }
 
     fun deleteModelConfirmed(metadata: AiModelMetadata, confirmed: Boolean): Boolean {
@@ -394,72 +409,77 @@ class AiModelManager(private val context: Context) {
         uri: Uri,
         metadata: AiModelMetadata
     ): Result<File> = withContext(Dispatchers.IO) {
-        importMutex.withLock {
-            if (!isAbiSupported()) {
-                return@withContext Result.failure(UnsupportedAbiException("Устройство с ABI ${Build.SUPPORTED_ABIS?.firstOrNull()} не поддерживается."))
-            }
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return@withContext Result.failure(IllegalStateException("Операция временно заблокирована."))
+        try {
+            importMutex.withLock {
+                if (!isAbiSupported()) {
+                    return@withContext Result.failure(UnsupportedAbiException("Устройство с ABI ${Build.SUPPORTED_ABIS?.firstOrNull()} не поддерживается."))
+                }
 
-            val storageAvailable = checkAvailableStorageBytes()
-            if (storageAvailable < metadata.downloadSizeBytes + 50_000_000L) {
-                return@withContext Result.failure(InsufficientMemoryException("Недостаточно свободного места на накопителе (${storageAvailable / (1024 * 1024)} МБ доступно, требуется ${metadata.downloadSizeBytes / (1024 * 1024)} МБ)."))
-            }
+                val storageAvailable = checkAvailableStorageBytes()
+                if (storageAvailable < metadata.downloadSizeBytes + 50_000_000L) {
+                    return@withContext Result.failure(InsufficientMemoryException("Недостаточно свободного места на накопителе (${storageAvailable / (1024 * 1024)} МБ доступно, требуется ${metadata.downloadSizeBytes / (1024 * 1024)} МБ)."))
+                }
 
-            val targetFile = getModelFile(metadata)
-            val tempFile = try {
-                File.createTempFile("import-", ".tmp", targetFile.parentFile)
-            } catch (e: java.io.IOException) {
-                return@withContext Result.failure(e)
-            }
-            try {
-                val digest = MessageDigest.getInstance("SHA-256")
-                contentResolver.openInputStream(uri)?.use { input ->
-                    tempFile.outputStream().use { output ->
-                        val buffer = ByteArray(65536)
-                        var read: Int
-                        var copied = 0L
-                        while (input.read(buffer).also { read = it } != -1) {
-                            currentCoroutineContext().ensureActive()
-                            copied += read
-                            if (copied > metadata.downloadSizeBytes) throw ModelCorruptedException("Размер импортируемого файла превышает ожидаемый.")
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
+                val targetFile = getModelFile(metadata)
+                val tempFile = try {
+                    File.createTempFile("import-", ".tmp", targetFile.parentFile)
+                } catch (e: java.io.IOException) {
+                    return@withContext Result.failure(e)
+                }
+                try {
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        tempFile.outputStream().use { output ->
+                            val buffer = ByteArray(65536)
+                            var read: Int
+                            var copied = 0L
+                            while (input.read(buffer).also { read = it } != -1) {
+                                currentCoroutineContext().ensureActive()
+                                copied += read
+                                if (copied > metadata.downloadSizeBytes) throw ModelCorruptedException("Размер импортируемого файла превышает ожидаемый.")
+                                output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
+                            }
                         }
+                    } ?: return@withContext Result.failure(IllegalStateException("Не удалось открыть выбранный файл через системный диалог SAF."))
+
+                    if (tempFile.length() != metadata.downloadSizeBytes) {
+                        val actualSize = tempFile.length()
+                        tempFile.delete()
+                        return@withContext Result.failure(ModelCorruptedException("Размер выбранного файла ($actualSize байт) не совпадает с требуемым (${metadata.downloadSizeBytes} байт)."))
                     }
-                } ?: return@withContext Result.failure(IllegalStateException("Не удалось открыть выбранный файл через системный диалог SAF."))
 
-                if (tempFile.length() != metadata.downloadSizeBytes) {
-                    val actualSize = tempFile.length()
+                    if (!verifyGgufHeader(tempFile)) {
+                        tempFile.delete()
+                        return@withContext Result.failure(ModelCorruptedException("Файл не является валидным контейнером GGUF (неверная сигнатура заголовка)."))
+                    }
+
+                    val hash = digest.digest().joinToString("") { "%02x".format(it) }
+
+                    if (!metadata.sha256Checksum.isBlank() && !hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
+                        tempFile.delete()
+                        return@withContext Result.failure(ModelCorruptedException("Контрольная сумма SHA-256 не совпадает (вычислен: $hash, ожидался: ${metadata.sha256Checksum}). Файл повреждён."))
+                    }
+
+                    currentCoroutineContext().ensureActive()
+                    val renamed = tempFile.renameTo(targetFile)
+                    if (!renamed) {
+                        tempFile.delete()
+                        return@withContext Result.failure(IllegalStateException("Не удалось сохранить файл модели после импорта."))
+                    }
+
+                    Result.success(targetFile)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                } finally {
                     tempFile.delete()
-                    return@withContext Result.failure(ModelCorruptedException("Размер выбранного файла ($actualSize байт) не совпадает с требуемым (${metadata.downloadSizeBytes} байт)."))
                 }
-
-                if (!verifyGgufHeader(tempFile)) {
-                    tempFile.delete()
-                    return@withContext Result.failure(ModelCorruptedException("Файл не является валидным контейнером GGUF (неверная сигнатура заголовка)."))
-                }
-
-                val hash = digest.digest().joinToString("") { "%02x".format(it) }
-
-                if (!metadata.sha256Checksum.isBlank() && !hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
-                    tempFile.delete()
-                    return@withContext Result.failure(ModelCorruptedException("Контрольная сумма SHA-256 не совпадает (вычислен: $hash, ожидался: ${metadata.sha256Checksum}). Файл повреждён."))
-                }
-
-                currentCoroutineContext().ensureActive()
-                val renamed = tempFile.renameTo(targetFile)
-                if (!renamed) {
-                    tempFile.delete()
-                    return@withContext Result.failure(IllegalStateException("Не удалось сохранить файл модели после импорта."))
-                }
-
-                Result.success(targetFile)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Result.failure(e)
-            } finally {
-                tempFile.delete()
             }
+        } finally {
+            restoreLease.close()
         }
     }
 }
@@ -500,19 +520,24 @@ class AiModelDownloadManager(
     }
 
     fun deleteModel(metadata: AiModelMetadata): Boolean {
-        if (!isCurrentlyDownloading.compareAndSet(false, true)) {
-            cancelDownload()
-            return false
-        }
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return false
         try {
-            val targetFile = modelManager.getModelFile(metadata)
-            val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
-            if (tempFile.exists() && !tempFile.delete()) return false
-            val deleted = modelManager.deleteModelConfirmed(metadata, true)
-            state = DownloadState.Idle
-            return deleted
+            if (!isCurrentlyDownloading.compareAndSet(false, true)) {
+                cancelDownload()
+                return false
+            }
+            try {
+                val targetFile = modelManager.getModelFile(metadata)
+                val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+                if (tempFile.exists() && !tempFile.delete()) return false
+                val deleted = modelManager.deleteModelConfirmed(metadata, true)
+                state = DownloadState.Idle
+                return deleted
+            } finally {
+                isCurrentlyDownloading.set(false)
+            }
         } finally {
-            isCurrentlyDownloading.set(false)
+            restoreLease.close()
         }
     }
 
@@ -522,209 +547,214 @@ class AiModelDownloadManager(
         allowCellular: Boolean,
         onProgress: (Int) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
-        if (!isCurrentlyDownloading.compareAndSet(false, true)) {
-            val err = "Загрузка модели уже выполняется. Дождитесь завершения или отмените текущую операцию."
-            return@withContext Result.failure(IllegalStateException(err))
-        }
-
-        var activeConnection: HttpURLConnection? = null
+        val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return@withContext Result.failure(IllegalStateException("Операция временно заблокирована."))
         try {
-            isCancelled = false
-            if (!allowCellular && !isWifiConnected) {
-                val err = "Загрузка модели остановлена: включена защита трафика (требуется подключение по Wi-Fi)."
-                state = DownloadState.Error(err)
+            if (!isCurrentlyDownloading.compareAndSet(false, true)) {
+                val err = "Загрузка модели уже выполняется. Дождитесь завершения или отмените текущую операцию."
                 return@withContext Result.failure(IllegalStateException(err))
             }
 
-            require(metadata in AiModelRegistry.ALL_MODELS) { "Загрузка разрешена только для моделей из встроенного проверенного каталога." }
-            val targetFile = modelManager.getModelFile(metadata)
-            if (modelManager.isModelInstalled(metadata) && modelManager.verifyIntegrity(metadata)) {
-                state = DownloadState.Completed
-                withContext(Dispatchers.Main) { onProgress(100) }
-                return@withContext Result.success(targetFile)
-            }
+            var activeConnection: HttpURLConnection? = null
+            try {
+                isCancelled = false
+                if (!allowCellular && !isWifiConnected) {
+                    val err = "Загрузка модели остановлена: включена защита трафика (требуется подключение по Wi-Fi)."
+                    state = DownloadState.Error(err)
+                    return@withContext Result.failure(IllegalStateException(err))
+                }
 
-            val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
-            if (tempFile.exists() && tempFile.length() >= metadata.downloadSizeBytes) {
-                if (!tempFile.delete()) throw java.io.IOException("Не удалось удалить некорректный временный файл модели.")
-            }
-            val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+                require(metadata in AiModelRegistry.ALL_MODELS) { "Загрузка разрешена только для моделей из встроенного проверенного каталога." }
+                val targetFile = modelManager.getModelFile(metadata)
+                if (modelManager.isModelInstalled(metadata) && modelManager.verifyIntegrity(metadata)) {
+                    state = DownloadState.Completed
+                    withContext(Dispatchers.Main) { onProgress(100) }
+                    return@withContext Result.success(targetFile)
+                }
 
-            val neededBytes = (metadata.downloadSizeBytes - existingBytes).coerceAtLeast(0L) + 200 * 1024 * 1024L // 200 MB reserve
-            val availableSpace = modelManager.checkAvailableStorageBytes()
-            if (availableSpace < neededBytes) {
-                val err = "Недостаточно свободного места. Требуется %.1f МБ, свободно %.1f МБ.".format(
-                    Locale.ROOT, neededBytes / (1024f * 1024f), availableSpace / (1024f * 1024f)
+                val tempFile = File(targetFile.parentFile, "${targetFile.name}.part")
+                if (tempFile.exists() && tempFile.length() >= metadata.downloadSizeBytes) {
+                    if (!tempFile.delete()) throw java.io.IOException("Не удалось удалить некорректный временный файл модели.")
+                }
+                val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+
+                val neededBytes = (metadata.downloadSizeBytes - existingBytes).coerceAtLeast(0L) + 200 * 1024 * 1024L // 200 MB reserve
+                val availableSpace = modelManager.checkAvailableStorageBytes()
+                if (availableSpace < neededBytes) {
+                    val err = "Недостаточно свободного места. Требуется %.1f МБ, свободно %.1f МБ.".format(
+                        Locale.ROOT, neededBytes / (1024f * 1024f), availableSpace / (1024f * 1024f)
+                    )
+                    state = DownloadState.Error(err)
+                    return@withContext Result.failure(IllegalStateException(err))
+                }
+
+                state = DownloadState.InProgress(
+                    percent = if (metadata.downloadSizeBytes > 0) ((existingBytes * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 100) else 0,
+                    bytesDownloaded = existingBytes,
+                    totalBytes = metadata.downloadSizeBytes
                 )
-                state = DownloadState.Error(err)
-                return@withContext Result.failure(IllegalStateException(err))
-            }
 
-            state = DownloadState.InProgress(
-                percent = if (metadata.downloadSizeBytes > 0) ((existingBytes * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 100) else 0,
-                bytesDownloaded = existingBytes,
-                totalBytes = metadata.downloadSizeBytes
-            )
+                val canResume = existingBytes in 1 until metadata.downloadSizeBytes
 
-            val canResume = existingBytes in 1 until metadata.downloadSizeBytes
-
-            var url = URL(metadata.downloadUrl)
-            var redirects = 0
-            var responseCode: Int
-            var conn: HttpURLConnection
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                if (isCancelled) throw CancellationException("Загрузка модели отменена.")
-                require(isApprovedModelDownloadUrl(url)) { "Неподдерживаемый адрес загрузки модели." }
-                conn = (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15_000
-                    readTimeout = 30_000
-                    requestMethod = "GET"
-                    setRequestProperty("Accept-Encoding", "identity")
-                    instanceFollowRedirects = false
-                    useCaches = false
-                    if (canResume) setRequestProperty("Range", "bytes=$existingBytes-")
+                var url = URL(metadata.downloadUrl)
+                var redirects = 0
+                var responseCode: Int
+                var conn: HttpURLConnection
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    if (isCancelled) throw CancellationException("Загрузка модели отменена.")
+                    require(isApprovedModelDownloadUrl(url)) { "Неподдерживаемый адрес загрузки модели." }
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        requestMethod = "GET"
+                        setRequestProperty("Accept-Encoding", "identity")
+                        instanceFollowRedirects = false
+                        useCaches = false
+                        if (canResume) setRequestProperty("Range", "bytes=$existingBytes-")
+                    }
+                    activeConnection = conn
+                    responseCode = conn.responseCode
+                    if (responseCode !in setOf(301, 302, 303, 307, 308)) break
+                    val location = conn.getHeaderField("Location") ?: throw java.io.IOException("Перенаправление без адреса.")
+                    if (++redirects > 5) throw java.io.IOException("Слишком много перенаправлений загрузки модели.")
+                    val next = URL(url, location)
+                    require(isApprovedModelDownloadUrl(next)) { "Запрещённое перенаправление загрузки модели." }
+                    conn.disconnect()
+                    activeConnection = null
+                    url = next
                 }
-                activeConnection = conn
-                responseCode = conn.responseCode
-                if (responseCode !in setOf(301, 302, 303, 307, 308)) break
-                val location = conn.getHeaderField("Location") ?: throw java.io.IOException("Перенаправление без адреса.")
-                if (++redirects > 5) throw java.io.IOException("Слишком много перенаправлений загрузки модели.")
-                val next = URL(url, location)
-                require(isApprovedModelDownloadUrl(next)) { "Запрещённое перенаправление загрузки модели." }
-                conn.disconnect()
-                activeConnection = null
-                url = next
-            }
-            if (responseCode != HttpURLConnection.HTTP_OK && responseCode != HttpURLConnection.HTTP_PARTIAL) {
-                throw java.io.IOException("Ошибка HTTP: $responseCode")
-            }
-            if (responseCode == HttpURLConnection.HTTP_PARTIAL && (!canResume || !isExpectedModelContentRange(conn.getHeaderField("Content-Range"), existingBytes, metadata.downloadSizeBytes))) {
-                throw java.io.IOException("Сервер вернул неверный диапазон загрузки.")
-            }
-            val isPartial = responseCode == HttpURLConnection.HTTP_PARTIAL
-            val appendMode = canResume && isPartial
-            var totalRead = if (appendMode) existingBytes else 0L
-
-            if (!appendMode && tempFile.exists()) {
-                if (!tempFile.delete()) throw java.io.IOException("Не удалось очистить временный файл модели.")
-                if (modelManager.checkAvailableStorageBytes() < metadata.downloadSizeBytes + 200 * 1024 * 1024L) {
-                    throw java.io.IOException("Недостаточно места для повторной полной загрузки модели.")
+                if (responseCode != HttpURLConnection.HTTP_OK && responseCode != HttpURLConnection.HTTP_PARTIAL) {
+                    throw java.io.IOException("Ошибка HTTP: $responseCode")
                 }
-                totalRead = 0L
-            }
+                if (responseCode == HttpURLConnection.HTTP_PARTIAL && (!canResume || !isExpectedModelContentRange(conn.getHeaderField("Content-Range"), existingBytes, metadata.downloadSizeBytes))) {
+                    throw java.io.IOException("Сервер вернул неверный диапазон загрузки.")
+                }
+                val isPartial = responseCode == HttpURLConnection.HTTP_PARTIAL
+                val appendMode = canResume && isPartial
+                var totalRead = if (appendMode) existingBytes else 0L
 
-            var lastSpeedCheck = android.os.SystemClock.elapsedRealtime()
-            var lastSpeedBytes = totalRead
-            var speedBytesPerSec = 0L
-            var lastReportedPercent = -1
+                if (!appendMode && tempFile.exists()) {
+                    if (!tempFile.delete()) throw java.io.IOException("Не удалось очистить временный файл модели.")
+                    if (modelManager.checkAvailableStorageBytes() < metadata.downloadSizeBytes + 200 * 1024 * 1024L) {
+                        throw java.io.IOException("Недостаточно места для повторной полной загрузки модели.")
+                    }
+                    totalRead = 0L
+                }
 
-            conn.inputStream.use { input ->
-                java.io.FileOutputStream(tempFile, appendMode).use { output ->
+                var lastSpeedCheck = android.os.SystemClock.elapsedRealtime()
+                var lastSpeedBytes = totalRead
+                var speedBytesPerSec = 0L
+                var lastReportedPercent = -1
+
+                conn.inputStream.use { input ->
+                    java.io.FileOutputStream(tempFile, appendMode).use { output ->
+                        val buffer = ByteArray(65536)
+                        var bytesRead: Int
+
+                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            if (isCancelled) {
+                                state = DownloadState.Idle
+                                return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+                            }
+                            if (bytesRead == 0) throw java.io.IOException("Поток загрузки модели остановился.")
+                            if (totalRead + bytesRead > metadata.downloadSizeBytes) {
+                                throw ModelCorruptedException("Размер загрузки превышает ожидаемый размер модели.")
+                            }
+                            output.write(buffer, 0, bytesRead)
+                            totalRead += bytesRead
+
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            val dt = now - lastSpeedCheck
+                            if (dt >= 500L) {
+                                speedBytesPerSec = ((totalRead - lastSpeedBytes) * 1000L) / dt
+                                lastSpeedCheck = now
+                                lastSpeedBytes = totalRead
+                            }
+                            val etaSeconds = if (speedBytesPerSec > 1024L) {
+                                (metadata.downloadSizeBytes - totalRead).coerceAtLeast(0L) / speedBytesPerSec
+                            } else 0L
+
+                            val pct = ((totalRead * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 99)
+                            state = DownloadState.InProgress(pct, totalRead, metadata.downloadSizeBytes, speedBytesPerSec, etaSeconds)
+                            if (pct != lastReportedPercent) {
+                                lastReportedPercent = pct
+                                withContext(Dispatchers.Main) { onProgress(pct) }
+                            }
+                        }
+                    }
+                }
+
+                if (isCancelled) return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+                state = DownloadState.Verifying
+
+                if (tempFile.length() != metadata.downloadSizeBytes) {
+                    val actualSize = tempFile.length()
+                    if (actualSize > metadata.downloadSizeBytes) tempFile.delete()
+                    val err = "Ошибка размера файла модели: ожидалось ${metadata.downloadSizeBytes} байт, получено $actualSize байт."
+                    state = DownloadState.Error(err)
+                    return@withContext Result.failure(ModelCorruptedException(err))
+                }
+
+                val digest = MessageDigest.getInstance("SHA-256")
+                FileInputStream(tempFile).use { fis ->
                     val buffer = ByteArray(65536)
-                    var bytesRead: Int
-
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                    var read: Int
+                    while (fis.read(buffer).also { read = it } != -1) {
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()
                         if (isCancelled) {
                             state = DownloadState.Idle
                             return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
                         }
-                        if (bytesRead == 0) throw java.io.IOException("Поток загрузки модели остановился.")
-                        if (totalRead + bytesRead > metadata.downloadSizeBytes) {
-                            throw ModelCorruptedException("Размер загрузки превышает ожидаемый размер модели.")
-                        }
-                        output.write(buffer, 0, bytesRead)
-                        totalRead += bytesRead
-
-                        val now = android.os.SystemClock.elapsedRealtime()
-                        val dt = now - lastSpeedCheck
-                        if (dt >= 500L) {
-                            speedBytesPerSec = ((totalRead - lastSpeedBytes) * 1000L) / dt
-                            lastSpeedCheck = now
-                            lastSpeedBytes = totalRead
-                        }
-                        val etaSeconds = if (speedBytesPerSec > 1024L) {
-                            (metadata.downloadSizeBytes - totalRead).coerceAtLeast(0L) / speedBytesPerSec
-                        } else 0L
-
-                        val pct = ((totalRead * 100) / metadata.downloadSizeBytes).toInt().coerceIn(0, 99)
-                        state = DownloadState.InProgress(pct, totalRead, metadata.downloadSizeBytes, speedBytesPerSec, etaSeconds)
-                        if (pct != lastReportedPercent) {
-                            lastReportedPercent = pct
-                            withContext(Dispatchers.Main) { onProgress(pct) }
-                        }
+                        digest.update(buffer, 0, read)
                     }
                 }
-            }
+                val hash = digest.digest().joinToString("") { "%02x".format(it) }
 
-            if (isCancelled) return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
-            state = DownloadState.Verifying
-
-            if (tempFile.length() != metadata.downloadSizeBytes) {
-                val actualSize = tempFile.length()
-                if (actualSize > metadata.downloadSizeBytes) tempFile.delete()
-                val err = "Ошибка размера файла модели: ожидалось ${metadata.downloadSizeBytes} байт, получено $actualSize байт."
-                state = DownloadState.Error(err)
-                return@withContext Result.failure(ModelCorruptedException(err))
-            }
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            FileInputStream(tempFile).use { fis ->
-                val buffer = ByteArray(65536)
-                var read: Int
-                while (fis.read(buffer).also { read = it } != -1) {
-                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    if (isCancelled) {
-                        state = DownloadState.Idle
-                        return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
-                    }
-                    digest.update(buffer, 0, read)
+                if (!metadata.sha256Checksum.isBlank() && !hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
+                    tempFile.delete()
+                    val err = "Ошибка целостности файла модели: контрольная сумма SHA-256 не совпадает."
+                    state = DownloadState.Error(err)
+                    return@withContext Result.failure(ModelCorruptedException(err))
                 }
-            }
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
 
-            if (!metadata.sha256Checksum.isBlank() && !hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
-                tempFile.delete()
-                val err = "Ошибка целостности файла модели: контрольная сумма SHA-256 не совпадает."
-                state = DownloadState.Error(err)
-                return@withContext Result.failure(ModelCorruptedException(err))
-            }
+                if (isCancelled) {
+                    state = DownloadState.Idle
+                    return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
+                }
+                if (!modelManager.verifyGgufHeader(tempFile)) {
+                    tempFile.delete()
+                    throw ModelCorruptedException("Неверный заголовок GGUF.")
+                }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val renamed = tempFile.renameTo(targetFile)
+                if (!renamed) {
+                    val err = "Не удалось сохранить файл модели после загрузки."
+                    state = DownloadState.Error(err)
+                    return@withContext Result.failure(IllegalStateException(err))
+                }
 
-            if (isCancelled) {
+                modelManager.verifyIntegrityQuick(metadata)
+
+                state = DownloadState.Completed
+                withContext(Dispatchers.Main) { onProgress(100) }
+                return@withContext Result.success(targetFile)
+            } catch (cancelled: CancellationException) {
                 state = DownloadState.Idle
-                return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
-            }
-            if (!modelManager.verifyGgufHeader(tempFile)) {
-                tempFile.delete()
-                throw ModelCorruptedException("Неверный заголовок GGUF.")
-            }
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            val renamed = tempFile.renameTo(targetFile)
-            if (!renamed) {
-                val err = "Не удалось сохранить файл модели после загрузки."
-                state = DownloadState.Error(err)
-                return@withContext Result.failure(IllegalStateException(err))
-            }
-
-            modelManager.verifyIntegrityQuick(metadata)
-
-            state = DownloadState.Completed
-            withContext(Dispatchers.Main) { onProgress(100) }
-            return@withContext Result.success(targetFile)
-        } catch (cancelled: CancellationException) {
-            state = DownloadState.Idle
-            throw cancelled
-        } catch (e: Exception) {
-            val msg = e.message ?: "Ошибка загрузки файла модели."
-            state = DownloadState.Error(msg)
-            return@withContext Result.failure(e)
-        } finally {
-            try {
-                activeConnection?.disconnect()
+                throw cancelled
+            } catch (e: Exception) {
+                val msg = e.message ?: "Ошибка загрузки файла модели."
+                state = DownloadState.Error(msg)
+                return@withContext Result.failure(e)
             } finally {
-                isCurrentlyDownloading.set(false)
+                try {
+                    activeConnection?.disconnect()
+                } finally {
+                    isCurrentlyDownloading.set(false)
+                }
             }
+        } finally {
+            restoreLease.close()
         }
     }
 }

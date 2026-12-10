@@ -1,5 +1,7 @@
 package ru.dikora.app.data.gear
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
+import ru.dikora.app.data.backup.withRestoreWriter
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -22,11 +24,12 @@ interface GearPhotoStorage {
 class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
     private val appContext = context.applicationContext
     private val resolver: ContentResolver = appContext.contentResolver
-    private val directory = File(appContext.filesDir, "gear_photos").apply { mkdirs() }
+    private val directory = File(appContext.filesDir, "gear_photos")
 
-    override suspend fun copyFrom(uri: Uri): String {
+    override suspend fun copyFrom(uri: Uri): String = withRestoreWriter {
         val operation = currentCoroutineContext()
-        return synchronized(PHOTO_LOCK) {
+        synchronized(PHOTO_LOCK) {
+        check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог фотографий GEAR." }
         val usedBytes = directory.listFiles()?.filter { it.isFile }?.sumOf { it.length() }
             ?: throw IOException("Не удалось проверить объём хранилища фотографий.")
         val mimeType = resolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
@@ -65,10 +68,12 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
         }
     }
 
-    override fun delete(fileName: String): Boolean = synchronized(PHOTO_LOCK) {
+    override fun delete(fileName: String): Boolean = withRestoreDocumentWrite({ false }) {
+        synchronized(PHOTO_LOCK) {
         if (!isSafeFileName(fileName)) return@synchronized false
         val target = File(directory, fileName)
         !target.exists() || runCatching { target.delete() }.getOrDefault(false)
+    }
     }
 
     override fun file(fileName: String): File {

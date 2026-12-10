@@ -1,6 +1,7 @@
 package ru.dikora.app.data.journal
 
 import android.content.Context
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 
 /** Local favorite IDs kept separately so JOURNAL Room schema and existing rows stay untouched. */
@@ -21,14 +22,16 @@ class JournalFavoriteStore(context: Context) {
         }
     }
 
-    fun setFavorite(outingId: String, favorite: Boolean): Result<Set<String>> = synchronized(STORE_LOCK) {
-        if (outingId.isBlank()) return@synchronized Result.failure(IllegalArgumentException("ID выезда указан неверно."))
-        val current = load().getOrElse { return@synchronized Result.failure(it) }
-        val updated = if (favorite) current + outingId else current - outingId
-        val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
-        val saved = runCatching { preferences.edit().putString(KEY_FAVORITE_IDS, encoded).commit() }.getOrDefault(false)
-        if (saved) Result.success(updated)
-        else Result.failure(IllegalStateException("Не удалось сохранить избранное JOURNAL. Исходные данные не изменены."))
+    fun setFavorite(outingId: String, favorite: Boolean): Result<Set<String>> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(STORE_LOCK) {
+            if (outingId.isBlank()) return@synchronized Result.failure(IllegalArgumentException("ID выезда указан неверно."))
+            val current = load().getOrElse { return@synchronized Result.failure(it) }
+            val updated = if (favorite) current + outingId else current - outingId
+            val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
+            val saved = runCatching { preferences.edit().putString(KEY_FAVORITE_IDS, encoded).commit() }.getOrDefault(false)
+            if (saved) Result.success(updated)
+            else Result.failure(IllegalStateException("Не удалось сохранить избранное JOURNAL. Исходные данные не изменены."))
+        }
     }
 
     private companion object {

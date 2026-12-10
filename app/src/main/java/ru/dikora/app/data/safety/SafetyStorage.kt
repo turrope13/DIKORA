@@ -1,6 +1,7 @@
 package ru.dikora.app.data.safety
 
 import android.content.Context
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -16,27 +17,33 @@ class SharedPreferencesSafetyStorage(context: Context) : SafetyStorage {
 
     override fun load(): SafetyLoadResult = synchronized(LOCK) { readUnsafe() }
 
-    override fun update(transform: (SafetySnapshot) -> SafetySnapshot): SafetyWriteResult = synchronized(LOCK) {
-        val before = when (val loaded = readUnsafe()) {
-            is SafetyLoadResult.Success -> loaded.snapshot
-            is SafetyLoadResult.Failure -> return@synchronized SafetyWriteResult.Failure(loaded.message)
-        }
-        val changed = try {
-            transform(before).also(::validate)
-        } catch (error: Exception) {
-            return@synchronized SafetyWriteResult.Failure(error.message ?: "Изменение SAFETY отклонено.")
-        }
-        try {
-            val encoded = changed.toJson().toString()
-            val committed = preferences.edit().putString(SNAPSHOT_KEY, encoded).commit()
-            val observed = readUnsafe()
-            if (committed && observed is SafetyLoadResult.Success && observed.snapshot == changed) {
-                return@synchronized SafetyWriteResult.Success(changed)
+    override fun update(transform: (SafetySnapshot) -> SafetySnapshot): SafetyWriteResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return SafetyWriteResult.Failure("Запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(LOCK) {
+                val before = when (val loaded = readUnsafe()) {
+                    is SafetyLoadResult.Success -> loaded.snapshot
+                    is SafetyLoadResult.Failure -> return@synchronized SafetyWriteResult.Failure(loaded.message)
+                }
+                val changed = try {
+                    transform(before).also(::validate)
+                } catch (error: Exception) {
+                    return@synchronized SafetyWriteResult.Failure(error.message ?: "Изменение SAFETY отклонено.")
+                }
+                try {
+                    val encoded = changed.toJson().toString()
+                    val committed = preferences.edit().putString(SNAPSHOT_KEY, encoded).commit()
+                    val observed = readUnsafe()
+                    if (committed && observed is SafetyLoadResult.Success && observed.snapshot == changed) {
+                        return@synchronized SafetyWriteResult.Success(changed)
+                    }
+                    if (committed) return@synchronized SafetyWriteResult.Failure("Сохранение SAFETY не подтверждено повторным чтением. Проверь данные перед повтором.")
+                    SafetyWriteResult.Failure("Запись SAFETY на диск не подтверждена. Проверь данные перед повтором.")
+                } catch (error: Exception) {
+                    SafetyWriteResult.Failure(error.message ?: "Не удалось сохранить данные SAFETY.")
+                }
             }
-            if (committed) return@synchronized SafetyWriteResult.Failure("Сохранение SAFETY не подтверждено повторным чтением. Проверь данные перед повтором.")
-            SafetyWriteResult.Failure("Запись SAFETY на диск не подтверждена. Проверь данные перед повтором.")
-        } catch (error: Exception) {
-            SafetyWriteResult.Failure(error.message ?: "Не удалось сохранить данные SAFETY.")
         }
     }
 

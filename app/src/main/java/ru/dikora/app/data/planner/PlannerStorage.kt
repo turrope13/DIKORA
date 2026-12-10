@@ -1,6 +1,7 @@
 package ru.dikora.app.data.planner
 
 import android.content.Context
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -16,29 +17,35 @@ class SharedPreferencesPlannerStorage(context: Context) : PlannerStorage {
 
     override fun load(): PlannerLoadResult = synchronized(STORAGE_LOCK) { loadUnsafe() }
 
-    override fun update(transform: (List<PlannerPlan>) -> List<PlannerPlan>): PlannerUpdateResult = synchronized(STORAGE_LOCK) {
-        val before = when (val loaded = loadUnsafe()) {
-            is PlannerLoadResult.Success -> loaded.plans
-            is PlannerLoadResult.Failure -> return@synchronized PlannerUpdateResult.Rejected(loaded.message)
-        }
-        val updated = try {
-            transform(before).also(::validate)
-        } catch (error: Exception) {
-            return@synchronized PlannerUpdateResult.Rejected(error.message ?: "Изменение плана отклонено.")
-        }
-        try {
-            val json = JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
-            val committed = preferences.edit().putString(SNAPSHOT_KEY, json).commit()
-            val observed = loadUnsafe()
-            if (committed && observed is PlannerLoadResult.Success && observed.plans == updated) {
-                PlannerUpdateResult.Updated(updated)
-            } else if (committed) {
-                PlannerUpdateResult.WriteFailed("Сохранение PLANNER не подтверждено повторным чтением. Проверь данные перед повтором.")
-            } else {
-                PlannerUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
+    override fun update(transform: (List<PlannerPlan>) -> List<PlannerPlan>): PlannerUpdateResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return PlannerUpdateResult.Rejected("Локальная запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(STORAGE_LOCK) {
+                val before = when (val loaded = loadUnsafe()) {
+                    is PlannerLoadResult.Success -> loaded.plans
+                    is PlannerLoadResult.Failure -> return@synchronized PlannerUpdateResult.Rejected(loaded.message)
+                }
+                val updated = try {
+                    transform(before).also(::validate)
+                } catch (error: Exception) {
+                    return@synchronized PlannerUpdateResult.Rejected(error.message ?: "Изменение плана отклонено.")
+                }
+                try {
+                    val json = JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
+                    val committed = preferences.edit().putString(SNAPSHOT_KEY, json).commit()
+                    val observed = loadUnsafe()
+                    if (committed && observed is PlannerLoadResult.Success && observed.plans == updated) {
+                        PlannerUpdateResult.Updated(updated)
+                    } else if (committed) {
+                        PlannerUpdateResult.WriteFailed("Сохранение PLANNER не подтверждено повторным чтением. Проверь данные перед повтором.")
+                    } else {
+                        PlannerUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
+                    }
+                } catch (error: Exception) {
+                    PlannerUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить планы.")
+                }
             }
-        } catch (error: Exception) {
-            PlannerUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить планы.")
         }
     }
 

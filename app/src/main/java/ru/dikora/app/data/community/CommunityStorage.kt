@@ -1,6 +1,7 @@
 package ru.dikora.app.data.community
 
 import android.content.Context
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -17,27 +18,33 @@ class SharedPreferencesCommunityStorage(context: Context) : CommunityStorage {
 
     override fun load(): CommunityLoadResult = synchronized(STORE_LOCK) { loadUnsafe() }
 
-    override fun update(transform: (CommunitySnapshot) -> CommunitySnapshot): CommunityWriteResult = synchronized(STORE_LOCK) {
-        val before = when (val result = loadUnsafe()) {
-            is CommunityLoadResult.Success -> result.snapshot
-            is CommunityLoadResult.Failure -> return@synchronized CommunityWriteResult.Failure(result.message)
-        }
-        val updated = try { transform(before).also(::validate) } catch (error: Exception) {
-            return@synchronized CommunityWriteResult.Failure(error.message ?: "Изменение COMMUNITY отклонено.")
-        }
-        val encoded = runCatching { updated.toJson().toString() }.getOrElse {
-            return@synchronized CommunityWriteResult.Failure(it.message ?: "Не удалось подготовить локальную запись COMMUNITY.")
-        }
-        val committed = runCatching { preferences.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
-        val after = loadUnsafe()
-        if (committed && after is CommunityLoadResult.Success && after.snapshot == updated) {
-            CommunityWriteResult.Saved(updated)
-        } else {
-            CommunityWriteResult.Failure(
-                if (committed) "Сохранение COMMUNITY не подтверждено повторным чтением. Исходные данные могли сохраниться; перечитай их перед повтором."
-                else "Не удалось подтвердить сохранение COMMUNITY. Исходные данные могли сохраниться; перечитай их перед повтором.",
-                uncertain = true
-            )
+    override fun update(transform: (CommunitySnapshot) -> CommunitySnapshot): CommunityWriteResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return CommunityWriteResult.Failure("Запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(STORE_LOCK) {
+                val before = when (val result = loadUnsafe()) {
+                    is CommunityLoadResult.Success -> result.snapshot
+                    is CommunityLoadResult.Failure -> return@synchronized CommunityWriteResult.Failure(result.message)
+                }
+                val updated = try { transform(before).also(::validate) } catch (error: Exception) {
+                    return@synchronized CommunityWriteResult.Failure(error.message ?: "Изменение COMMUNITY отклонено.")
+                }
+                val encoded = runCatching { updated.toJson().toString() }.getOrElse {
+                    return@synchronized CommunityWriteResult.Failure(it.message ?: "Не удалось подготовить локальную запись COMMUNITY.")
+                }
+                val committed = runCatching { preferences.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
+                val after = loadUnsafe()
+                if (committed && after is CommunityLoadResult.Success && after.snapshot == updated) {
+                    CommunityWriteResult.Saved(updated)
+                } else {
+                    CommunityWriteResult.Failure(
+                        if (committed) "Сохранение COMMUNITY не подтверждено повторным чтением. Исходные данные могли сохраниться; перечитай их перед повтором."
+                        else "Не удалось подтвердить сохранение COMMUNITY. Исходные данные могли сохраниться; перечитай их перед повтором.",
+                        uncertain = true
+                    )
+                }
+            }
         }
     }
 

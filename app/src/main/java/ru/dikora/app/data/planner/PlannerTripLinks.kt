@@ -1,6 +1,7 @@
 package ru.dikora.app.data.planner
 
 import android.content.Context
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -26,28 +27,30 @@ class PlannerTripLinksStore(context: Context) {
 
     fun load(): PlannerTripLinksLoadResult = synchronized(STORE_LOCK) { readUnsafe() }
 
-    fun setLinked(planId: String, type: PlannerTripLinkType, targetId: String, linked: Boolean): PlannerTripLinksWriteResult = synchronized(STORE_LOCK) {
-        if (planId.isBlank() || planId.length > 120 || targetId.isBlank() || targetId.length > 120) {
-            return@synchronized PlannerTripLinksWriteResult.Failure("ID связи поездки указан неверно.")
+    fun setLinked(planId: String, type: PlannerTripLinkType, targetId: String, linked: Boolean): PlannerTripLinksWriteResult = withRestoreDocumentWrite({ PlannerTripLinksWriteResult.Failure("Запись временно заблокирована.") }) {
+        synchronized(STORE_LOCK) {
+            if (planId.isBlank() || planId.length > 120 || targetId.isBlank() || targetId.length > 120) {
+                return@synchronized PlannerTripLinksWriteResult.Failure("ID связи поездки указан неверно.")
+            }
+            val before = when (val read = readUnsafe()) {
+                is PlannerTripLinksLoadResult.Success -> read.links
+                is PlannerTripLinksLoadResult.Failure -> return@synchronized PlannerTripLinksWriteResult.Failure(read.message)
+            }
+            val same = before.filterNot { it.planId == planId && it.type == type && it.targetId == targetId }
+            val next = if (linked) {
+                val retained = if (type == PlannerTripLinkType.SAFETY_PLAN) same.filterNot { it.planId == planId && it.type == type } else same
+                retained + PlannerTripLink(planId, type, targetId)
+            } else same
+            val normalized = next.distinct().sortedWith(compareBy(PlannerTripLink::planId, { it.type.name }, PlannerTripLink::targetId))
+            if (normalized.size > MAX_LINKS) return@synchronized PlannerTripLinksWriteResult.Failure("Достигнут лимит явных связей поездок ($MAX_LINKS).")
+            val encoded = JSONObject().put("schemaVersion", SCHEMA_VERSION).put("links", JSONArray().apply {
+                normalized.forEach { link -> put(JSONObject().put("planId", link.planId).put("type", link.type.name).put("targetId", link.targetId)) }
+            }).toString()
+            val committed = runCatching { preferences.edit().putString(KEY_LINKS, encoded).commit() }.getOrDefault(false)
+            val observed = readUnsafe()
+            if (committed && observed == PlannerTripLinksLoadResult.Success(normalized)) PlannerTripLinksWriteResult.Saved(normalized)
+            else PlannerTripLinksWriteResult.Failure("Не удалось подтвердить сохранение связи поездки. Перечитай список перед повтором.")
         }
-        val before = when (val read = readUnsafe()) {
-            is PlannerTripLinksLoadResult.Success -> read.links
-            is PlannerTripLinksLoadResult.Failure -> return@synchronized PlannerTripLinksWriteResult.Failure(read.message)
-        }
-        val same = before.filterNot { it.planId == planId && it.type == type && it.targetId == targetId }
-        val next = if (linked) {
-            val retained = if (type == PlannerTripLinkType.SAFETY_PLAN) same.filterNot { it.planId == planId && it.type == type } else same
-            retained + PlannerTripLink(planId, type, targetId)
-        } else same
-        val normalized = next.distinct().sortedWith(compareBy(PlannerTripLink::planId, { it.type.name }, PlannerTripLink::targetId))
-        if (normalized.size > MAX_LINKS) return@synchronized PlannerTripLinksWriteResult.Failure("Достигнут лимит явных связей поездок ($MAX_LINKS).")
-        val encoded = JSONObject().put("schemaVersion", SCHEMA_VERSION).put("links", JSONArray().apply {
-            normalized.forEach { link -> put(JSONObject().put("planId", link.planId).put("type", link.type.name).put("targetId", link.targetId)) }
-        }).toString()
-        val committed = runCatching { preferences.edit().putString(KEY_LINKS, encoded).commit() }.getOrDefault(false)
-        val observed = readUnsafe()
-        if (committed && observed == PlannerTripLinksLoadResult.Success(normalized)) PlannerTripLinksWriteResult.Saved(normalized)
-        else PlannerTripLinksWriteResult.Failure("Не удалось подтвердить сохранение связи поездки. Перечитай список перед повтором.")
     }
 
     private fun readUnsafe(): PlannerTripLinksLoadResult {

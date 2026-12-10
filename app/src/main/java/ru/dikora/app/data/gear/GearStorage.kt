@@ -1,6 +1,7 @@
 package ru.dikora.app.data.gear
 
 import android.content.Context
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -17,28 +18,34 @@ class SharedPreferencesGearStorage(context: Context) : GearStorage {
 
     override fun load(): GearLoadResult = synchronized(STORAGE_LOCK) { loadUnsafe() }
 
-    override fun update(transform: (GearSnapshot) -> GearSnapshot): GearUpdateResult = synchronized(STORAGE_LOCK) {
-        val before = when (val result = loadUnsafe()) {
-            is GearLoadResult.Success -> result.snapshot
-            is GearLoadResult.Failure -> return@synchronized GearUpdateResult.Rejected(result.message)
-        }
-        val updated = try {
-            transform(before).also(::validateSnapshot)
-        } catch (error: Exception) {
-            return@synchronized GearUpdateResult.Rejected(error.message ?: "Изменение снаряжения отклонено.")
-        }
-        try {
-            val committed = persistUnsafe(updated)
-            val observed = loadUnsafe()
-            if (committed && observed is GearLoadResult.Success && observed.snapshot == updated) {
-                GearUpdateResult.Updated(updated)
-            } else if (committed) {
-                GearUpdateResult.WriteFailed("Сохранение GEAR не подтверждено повторным чтением. Проверь данные перед повтором.")
-            } else {
-                GearUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
+    override fun update(transform: (GearSnapshot) -> GearSnapshot): GearUpdateResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return GearUpdateResult.Rejected("Локальная запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(STORAGE_LOCK) {
+                val before = when (val result = loadUnsafe()) {
+                    is GearLoadResult.Success -> result.snapshot
+                    is GearLoadResult.Failure -> return@synchronized GearUpdateResult.Rejected(result.message)
+                }
+                val updated = try {
+                    transform(before).also(::validateSnapshot)
+                } catch (error: Exception) {
+                    return@synchronized GearUpdateResult.Rejected(error.message ?: "Изменение снаряжения отклонено.")
+                }
+                try {
+                    val committed = persistUnsafe(updated)
+                    val observed = loadUnsafe()
+                    if (committed && observed is GearLoadResult.Success && observed.snapshot == updated) {
+                        GearUpdateResult.Updated(updated)
+                    } else if (committed) {
+                        GearUpdateResult.WriteFailed("Сохранение GEAR не подтверждено повторным чтением. Проверь данные перед повтором.")
+                    } else {
+                        GearUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
+                    }
+                } catch (error: Exception) {
+                    GearUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить DIKORA GEAR.")
+                }
             }
-        } catch (error: Exception) {
-            GearUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить DIKORA GEAR.")
         }
     }
 

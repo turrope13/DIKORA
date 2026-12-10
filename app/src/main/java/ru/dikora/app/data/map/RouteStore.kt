@@ -1,6 +1,7 @@
 package ru.dikora.app.data.map
 
 import android.content.Context
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.dikora.app.data.PlaceCoordinates
@@ -29,22 +30,26 @@ class RouteStore(context: Context) {
             synchronized(lock) { runCatching { read() } }
         }
 
-    fun save(route: SavedRoute): Result<Unit> = synchronized(lock) {
-        runCatching {
-            validate(route)
-            val routes = read().filterNot { it.id == route.id } + route
-            write(routes)
+    fun save(route: SavedRoute): Result<Unit> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(lock) {
+            runCatching {
+                validate(route)
+                val routes = read().filterNot { it.id == route.id } + route
+                write(routes)
+            }
         }
     }
 
-    fun delete(id: String): Result<Unit> = synchronized(lock) {
-        runCatching {
-            val routes = read()
-            val links = readLinks()
-            require(links.keys().asSequence().none { links.getString(it) == id }) {
-                "Маршрут связан с планами. Сначала убери связи в планировщике."
+    fun delete(id: String): Result<Unit> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(lock) {
+            runCatching {
+                val routes = read()
+                val links = readLinks()
+                require(links.keys().asSequence().none { links.getString(it) == id }) {
+                    "Маршрут связан с планами. Сначала убери связи в планировщике."
+                }
+                write(routes.filterNot { it.id == id })
             }
-            write(routes.filterNot { it.id == id })
         }
     }
 
@@ -59,23 +64,27 @@ class RouteStore(context: Context) {
         }
     }
 
-    fun changePlanLink(planId: String, expectedRouteId: String?, routeId: String?): Result<PlanRouteSnapshot> = synchronized(lock) {
-        runCatching {
-            val current = loadForPlan(planId).getOrThrow()
-            check(current.linkedRouteId == expectedRouteId) { "Связь уже изменилась. Обнови данные планировщика." }
-            linkPlan(planId, routeId).getOrThrow()
-            loadForPlan(planId).getOrThrow()
+    fun changePlanLink(planId: String, expectedRouteId: String?, routeId: String?): Result<PlanRouteSnapshot> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(lock) {
+            runCatching {
+                val current = loadForPlan(planId).getOrThrow()
+                check(current.linkedRouteId == expectedRouteId) { "Связь уже изменилась. Обнови данные планировщика." }
+                linkPlan(planId, routeId).getOrThrow()
+                loadForPlan(planId).getOrThrow()
+            }
         }
     }
 
-    fun linkPlan(planId: String, routeId: String?): Result<Unit> = synchronized(lock) {
-        runCatching {
-            require(planId.isNotBlank())
-            require(routeId == null || read().any { it.id == routeId }) { "Маршрут не найден" }
-            val editor = prefs.edit()
-            if (routeId == null) editor.remove("plan_route:" + planId)
-            else editor.putString("plan_route:" + planId, routeId)
-            check(editor.commit()) { "Запись связи не подтверждена" }
+    fun linkPlan(planId: String, routeId: String?): Result<Unit> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(lock) {
+            runCatching {
+                require(planId.isNotBlank())
+                require(routeId == null || read().any { it.id == routeId }) { "Маршрут не найден" }
+                val editor = prefs.edit()
+                if (routeId == null) editor.remove("plan_route:" + planId)
+                else editor.putString("plan_route:" + planId, routeId)
+                check(editor.commit()) { "Запись связи не подтверждена" }
+            }
         }
     }
 
@@ -132,24 +141,26 @@ class RouteStore(context: Context) {
         }
 
     /** Additive import only. Rechecks conflicts under the same lock as the write. */
-    fun mergeImport(snapshot: JSONObject, existingPlanIds: Set<String>): Result<RouteImportPreview> = synchronized(lock) {
-        runCatching {
-            val stable = JSONObject(snapshot.toString())
-            val local = read()
-            val incoming = decodeLibrary(stable.getJSONObject("library"))
-            val preview = previewImport(stable, local, incoming).getOrThrow()
-            require(preview.conflictingRouteIds.isEmpty() && preview.danglingPlanIds.isEmpty() &&
-                preview.conflictingPlanIds.isEmpty()) { "Импорт содержит конфликты" }
-            val links = stable.getJSONObject("planLinks")
-            require(links.keys().asSequence().all { it in existingPlanIds }) { "Экспедиция не найдена" }
-            if (preview.newRoutes == 0 && links.keys().asSequence().all { planId ->
-                    prefs.getString("plan_route:" + planId, null) == links.getString(planId)
-                }) return@runCatching preview
-            val ids = local.mapTo(hashSetOf()) { it.id }
-            val editor = prefs.edit().putString("routes", encodeLibrary(local + incoming.filter { it.id !in ids }))
-            links.keys().forEach { planId -> editor.putString("plan_route:" + planId, links.get(planId) as String) }
-            check(editor.commit()) { "Запись импорта на диск не подтверждена" }
-            preview
+    fun mergeImport(snapshot: JSONObject, existingPlanIds: Set<String>): Result<RouteImportPreview> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(lock) {
+            runCatching {
+                val stable = JSONObject(snapshot.toString())
+                val local = read()
+                val incoming = decodeLibrary(stable.getJSONObject("library"))
+                val preview = previewImport(stable, local, incoming).getOrThrow()
+                require(preview.conflictingRouteIds.isEmpty() && preview.danglingPlanIds.isEmpty() &&
+                    preview.conflictingPlanIds.isEmpty()) { "Импорт содержит конфликты" }
+                val links = stable.getJSONObject("planLinks")
+                require(links.keys().asSequence().all { it in existingPlanIds }) { "Экспедиция не найдена" }
+                if (preview.newRoutes == 0 && links.keys().asSequence().all { planId ->
+                        prefs.getString("plan_route:" + planId, null) == links.getString(planId)
+                    }) return@runCatching preview
+                val ids = local.mapTo(hashSetOf()) { it.id }
+                val editor = prefs.edit().putString("routes", encodeLibrary(local + incoming.filter { it.id !in ids }))
+                links.keys().forEach { planId -> editor.putString("plan_route:" + planId, links.get(planId) as String) }
+                check(editor.commit()) { "Запись импорта на диск не подтверждена" }
+                preview
+            }
         }
     }
 

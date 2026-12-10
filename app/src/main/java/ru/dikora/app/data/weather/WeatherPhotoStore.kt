@@ -1,5 +1,6 @@
 package ru.dikora.app.data.weather
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -13,7 +14,8 @@ class WeatherPhotoStore(context: Context) {
     private val appContext = context.applicationContext
     private val directory = File(appContext.filesDir, "weather/photos")
 
-    fun copyFrom(uri: Uri): String = synchronized(PHOTO_LOCK) {
+    fun copyFrom(uri: Uri): String = withRestoreDocumentWrite({ error("Запись временно заблокирована.") }) {
+        synchronized(PHOTO_LOCK) {
         val resolver = appContext.contentResolver
         val mime = resolver.getType(uri).orEmpty()
         require(mime.startsWith("image/", ignoreCase = true)) { "Выбери файл изображения." }
@@ -73,14 +75,17 @@ class WeatherPhotoStore(context: Context) {
             if (!committed) target.delete()
         }
     }
+    }
 
     fun file(name: String): File {
         require(isSafeName(name)) { "Имя файла фотографии недопустимо." }
         return File(directory, name)
     }
 
-    fun delete(name: String): Boolean = synchronized(PHOTO_LOCK) {
+    fun delete(name: String): Boolean = withRestoreDocumentWrite({ false }) {
+        synchronized(PHOTO_LOCK) {
         runCatching { file(name).delete() || !file(name).exists() }.getOrDefault(false)
+    }
     }
 
     private fun isSafeName(name: String): Boolean = name == File(name).name && !name.contains('/') && !name.contains('\\') && name.endsWith(".jpg")

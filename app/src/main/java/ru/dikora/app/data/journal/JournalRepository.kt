@@ -1,11 +1,14 @@
 package ru.dikora.app.data.journal
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.room.withTransaction
+import ru.dikora.app.data.backup.withRestoreWriter
+import ru.dikora.app.data.backup.withRestoreWriterLock
 import ru.dikora.app.data.PlaceLinkChange
 import ru.dikora.app.data.PlaceVisitMutationResult
 import ru.dikora.app.data.PlaceVisitStore
@@ -48,7 +51,7 @@ class JournalRepository(
         events: List<JournalEventEntity>,
         photos: List<JournalPhotoEntity>,
         replaceAll: Boolean
-    ) = MEDIA_MUTATION_MUTEX.withLock {
+    ) = MEDIA_MUTATION_MUTEX.withRestoreWriterLock {
         database.withTransaction {
             if (replaceAll) {
                 dao.deleteAllPhotos()
@@ -69,7 +72,7 @@ class JournalRepository(
         note: String?,
         savedPlaceId: String? = null,
         creationId: UUID = UUID.randomUUID()
-    ): OutingEntity {
+    ): OutingEntity = withRestoreWriter {
         var staged: Pair<String, Long>? = null
         val outing = try {
             database.withTransaction {
@@ -98,7 +101,7 @@ class JournalRepository(
             throw error
         }
         staged?.let { (id, version) -> placeVisitStore?.finishChange(id, version) }
-        return outing
+        outing
     }
 
     suspend fun pauseOuting(id: String) = changeOpenOuting(id, OutingStatus.ACTIVE) { outing ->
@@ -109,7 +112,7 @@ class JournalRepository(
         outing.copy(status = OutingStatus.ACTIVE, pausedAt = null, updatedAt = nextUpdatedAt(outing.updatedAt))
     }
 
-    private suspend fun changeOpenOuting(id: String, expected: OutingStatus, transform: (OutingEntity) -> OutingEntity) {
+    private suspend fun changeOpenOuting(id: String, expected: OutingStatus, transform: (OutingEntity) -> OutingEntity): Unit = withRestoreWriter {
         database.withTransaction {
             val outing = requireNotNull(dao.getOuting(id)) { "Выезд не найден." }
             check(outing.status == expected) { "Статус выезда уже изменился." }
@@ -118,7 +121,7 @@ class JournalRepository(
         }
     }
 
-    suspend fun completeOuting(id: String, finalComment: String?) {
+    suspend fun completeOuting(id: String, finalComment: String?): Unit = withRestoreWriter {
         database.withTransaction {
             val outing = requireNotNull(dao.getOuting(id)) { "Выезд не найден." }
             check(outing.status != OutingStatus.COMPLETED) { "Выезд уже завершён." }
@@ -145,7 +148,7 @@ class JournalRepository(
         note: String?,
         finalComment: String?,
         placeLinkChange: PlaceLinkChange = PlaceLinkChange.Keep
-    ) {
+    ): Unit = withRestoreWriter {
         var staged: Pair<String, Long>? = null
         try {
             database.withTransaction {
@@ -184,7 +187,7 @@ class JournalRepository(
         staged?.let { (outingId, version) -> placeVisitStore?.finishChange(outingId, version) }
     }
 
-    suspend fun addEvent(outingId: String, draft: JournalEventDraft, photoUris: List<Uri> = emptyList()): JournalEventEntity = MEDIA_MUTATION_MUTEX.withLock {
+    suspend fun addEvent(outingId: String, draft: JournalEventDraft, photoUris: List<Uri> = emptyList()): JournalEventEntity = MEDIA_MUTATION_MUTEX.withRestoreWriterLock {
         val event = draft.toEntity(outingId)
         val storedPhotos = copyPhotos(photoUris)
         try {
@@ -208,7 +211,7 @@ class JournalRepository(
         event: JournalEventEntity,
         photoUris: List<Uri> = emptyList(),
         expectedEvent: JournalEventEntity? = null
-    ) = MEDIA_MUTATION_MUTEX.withLock {
+    ) = MEDIA_MUTATION_MUTEX.withRestoreWriterLock {
         if (expectedEvent != null) {
             require(expectedEvent.id == event.id && expectedEvent.outingId == event.outingId)
             check(dao.getEvent(event.id) == expectedEvent) { "Событие уже изменилось. Открой актуальную запись." }
@@ -245,7 +248,7 @@ class JournalRepository(
         }
     }
 
-    suspend fun deleteEvent(eventId: String) = MEDIA_MUTATION_MUTEX.withLock {
+    suspend fun deleteEvent(eventId: String) = MEDIA_MUTATION_MUTEX.withRestoreWriterLock {
         val photos = database.withTransaction {
             val before = dao.getEventPhotos(eventId)
             dao.deleteEvent(eventId)
@@ -254,7 +257,7 @@ class JournalRepository(
         cleanupUnreferencedPhotos(photos.map { it.localFileName })
     }
 
-    suspend fun deleteOuting(outingId: String) = MEDIA_MUTATION_MUTEX.withLock {
+    suspend fun deleteOuting(outingId: String) = MEDIA_MUTATION_MUTEX.withRestoreWriterLock {
         val photos = database.withTransaction {
             val before = dao.getOutingPhotos(outingId)
             dao.deleteOuting(outingId)
@@ -351,16 +354,16 @@ interface JournalPhotoStore {
 class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
     private val appContext: Context = context.applicationContext
     private val resolver: ContentResolver = appContext.contentResolver
-    private val directory = File(appContext.filesDir, "journal_photos").apply { mkdirs() }
+    private val directory = File(appContext.filesDir, "journal_photos")
 
     init {
-        synchronized(PHOTO_LOCK) {
-            runCatching { cleanupStaleTempFilesInternal(DEFAULT_MAX_TEMP_AGE_MS) }
-        }
+        runCatching { cleanupStaleTempFiles() }
     }
 
-    fun cleanupStaleTempFiles(maxAgeMs: Long = DEFAULT_MAX_TEMP_AGE_MS): Int = synchronized(PHOTO_LOCK) {
+    fun cleanupStaleTempFiles(maxAgeMs: Long = DEFAULT_MAX_TEMP_AGE_MS): Int = withRestoreDocumentWrite({ 0 }) {
+        synchronized(PHOTO_LOCK) {
         cleanupStaleTempFilesInternal(maxAgeMs)
+    }
     }
 
     private fun cleanupStaleTempFilesInternal(maxAgeMs: Long): Int {
@@ -382,7 +385,8 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         return deletedCount
     }
 
-    override suspend fun copyIntoPrivateStorage(uri: Uri): StoredJournalPhoto = withContext(Dispatchers.IO) {
+    override suspend fun copyIntoPrivateStorage(uri: Uri): StoredJournalPhoto = withRestoreWriter {
+        withContext(Dispatchers.IO) {
         synchronized(PHOTO_LOCK) {
             check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог для фотографий JOURNAL." }
 
@@ -481,6 +485,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
             }
         }
     }
+    }
 
     internal fun finalizePhotoFile(tempFile: File, targetFile: File): File {
         if (targetFile.exists()) {
@@ -531,7 +536,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         }
     }
 
-    override fun delete(localFileName: String) {
+    override fun delete(localFileName: String): Unit = withRestoreDocumentWrite({ error("Удаление временно заблокировано.") }) {
         if (isSafeFileName(localFileName)) {
             File(directory, localFileName).delete()
         }
