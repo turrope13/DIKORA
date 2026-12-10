@@ -37,4 +37,20 @@ class MapGeodesicRegressionTest {
             PlaceCoordinates(0.0, 179.9), PlaceCoordinates(0.0, -179.9))
         assertEquals(22239.0, distance, 2.0)
     }
+    @Test
+    fun invalidPointsDoNotProduceClusters() {
+        val points = listOf(
+            MapPlacePoint("a", "A", PlaceCoordinates(Double.NaN, 0.0), PlaceCategory.OTHER, false),
+            MapPlacePoint("b", "B", PlaceCoordinates(60.0, 181.0), PlaceCategory.OTHER, false),
+            MapPlacePoint("c", "C", PlaceCoordinates(60.0, 24.0), PlaceCategory.OTHER, false)
+        )
+        assertEquals("c", PlaceOverlayProvider.clusterPoints(points).single().id)
+        assertTrue(PlaceOverlayProvider.clusterPoints(points.take(2)).isEmpty())
+    }
+
+    @Test
+    fun equivalentDatelineCoordinatesHaveZeroDistance() {
+        assertEquals(0.0, PlaceOverlayProvider.distanceMeters(
+            PlaceCoordinates(60.0, 180.0), PlaceCoordinates(60.0, -180.0)), 0.0)
+    }
 }
