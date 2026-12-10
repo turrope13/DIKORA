@@ -586,6 +586,7 @@ private fun GearKitsPanel(
 ) {
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var customOnly by remember { mutableStateOf(false) }
+    var loadKitId by rememberSaveable { mutableStateOf<String?>(null) }
     val filteredKits = kits.filter { kit ->
         val memberSearchText = kit.itemIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
             .joinToString(" ") { "${it.name} ${it.category.label} ${it.brand.orEmpty()} ${it.model.orEmpty()}" }
@@ -609,6 +610,7 @@ private fun GearKitsPanel(
                             }
                         }
                     }
+                    TextButton(onClick = { loadKitId = kit.id }) { Text("Вес и комплектность") }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                         LocalExportButton(request = ru.dikora.app.data.export.LocalExportRequest("GEAR", "KIT", kit.id, "GEAR-${kit.name}"))
                         TextButton(onClick = { onOpenRelatedPlans(kit.id) }) { Text("Планы") }
@@ -637,6 +639,9 @@ private fun GearKitsPanel(
         Button(onClick = onCreate, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 20.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Создать комплект")
         }
+    }
+    kits.singleOrNull { it.id == loadKitId }?.let { kit ->
+        GearPackCalculatorDialog(kit, items) { loadKitId = null }
     }
 }
 
