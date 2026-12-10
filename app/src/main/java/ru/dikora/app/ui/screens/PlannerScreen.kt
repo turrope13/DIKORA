@@ -802,7 +802,7 @@ private fun PlannerPlanDetailsDialog(
             Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (gearError == null && preparationError == null) {
                     val expected = kits.filter { it.id in plan.gearKitIds }.flatMap { it.itemIds }.toSet()
-                    val missingKits = plan.gearKitIds.toSet() - kits.map { it.id }.toSet()
+                    val missingKits = ru.dikora.app.data.core.unresolvedReferenceIds(plan.gearKitIds, kits.map { it.id })
                     val readiness = assessPlannerReadiness(plan, expected, items.map { it.id }.toSet(), preparation)
                     Text("ГОТОВНОСТЬ К ВЫЕЗДУ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Text(if (missingKits.isNotEmpty()) "Полная оценка недоступна: отсутствуют комплекты" else readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
