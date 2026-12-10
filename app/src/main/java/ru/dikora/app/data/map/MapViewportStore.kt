@@ -1,6 +1,7 @@
 package ru.dikora.app.data.map
 
 import android.content.Context
+import ru.dikora.app.data.CoordinateValidator
 import ru.dikora.app.data.PlaceCoordinates
 import ru.dikora.app.ui.map.MapViewport
 
@@ -20,6 +21,9 @@ class MapViewportStore(context: Context) {
     }
 
     fun save(mapId: String, viewport: MapViewport) {
+        // Preserve the last valid viewport if a renderer emits an invalid intermediate state.
+        if (!CoordinateValidator.isValid(viewport.center.latitude, viewport.center.longitude) ||
+            viewport.zoom !in 0..22 || !viewport.rotationDegrees.isFinite()) return
         val prefix = "viewport.$mapId."
         preferences.edit()
             .putString(prefix + "lat", viewport.center.latitude.toString())
