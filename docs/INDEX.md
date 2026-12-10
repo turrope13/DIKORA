@@ -210,3 +210,8 @@ Generated from the tracked tree at fb04294. Classification is based on filenames
 - [PROJECT_AUDIT.md](PROJECT_AUDIT.md)
 - [WEATHER_PROVIDER_REVIEW.md](WEATHER_PROVIDER_REVIEW.md)
 
+
+## Historical source transfer archive
+
+- [Stage 74 CSV manifest](archive/stage-074/SOURCE_FILES_MANIFEST.csv)
+- [Stage 74 text manifest](archive/stage-074/SOURCE_FILES_MANIFEST.txt)
