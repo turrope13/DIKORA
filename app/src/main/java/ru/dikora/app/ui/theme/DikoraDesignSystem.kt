@@ -711,7 +711,12 @@ object DikoraAssetBitmapCache {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     fun get(path: String): Bitmap? = synchronized(cache) { cache.get(path) }
-    fun put(path: String, bitmap: Bitmap) { synchronized(cache) { cache.put(path, bitmap) } }
+    fun put(path: String, bitmap: Bitmap) {
+        synchronized(cache) {
+            // An oversized bitmap would evict the entire useful cache before evicting itself.
+            if (bitmap.allocationByteCount <= cache.maxSize()) cache.put(path, bitmap)
+        }
+    }
     fun clear() { synchronized(cache) { cache.evictAll() } }
     private val decodeLocks = Array(16) { kotlinx.coroutines.sync.Mutex() }
     suspend fun getOrDecode(path: String, decode: () -> Bitmap?): Bitmap? {
