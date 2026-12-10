@@ -324,15 +324,15 @@ fun HomeScreen(
     val gear = (gearResult as? GearLoadResult.Success)?.snapshot
     val plans = (plannerResult as? PlannerLoadResult.Success)?.plans.orEmpty()
     val preparationStates = (prepResult as? PlannerGearPreparationLoadResult.Success)?.states
-    val incompletePreparationPlans = if (preparationStates != null && gear != null) plans.filter { plan ->
+    val incompletePreparationPlans = remember(plans, preparationStates, gear) { if (preparationStates != null && gear != null) plans.filter { plan ->
         plan.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) &&
             plannerPreparationProgress(plan, gear.kits, gear.items, preparationStates).hasIncomplete
-    }.sortedBy { it.startsAt } else emptyList()
+    }.sortedBy { it.startsAt } else emptyList() }
     val localToday = LocalDate.now(ZoneId.systemDefault())
-    val todayPlans = plans.filter { plan ->
+    val todayPlans = remember(plans, localToday, ZoneId.systemDefault()) { plans.filter { plan ->
         plan.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) &&
             Instant.ofEpochMilli(plan.startsAt).atZone(ZoneId.systemDefault()).toLocalDate() == localToday
-    }.sortedBy { it.startsAt }
+    }.sortedBy { it.startsAt } }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -347,16 +347,17 @@ fun HomeScreen(
     val upcomingPlan = plans.asSequence()
         .filter { it.startsAt >= now && it.status in setOf(PlannerStatus.DRAFT, PlannerStatus.PLANNED, PlannerStatus.PREPARING) }
         .minByOrNull(PlannerPlan::startsAt)
-    val placeById = places.associateBy(PlaceEntry::id)
+    val placeById = remember(places) { places.associateBy(PlaceEntry::id) }
     val links = (visitsResult as? PlaceVisitLoadResult.Success)?.links.orEmpty()
-    val recentlyUsedIds = if (visitsResult is PlaceVisitLoadResult.Success) {
-        outings.sortedByDescending(OutingEntity::startedAt).mapNotNull { outing ->
+    val sortedOutings = remember(outings) { outings.sortedByDescending(OutingEntity::startedAt) }
+    val recentlyUsedIds = remember(sortedOutings, visitsResult, links, placeById, placeVisitStore) { if (visitsResult is PlaceVisitLoadResult.Success) {
+        sortedOutings.asSequence().mapNotNull { outing ->
             placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt)
-        }.distinct().filter { it in placeById }.take(3)
-    } else emptyList()
-    val favoritePlaces = places.filter(PlaceEntry::isFavorite).sortedByDescending(PlaceEntry::createdAt).take(3)
-    val recentOutings = outings.sortedByDescending(OutingEntity::startedAt).take(3)
-    val completedCount = outings.count { it.status == OutingStatus.COMPLETED }
+        }.distinct().filter { it in placeById }.take(3).toList()
+    } else emptyList() }
+    val favoritePlaces = remember(places) { places.filter(PlaceEntry::isFavorite).sortedByDescending(PlaceEntry::createdAt).take(3) }
+    val recentOutings = remember(sortedOutings) { sortedOutings.take(3) }
+    val completedCount = remember(outings) { outings.count { it.status == OutingStatus.COMPLETED } }
     val activeSafetyPlan = (safetyResult as? SafetyLoadResult.Success)?.snapshot?.plans
         ?.filter { it.status == SafetyPlanStatus.ACTIVE }
         ?.minByOrNull { it.returnAt ?: Long.MAX_VALUE }
