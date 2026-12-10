@@ -1977,20 +1977,6 @@ private fun KnowledgeArticleBody(body: String, textScalePercent: Int) {
 }
 
 @Composable
-private fun KnowledgeNoImage(message: String, category: KnowledgeCategory? = null, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth().heightIn(min = 132.dp).padding(top = 6.dp),
-        shape = DikoraTokens.cardRadius,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-    ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(category?.let(::categoryIcon) ?: Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-            Text(message, modifier = Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
 private fun KnowledgeVerificationNotice(article: KnowledgeArticle) {
     val isVerified = article.sourceStatus == KnowledgeSourceStatus.VERIFIED
     val background = if (isVerified) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer
