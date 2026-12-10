@@ -456,6 +456,7 @@ private fun MainShell(
     var controlCenterModuleInfo by remember { mutableStateOf(ControlCenterModule.entries.map { ControlCenterModuleInfo(it, state = "Не проверено", detail = "Чтение выполняется при открытии центра управления.") }) }
     var controlCenterStoreStates by remember { mutableStateOf(listOf(ControlCenterStoreState("Локальные хранилища", "Не проверено", "Проверка выполняется при открытии центра управления."))) }
     var showAi by rememberSaveable { mutableStateOf(false) }
+    var returnToKnowledgeAfterAiTab by rememberSaveable { mutableStateOf(false) }
     var aiLaunchContext by rememberSaveable(stateSaver = AiLaunchContextSaver) { mutableStateOf(AiLaunchContext()) }
     var pendingAiQuestion by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingAiKnowledgeArticleId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -870,6 +871,8 @@ private fun MainShell(
             returnFromFieldChild()
         } else if (showAi) {
             showAi = false
+            if (returnToKnowledgeAfterAiTab) showKnowledge = true
+            returnToKnowledgeAfterAiTab = false
             aiLaunchContext = AiLaunchContext()
             pendingAiQuestion = null
             homeRefreshKey++
@@ -946,6 +949,7 @@ private fun MainShell(
                     aiSelected = showAi,
                     onOpenAi = {
                         if (!showAi) {
+                            returnToKnowledgeAfterAiTab = showKnowledge
                             showKnowledge = false
                             pendingSearchKnowledgeArticleId = null
                             pendingAiKnowledgeArticleId = null
@@ -955,6 +959,7 @@ private fun MainShell(
                         }
                     },
                     onSelectTab = { tab ->
+                        returnToKnowledgeAfterAiTab = false
                         showAi = false
                         aiLaunchContext = AiLaunchContext()
                         pendingAiQuestion = null
@@ -966,6 +971,7 @@ private fun MainShell(
                         selectTabFromShell(tab)
                     },
                     onOpenKnowledge = {
+                        returnToKnowledgeAfterAiTab = false
                         showAi = false
                         aiLaunchContext = AiLaunchContext()
                         pendingAiQuestion = null
@@ -1067,8 +1073,9 @@ private fun MainShell(
                     launchContext = aiLaunchContext,
                     initialQuestion = pendingAiQuestion,
                     onInitialQuestionConsumed = { pendingAiQuestion = null },
-                    onBack = { showAi = false; aiLaunchContext = AiLaunchContext(); pendingAiQuestion = null; if (returnToControlCenter || returnToOfflineCenter) returnToControlCenterNow() else homeRefreshKey++ },
+                    onBack = { showAi = false; if (returnToKnowledgeAfterAiTab) showKnowledge = true; returnToKnowledgeAfterAiTab = false; aiLaunchContext = AiLaunchContext(); pendingAiQuestion = null; if (returnToControlCenter || returnToOfflineCenter) returnToControlCenterNow() else homeRefreshKey++ },
                     onOpenSource = { source: AiSource ->
+                        returnToKnowledgeAfterAiTab = false
                         showAi = false
                         pendingAiQuestion = null
                         showGear = false; showPlanner = false; showKnowledge = false; showSafety = false; showWeather = false; showCommunity = false; showFeatureCatalog = false
