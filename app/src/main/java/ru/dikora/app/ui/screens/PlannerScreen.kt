@@ -866,7 +866,11 @@ private fun PlannerPlanDetailsDialog(
                                 ru.dikora.app.data.core.ReviewState.UNKNOWN -> "Нет подтверждения"
                                 ru.dikora.app.data.core.ReviewState.NOT_CONFIGURED -> "Не задано"
                             }
-                            PlannerDetailLine(label, status)
+                            ru.dikora.app.ui.theme.DikoraStatusPanel(label, status, when (state) {
+                                ru.dikora.app.data.core.ReviewState.READY -> ru.dikora.app.ui.theme.DikoraStatusTone.POSITIVE
+                                ru.dikora.app.data.core.ReviewState.ACTION_NEEDED -> ru.dikora.app.ui.theme.DikoraStatusTone.ATTENTION
+                                else -> ru.dikora.app.ui.theme.DikoraStatusTone.NEUTRAL
+                            })
                         }
                         Text("Это обзор заполненности данных, а не разрешение на выезд или оценка безопасности.", style = MaterialTheme.typography.labelSmall)
                     }
