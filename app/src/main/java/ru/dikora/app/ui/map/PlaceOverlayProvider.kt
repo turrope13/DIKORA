@@ -1,5 +1,6 @@
 package ru.dikora.app.ui.map
 
+import ru.dikora.app.data.CoordinateValidator
 import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceCoordinates
 import ru.dikora.app.data.PlaceEntry
@@ -49,6 +50,7 @@ object PlaceOverlayProvider {
         points: List<MapPlacePoint>,
         thresholdDegrees: Double = 0.0004
     ): List<MapPlaceCluster> {
+        require(thresholdDegrees.isFinite() && thresholdDegrees in 0.0..180.0)
         if (points.isEmpty()) return emptyList()
         val clusters = mutableListOf<MapPlaceCluster>()
         val unassigned = points.toMutableList()
@@ -60,19 +62,24 @@ object PlaceOverlayProvider {
             while (iterator.hasNext()) {
                 val candidate = iterator.next()
                 val dLat = Math.abs(candidate.coordinates.latitude - leader.coordinates.latitude)
-                val dLon = Math.abs(candidate.coordinates.longitude - leader.coordinates.longitude)
+                val dLon = Math.abs(wrappedLongitudeDelta(candidate.coordinates.longitude - leader.coordinates.longitude))
                 if (dLat <= thresholdDegrees && dLon <= thresholdDegrees) {
                     grouped.add(candidate)
                     iterator.remove()
                 }
             }
             val centerLat = grouped.map { it.coordinates.latitude }.average()
-            val centerLon = grouped.map { it.coordinates.longitude }.average()
+            val centerLon = wrappedLongitudeDelta(leader.coordinates.longitude + grouped.map {
+                wrappedLongitudeDelta(it.coordinates.longitude - leader.coordinates.longitude)
+            }.average())
             val clusterId = if (grouped.size == 1) leader.placeId else "cluster-${leader.placeId}-${grouped.size}"
             clusters.add(MapPlaceCluster(clusterId, PlaceCoordinates(centerLat, centerLon), grouped))
         }
         return clusters
     }
+
+    private fun wrappedLongitudeDelta(value: Double): Double =
+        ((value + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
 
     /** Returns RGB color integer for place category marker styling. */
     fun categoryColorRgb(category: PlaceCategory): Int = when (category) {
@@ -99,13 +106,16 @@ object PlaceOverlayProvider {
      * Works offline on all platforms without Android Location service dependency.
      */
     fun distanceMeters(from: PlaceCoordinates, to: PlaceCoordinates): Double {
+        if (!CoordinateValidator.isValid(from.latitude, from.longitude) ||
+            !CoordinateValidator.isValid(to.latitude, to.longitude)) return Double.NaN
         val r = 6371000.0 // Earth mean radius in meters
         val dLat = Math.toRadians(to.latitude - from.latitude)
         val dLon = Math.toRadians(to.longitude - from.longitude)
         val lat1 = Math.toRadians(from.latitude)
         val lat2 = Math.toRadians(to.latitude)
         val a = sin(dLat / 2).pow(2) + cos(lat1) * cos(lat2) * sin(dLon / 2).pow(2)
-        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        val bounded = a.coerceIn(0.0, 1.0)
+        val c = 2 * atan2(sqrt(bounded), sqrt(1 - bounded))
         return r * c
     }
 
