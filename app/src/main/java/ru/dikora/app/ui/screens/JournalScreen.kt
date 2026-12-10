@@ -122,6 +122,8 @@ import ru.dikora.app.data.gear.GearRepository
 import ru.dikora.app.data.journal.HuntOutcome
 import ru.dikora.app.data.journal.InternalJournalPhotoStore
 import ru.dikora.app.data.journal.JournalEventDraft
+import ru.dikora.app.data.journal.calculateJournalStatistics
+import ru.dikora.app.data.journal.calculateFishingAnalytics
 import ru.dikora.app.data.journal.JournalEventEntity
 import ru.dikora.app.data.journal.JournalEventType
 import ru.dikora.app.data.journal.JournalEventWithPhotos
@@ -737,6 +739,8 @@ private fun JournalAnalyticsScreen(
     val completed = outings.filter { it.status == OutingStatus.COMPLETED && it.completedAt != null && it.completedAt >= it.startedAt }
     val elapsedMillis = completed.mapNotNull { it.completedAt?.minus(it.startedAt) }
     val loadedEvents = analyticsEvents.orEmpty()
+    val journalStats = remember(outings, analyticsEvents) { calculateJournalStatistics(outings, loadedEvents, ZoneId.systemDefault()) }
+    val fishingStats = remember(outings, analyticsEvents) { calculateFishingAnalytics(outings, loadedEvents) }
     val fishingEvents = loadedEvents.filter { it.type == JournalEventType.FISHING_RESULT }
     val recordedFishCounts = fishingEvents.mapNotNull(JournalEventEntity::fishCount)
     val recordedFishWeights = fishingEvents.mapNotNull(JournalEventEntity::fishWeight)
@@ -847,6 +851,20 @@ private fun JournalAnalyticsScreen(
                             }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                }
+            }
+            item {
+                JournalAnalyticsCard(title = "Рыбалка · результативность и приманки") {
+                    Text("Завершённые рыбалки: ${fishingStats.completedOutings}")
+                    Text("С зарегистрированным уловом: ${fishingStats.outingsWithRecordedCatch}")
+                    Text("Явно указан нулевой улов: ${fishingStats.outingsWithExplicitZeroCatch}")
+                    Text("Результат неизвестен: ${fishingStats.outingsWithUnknownResult}")
+                    Text("Количество рыб по журналу: ${journalStats.recordedFishCount}")
+                    Text("Записей без корректного количества: ${journalStats.fishingResultsWithoutValidCount}")
+                    fishingStats.lures.take(10).forEach { lure ->
+                        Text("${lure.lure} · ${lure.recordedFish} шт. · ${lure.outingCount} выезд(ов)", style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Text("Статистика записей не доказывает эффективность приманки.", style = MaterialTheme.typography.bodySmall)
                 }
             }
             item {
