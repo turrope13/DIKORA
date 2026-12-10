@@ -86,6 +86,17 @@ interface MapBasemapProvider {
     )
 }
 
+/** Prefer a usable offline map; network rendering requires explicit permission. */
+internal fun selectMapBasemapProvider(
+    offline: MapBasemapProvider,
+    online: MapBasemapProvider?,
+    networkEnabled: Boolean
+): MapBasemapProvider = when {
+    offline.availability is MapBasemapAvailability.Available -> offline
+    networkEnabled && online != null && online.availability is MapBasemapAvailability.Available -> online
+    else -> offline
+}
+
 /** Scale bar overlay computing ground resolution from viewport latitude and zoom. */
 @Composable
 fun MapScaleBar(
