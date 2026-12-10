@@ -19,6 +19,15 @@ class HomePrioritiesTest {
         val actions = prioritizeHome(HomeContext(health, 5, listOf("a"), listOf("p"), listOf("p"), "p"))
         assertEquals(listOf(HomeAction.CHECK_SAFETY_SOURCE, HomeAction.CHECK_JOURNAL_SOURCE), actions.map { it.action })
     }
+    @Test fun outingCreationRequiresConfirmedEmptyJournal() {
+        assertEquals(HomeOutingMode.LOADING, homeOutingMode(WorkspaceState.LOADING, emptyList()))
+        assertEquals(HomeOutingMode.REVIEW, homeOutingMode(WorkspaceState.UNAVAILABLE, emptyList()))
+        assertEquals(HomeOutingMode.REVIEW, homeOutingMode(WorkspaceState.DEGRADED, listOf("a")))
+        assertEquals(HomeOutingMode.REVIEW, homeOutingMode(WorkspaceState.READY, listOf("a", "b")))
+        assertEquals(HomeOutingMode.RESUME, homeOutingMode(WorkspaceState.READY, listOf("a")))
+        assertEquals(HomeOutingMode.CREATE, homeOutingMode(WorkspaceState.READY, emptyList()))
+    }
+
     @Test fun emptyReadyPlannerOffersCreation() {
         assertEquals(HomeAction.CREATE_PLAN, prioritizeHome(HomeContext(ready, 0, emptyList(), emptyList(), emptyList(), null)).single().action)
     }

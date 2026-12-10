@@ -44,3 +44,14 @@ fun prioritizeHome(context: HomeContext): List<HomePriority> = buildList {
         }
     }
 }
+
+/** Only a confirmed empty journal permits starting a new outing from Home. */
+enum class HomeOutingMode { LOADING, REVIEW, RESUME, CREATE }
+
+fun homeOutingMode(state: WorkspaceState, activeIds: List<String>): HomeOutingMode = when {
+    state == WorkspaceState.LOADING -> HomeOutingMode.LOADING
+    state != WorkspaceState.READY -> HomeOutingMode.REVIEW
+    activeIds.distinct().size > 1 -> HomeOutingMode.REVIEW
+    activeIds.isNotEmpty() -> HomeOutingMode.RESUME
+    else -> HomeOutingMode.CREATE
+}
