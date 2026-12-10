@@ -12,6 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 enum class DikoraStatusTone { POSITIVE, ATTENTION, NEUTRAL, ERROR }
@@ -38,7 +41,9 @@ fun DikoraStatusPanel(title: String, subtitle: String, tone: DikoraStatusTone, m
         DikoraStatusTone.ERROR -> "Ошибка"
     }
     val largeText = LocalDensity.current.fontScale >= 1.3f
-    Surface(modifier = modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, color = background, contentColor = foreground) {
+    val statusModifier = if (tone == DikoraStatusTone.ERROR || tone == DikoraStatusTone.ATTENTION)
+        modifier.semantics { liveRegion = LiveRegionMode.Polite } else modifier
+    Surface(modifier = statusModifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, color = background, contentColor = foreground) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(icon, contentDescription = statusLabel, modifier = Modifier.size(if (largeText) 28.dp else 24.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
