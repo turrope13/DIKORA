@@ -435,22 +435,9 @@ fun HomeScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeading("Оперативная сводка")
-                    ru.dikora.app.ui.theme.DikoraStatusPanel(
-                        title = "Локальные источники: ${workspaceHealth.readyCount} из ${WorkspaceModule.entries.size}",
-                        subtitle = when {
-                            workspaceHealth.attentionModules.isNotEmpty() -> "Требуют внимания: " + workspaceHealth.attentionModules.joinToString { it.name }
-                            workspaceHealth.loadingCount > 0 -> "Загрузка: ${workspaceHealth.loadingCount}"
-                            else -> "Все источники доступны для чтения"
-                        },
-                        tone = when {
-                            workspaceHealth.attentionModules.isNotEmpty() -> ru.dikora.app.ui.theme.DikoraStatusTone.ATTENTION
-                            workspaceHealth.loadingCount > 0 -> ru.dikora.app.ui.theme.DikoraStatusTone.NEUTRAL
-                            else -> ru.dikora.app.ui.theme.DikoraStatusTone.POSITIVE
-                        }
-                    )
-                    LinearProgressIndicator(progress = { workspaceHealth.readyCount.toFloat() / WorkspaceModule.entries.size }, modifier = Modifier.fillMaxWidth())
-                    Text("Статус чтения локальных данных, не проверка целостности или доступности GPS.", style = MaterialTheme.typography.labelSmall)
+                    if (workspaceHealth.attentionModules.isNotEmpty()) {
+                        FeatureRow("Проверить локальные данные", "Некоторые источники требуют внимания", Icons.Rounded.Security) { onNavigate(AppTab.PROFILE) }
+                    }
 
                     SectionHeading("Что сделать сейчас")
                     homePriorities.forEach { priority ->
