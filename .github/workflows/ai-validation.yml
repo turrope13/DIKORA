@@ -1,6 +1,16 @@
 name: Android AI Validation — Tests and Lint (No APK)
 
 on:
+  push:
+    branches:
+      - dikora/improvements
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - '.github/workflows/ai-validation.yml'
   workflow_dispatch:
 
 permissions:
