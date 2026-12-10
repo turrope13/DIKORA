@@ -9,7 +9,7 @@ import re
 import time
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 from PIL import Image, ImageOps
 
@@ -17,20 +17,46 @@ LICENSES = {"CC0": "CC0-1.0", "CC BY 4.0": "CC-BY-4.0", "CC BY-SA 4.0": "CC-BY-S
             "CC BY 3.0": "CC-BY-3.0", "CC BY-SA 3.0": "CC-BY-SA-3.0"}
 USER_AGENT = "DIKORA-Knowledge/2 (github.com/turrope13/DIKORA)"
 
+def approved_url(url, host):
+    parsed = urlsplit(url)
+    return parsed.scheme == "https" and parsed.netloc == host
+
+class SameHostRedirect(HTTPRedirectHandler):
+    def __init__(self, host):
+        super().__init__()
+        self.host = host
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not approved_url(newurl, self.host):
+            raise ValueError("Перенаправление за пределы разрешённого сервера Wikimedia")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+def page_selector(row):
+    page_id = (row.get("pageId") or "").strip()
+    title = (row.get("fileTitle") or "").strip()
+    if bool(page_id) == bool(title):
+        raise ValueError("Укажи либо pageId, либо fileTitle")
+    if page_id:
+        if not re.fullmatch(r"[1-9][0-9]{0,15}", page_id):
+            raise ValueError("Некорректный pageId")
+        return {"pageids": page_id}
+    if not title.startswith("File:") or len(title) > 250 or any(c in title for c in "|\r\n"):
+        raise ValueError("Некорректное название файла Commons")
+    return {"titles": title}
+
 def fetch(url, host, cap, cache):
     path = cache / (hashlib.sha256(url.encode()).hexdigest() + ".download")
-    parsed = urlsplit(url)
-    if parsed.scheme != "https" or parsed.netloc != host:
+    if not approved_url(url, host):
         raise ValueError("Ожидался адрес Wikimedia по HTTPS")
     if path.exists():
         if path.stat().st_size > cap:
             raise ValueError("Размер сохранённого источника превышает предел")
         return path
+    opener = build_opener(SameHostRedirect(host))
     for attempt in range(3):
         try:
-            with urlopen(Request(url, headers={"User-Agent": USER_AGENT}), timeout=20) as response:
-                target = urlsplit(response.geturl())
-                if target.scheme != "https" or target.netloc != host:
+            with opener.open(Request(url, headers={"User-Agent": USER_AGENT}), timeout=20) as response:
+                if not approved_url(response.geturl(), host):
                     raise ValueError("Недопустимый конечный адрес")
                 data = response.read(cap + 1)
             if len(data) > cap:
@@ -45,11 +71,22 @@ def fetch(url, host, cap, cache):
             time.sleep(2 ** attempt)
 
 def prepare(row, output, cache):
-    page = str(int(row["pageId"]))
+    selector = page_selector(row)
+    if row.get("role") not in {"cover", "gallery"} or row.get("reviewed") not in {"yes", "no"}:
+        raise ValueError("Некорректная роль или отметка проверки")
     url = "https://commons.wikimedia.org/w/api.php?" + urlencode(
-        dict(action="query", pageids=page, prop="imageinfo", iiprop="url|extmetadata|mime", format="json"))
+        dict(action="query", **selector, prop="imageinfo", iiprop="url|extmetadata|mime", format="json"))
     payload = json.loads(fetch(url, "commons.wikimedia.org", 500_000, cache).read_bytes())
-    node = payload["query"]["pages"][page]
+    pages = payload["query"]["pages"]
+    if len(pages) != 1:
+        raise ValueError("Источник не разрешился в единственный файл")
+    page, node = next(iter(pages.items()))
+    if not re.fullmatch(r"[1-9][0-9]{0,15}", page) or node.get("ns") != 6 or "missing" in node:
+        raise ValueError("Файл Commons не найден")
+    if selector.get("pageids") and page != selector["pageids"]:
+        raise ValueError("Получен другой pageId")
+    if selector.get("titles") and node.get("title", "").replace("_", " ") != selector["titles"].replace("_", " "):
+        raise ValueError("Получено другое название файла")
     image = node["imageinfo"][0]
     meta = image["extmetadata"]
     if image.get("mime") not in {"image/jpeg", "image/png", "image/webp"}:
@@ -60,6 +97,10 @@ def prepare(row, output, cache):
     author = html.unescape(re.sub("<[^>]+>", "", meta["Artist"]["value"])).strip()
     if not author:
         raise ValueError("Автор не указан")
+    if row.get("expectedLicense") and license_code != row["expectedLicense"]:
+        raise ValueError("Лицензия изменилась: требуется повторная проверка")
+    if row.get("expectedAuthor") and author != row["expectedAuthor"]:
+        raise ValueError("Авторство изменилось: требуется повторная проверка")
     source = image["url"].split("?")[0]
     original = fetch(source, "upload.wikimedia.org", 16_000_000, cache)
     name = f"commons-{page}.webp"
@@ -88,7 +129,8 @@ def main():
             try:
                 success.append(prepare(row, args.output, cache))
             except Exception as exc:
-                errors.append({"pageId": row.get("pageId"), "reason": str(exc)})
+                errors.append({"articleId": row.get("articleId"), "pageId": row.get("pageId"),
+                               "fileTitle": row.get("fileTitle"), "reason": str(exc)})
     (args.output / "manifest.json").write_text(json.dumps(success, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (args.output / "errors.json").write_text(json.dumps(errors, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Фото в очереди: {len(success)}. Ошибки: {len(errors)}.")
