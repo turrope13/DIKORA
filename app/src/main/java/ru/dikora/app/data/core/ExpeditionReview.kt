@@ -58,8 +58,13 @@ fun reviewEquipmentReferences(
     selectedItemIds: Collection<String>, availableItemIds: Collection<String>,
     prepared: Boolean?
 ): Boolean? {
-    val kitCounts = availableKitIds.groupingBy { it }.eachCount()
-    val itemCounts = availableItemIds.groupingBy { it }.eachCount()
-    if (selectedKitIds.any { kitCounts[it] != 1 } || selectedItemIds.any { itemCounts[it] != 1 }) return false
+    if (unresolvedReferenceIds(selectedKitIds, availableKitIds).isNotEmpty() ||
+        unresolvedReferenceIds(selectedItemIds, availableItemIds).isNotEmpty()) return false
     return prepared
+}
+
+/** Distinct selected IDs that do not resolve to exactly one available record. */
+fun unresolvedReferenceIds(selected: Collection<String>, available: Collection<String>): Set<String> {
+    val counts = available.groupingBy { it }.eachCount()
+    return selected.filterTo(linkedSetOf()) { counts[it] != 1 }
 }
