@@ -60,6 +60,53 @@ class RestoreOperationJournalTest {
         assertThrows(IOException::class.java) { journal.begin() }
     }
 
+    @Test fun interruptedPreparationCanBeExplicitlyAbortedWithoutDeletingOtherFiles() {
+        for (prepared in listOf(false, true)) {
+            val directory = folder.newFolder()
+            val unrelated = File(directory, "user-data.txt").apply { writeText("keep") }
+            val journal = RestoreOperationJournal(directory)
+            val original = journal.begin()
+            val expected = if (prepared) journal.transition(original, RestoreJournalPhase.PREPARED) else original
+            val assessment = RestoreStartupPolicy.inspect(journal)
+            assertEquals(RestoreStartupDecision.PREPARATION_INTERRUPTED, assessment.decision)
+            assertEquals(expected, assessment.record)
+            val aborted = RestoreStartupPolicy.abortInterruptedPreparation(journal, assessment)
+            assertEquals(RestoreJournalPhase.ABORTED, aborted.state)
+            assertEquals(expected.id, aborted.id)
+            assertEquals(aborted, journal.read())
+            assertEquals("keep", unrelated.readText())
+            assertEquals(RestoreStartupDecision.NO_PENDING_OPERATION, RestoreStartupPolicy.assess(journal))
+        }
+    }
+
+    @Test fun staleStartupAssessmentCannotAbortApplyingOperation() {
+        val journal = RestoreOperationJournal(folder.root)
+        val prepared = journal.transition(journal.begin(), RestoreJournalPhase.PREPARED)
+        val assessment = RestoreStartupPolicy.inspect(journal)
+        val applying = journal.transition(prepared, RestoreJournalPhase.APPLYING)
+        assertThrows(IllegalStateException::class.java) {
+            RestoreStartupPolicy.abortInterruptedPreparation(journal, assessment)
+        }
+        assertEquals(applying, journal.read())
+        assertEquals(RestoreStartupDecision.RECOVERY_REQUIRED, RestoreStartupPolicy.assess(journal))
+    }
+
+    @Test fun recoveryAndUnreadableJournalNeverAuthorizePreparationAbort() {
+        val journal = RestoreOperationJournal(folder.root)
+        val prepared = journal.transition(journal.begin(), RestoreJournalPhase.PREPARED)
+        val applying = journal.transition(prepared, RestoreJournalPhase.APPLYING)
+        assertThrows(IllegalArgumentException::class.java) {
+            RestoreStartupPolicy.abortInterruptedPreparation(journal, RestoreStartupPolicy.inspect(journal))
+        }
+        assertEquals(applying, journal.read())
+        val file = File(folder.root, "restore-operation.state")
+        file.writeText("broken")
+        assertThrows(IllegalArgumentException::class.java) {
+            RestoreStartupPolicy.abortInterruptedPreparation(journal, RestoreStartupPolicy.inspect(journal))
+        }
+        assertEquals("broken", file.readText())
+    }
+
     @Test fun terminalOperationAllowsNewIdentifier() {
         val journal = RestoreOperationJournal(folder.root)
         val initial = journal.begin()

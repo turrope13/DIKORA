@@ -11,9 +11,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.dikora.app.data.backup.RestoreOperationJournal
 import ru.dikora.app.data.backup.RestoreStartupDecision
+import ru.dikora.app.data.backup.RestoreStartupAssessment
 import ru.dikora.app.data.backup.RestoreStartupPolicy
 import ru.dikora.app.ui.theme.DikoraTheme
 
@@ -22,12 +25,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            var decision by remember { mutableStateOf<RestoreStartupDecision?>(null) }
+            val scope = rememberCoroutineScope()
+            var assessment by remember { mutableStateOf<RestoreStartupAssessment?>(null) }
+            val decision = assessment?.decision
             var attempt by remember { mutableIntStateOf(0) }
+            var aborting by remember { mutableStateOf(false) }
+            var recoveryError by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(attempt) {
-                decision = null
-                decision = withContext(Dispatchers.IO) {
-                    RestoreStartupPolicy.assess(RestoreOperationJournal(applicationContext.filesDir))
+                assessment = null
+                assessment = withContext(Dispatchers.IO) {
+                    RestoreStartupPolicy.inspect(RestoreOperationJournal(applicationContext.filesDir))
                 }
             }
             if (decision == RestoreStartupDecision.NO_PENDING_OPERATION) {
@@ -53,9 +60,39 @@ class MainActivity : ComponentActivity() {
                                     else -> "Не удалось прочитать журнал восстановления."
                                 })
                                 Spacer(Modifier.height(12.dp))
-                                Text("Обычный запуск приостановлен. Данные не удалены этим экраном. Автоматический откат пока недоступен.")
+                                Text(if (decision == RestoreStartupDecision.PREPARATION_INTERRUPTED)
+                                    "Можно отменить подготовку, если её состояние не изменилось. Файлы и записи пользователя не будут удалены."
+                                else "Обычный запуск приостановлен. Данные не удалены этим экраном. Автоматический откат пока недоступен.")
+                                recoveryError?.let {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(it, color = MaterialTheme.colorScheme.error)
+                                }
                                 Spacer(Modifier.height(20.dp))
-                                Button(onClick = { attempt++ }) { Text("Повторить проверку") }
+                                if (decision == RestoreStartupDecision.PREPARATION_INTERRUPTED) {
+                                    Button(enabled = !aborting, onClick = {
+                                        val observed = assessment ?: return@Button
+                                        aborting = true
+                                        recoveryError = null
+                                        scope.launch {
+                                            try {
+                                                withContext(Dispatchers.IO) {
+                                                    RestoreStartupPolicy.abortInterruptedPreparation(
+                                                        RestoreOperationJournal(applicationContext.filesDir), observed)
+                                                }
+                                                attempt++
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                recoveryError = "Отмена не подтверждена. Состояние могло измениться. Повтори проверку."
+                                                attempt++
+                                            } finally {
+                                                aborting = false
+                                            }
+                                        }
+                                    }) { Text(if (aborting) "Проверка…" else "Отменить подготовку") }
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                OutlinedButton(enabled = !aborting, onClick = { recoveryError = null; attempt++ }) { Text("Повторить проверку") }
                             }
                         }
                     }
