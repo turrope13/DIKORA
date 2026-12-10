@@ -426,6 +426,7 @@ private fun MainShell(
     var journalDestinationId by rememberSaveable { mutableStateOf<String?>(null) }
     var showGear by rememberSaveable { mutableStateOf(false) }
     var showPlanner by rememberSaveable { mutableStateOf(false) }
+    val knowledgeTabState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var showKnowledge by rememberSaveable { mutableStateOf(false) }
     var showSafety by rememberSaveable { mutableStateOf(false) }
     var showWeather by rememberSaveable { mutableStateOf(false) }
@@ -1330,6 +1331,9 @@ private fun MainShell(
                 )
             }
         } else if (showKnowledge) {
+            val standaloneKnowledge = !returnToPlannerAfterKnowledge && !returnToFieldAfterModule && !returnToControlCenter && !returnToOfflineCenter && !showGlobalSearch
+            val knowledgeStateKey = if (standaloneKnowledge) "knowledge-tab" else "knowledge-context"
+            knowledgeTabState.SaveableStateProvider(knowledgeStateKey) {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 KnowledgeScreen(
                     repository = knowledgeRepository,
@@ -1337,6 +1341,7 @@ private fun MainShell(
                     pendingCreateRetry = collectionCreateRetry,
                     onPendingCreateRetryChange = onCollectionCreateRetryChange,
                     onBack = {
+                        if (!standaloneKnowledge) knowledgeTabState.removeState(knowledgeStateKey)
                         showKnowledge = false
                         pendingSearchKnowledgeArticleId = null
                         if (returnToControlCenter || returnToOfflineCenter) {
@@ -1367,6 +1372,7 @@ private fun MainShell(
                     },
                     recordInitialArticleView = pendingSearchKnowledgeArticleId == null
                 )
+            }
             }
         } else if (showSafety) {
             Box(Modifier.fillMaxSize().padding(padding)) {
