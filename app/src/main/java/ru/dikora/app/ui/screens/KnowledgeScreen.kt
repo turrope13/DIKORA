@@ -49,7 +49,7 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Terrain
@@ -1972,7 +1972,7 @@ private fun KnowledgeNoImage(message: String, category: KnowledgeCategory? = nul
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
     ) {
         Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(category?.let(::categoryIcon) ?: Icons.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
+            Icon(category?.let(::categoryIcon) ?: Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
             Text(message, modifier = Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -2042,7 +2042,7 @@ private fun KnowledgeEmptyState(title: String) {
                 contentDescription = "База знаний",
                 modifier = Modifier.fillMaxWidth().height(110.dp),
                 shape = DikoraTokens.subtleRadius,
-                fallbackIcon = Icons.Rounded.MenuBook
+                fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook
             )
             Spacer(Modifier.height(8.dp))
             Text(title, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -2062,7 +2062,7 @@ private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         contentScale = ContentScale.Crop,
         shape = DikoraTokens.subtleRadius,
-        fallbackIcon = Icons.Rounded.MenuBook
+        fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook
     )
 }
 
@@ -2078,7 +2078,7 @@ private fun categoryIcon(category: KnowledgeCategory): ImageVector = when (categ
     KnowledgeCategory.REPTILES -> Icons.Rounded.Search
     KnowledgeCategory.TRACKS -> Icons.Rounded.Search
     KnowledgeCategory.GEAR -> Icons.Rounded.Build
-    KnowledgeCategory.GUIDES -> Icons.Rounded.MenuBook
+    KnowledgeCategory.GUIDES -> Icons.AutoMirrored.Rounded.MenuBook
     KnowledgeCategory.SEASONAL -> Icons.Rounded.CalendarMonth
     KnowledgeCategory.SAFETY, KnowledgeCategory.REGULATIONS -> Icons.Rounded.Info
 }
@@ -2124,7 +2124,7 @@ private fun KnowledgeGallery(articleId: String, title: String, primary: String) 
         modifier = Modifier.fillMaxWidth().height(300.dp).clickable { selected = 0; expanded = true },
         contentScale = ContentScale.Crop,
         shape = RoundedCornerShape(24.dp),
-        fallbackIcon = Icons.Rounded.MenuBook
+        fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook
     )
     TextButton(onClick = { selected = 0; expanded = true }) { Text("Фотографии · ${photos.size}") }
     PhotoAttribution(photos.first())
@@ -2153,7 +2153,7 @@ private fun KnowledgeGallery(articleId: String, title: String, primary: String) 
                                 translationX = translation.x
                                 translationY = translation.y
                             }, contentScale = ContentScale.Fit,
-                            fallbackIcon = Icons.Rounded.MenuBook, shape = DikoraTokens.subtleRadius
+                            fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook, shape = DikoraTokens.subtleRadius
                         )
                     }
                 }
