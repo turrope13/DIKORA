@@ -133,19 +133,23 @@ fun searchKnowledge(
     val terms = normalized.split(Regex("\\s+")).filter { it.isNotBlank() }.distinct()
     val normalizedRegion = normalize(regionQuery)
     val normalizedSeason = normalize(seasonQuery)
-    val alphabetical = compareBy<KnowledgeEntry> { it.article.category.ordinal }
-        .thenBy { normalize(it.article.title) }.thenBy { it.article.id }
-    fun score(entry: KnowledgeEntry): Int {
+    data class Ranked(val entry: KnowledgeEntry, val normalizedTitle: String, val score: Int)
+    fun score(entry: KnowledgeEntry, title: String): Int {
         val article = entry.article
-        val title = normalize(article.title)
-        val fields = listOf(article.id, article.category.label, article.category.materialType().label,
-            article.scientificName.orEmpty(), article.summary, article.body, article.regionalNotes, article.seasonalNotes,
-            article.sourceTitle, article.sourceUrl.orEmpty(), article.sourceStatus.label, entry.personal.note).map(::normalize)
-        if (!terms.all { term -> title.contains(term) || fields.any { it.contains(term) } }) return -1
+        if (!terms.all { title.contains(it) }) {
+            val fields = buildList {
+                addAll(listOf(article.id, article.category.label, article.category.materialType().label,
+                    article.scientificName.orEmpty(), article.summary, article.body, article.regionalNotes, article.seasonalNotes,
+                    article.sourceTitle, article.sourceUrl.orEmpty(), article.sourceStatus.label, entry.personal.note))
+                addAll(article.subjects)
+                if (!article.isArchived) addAll(article.regions.map { it.label })
+            }.map(::normalize)
+            if (!terms.all { term -> title.contains(term) || fields.any { it.contains(term) } }) return -1
+        }
         return (if (title == normalized) 1000 else if (title.startsWith(normalized)) 500 else if (title.contains(normalized)) 250 else 0) +
             terms.count { title.contains(it) } * 20
     }
-    return entries.asSequence()
+    val ranked = entries.asSequence()
         .onEach { checkCancellation() }
         .filter { region == null || (!it.article.isArchived && region in it.article.regions) }
         .filter { !withPhoto || it.article.imageAssetPath != null }
@@ -155,14 +159,23 @@ fun searchKnowledge(
         .filter { !favoritesOnly || it.personal.isFavorite }
         .filter { !offlineOnly || it.personal.isSavedOffline }
         .filter { normalizedRegion.isBlank() || normalize(it.article.regionalNotes).contains(normalizedRegion) ||
-            it.article.subjects.any { subject -> normalize(subject).contains(normalizedRegion) } }
+            it.article.subjects.any { subject -> normalize(subject).contains(normalizedRegion) } ||
+            (!it.article.isArchived && it.article.regions.any { region -> normalize(region.label).contains(normalizedRegion) }) }
         .filter { normalizedSeason.isBlank() || normalize(it.article.seasonalNotes).contains(normalizedSeason) }
-        .map { it to if (terms.isEmpty()) 0 else score(it) }
-        .filter { it.second >= 0 }
-        .sortedWith(compareByDescending<Pair<KnowledgeEntry, Int>> { it.second }
-            .thenComparator { a, b -> alphabetical.compare(a.first, b.first) })
-        .map { it.first }
+        .map { entry ->
+            val title = normalize(entry.article.title)
+            Ranked(entry, title, if (terms.isEmpty()) 0 else score(entry, title))
+        }
+        .filter { it.score >= 0 }
         .toList()
+    checkCancellation()
+    val ordering = compareByDescending<Ranked> { it.score }
+        .thenBy { it.entry.article.category.ordinal }
+        .thenBy { it.normalizedTitle }.thenBy { it.entry.article.id }
+    return ranked.sortedWith { left, right ->
+        checkCancellation()
+        ordering.compare(left, right)
+    }.map { it.entry }
 }
 
 fun recentKnowledge(entries: List<KnowledgeEntry>, limit: Int = 10): List<KnowledgeEntry> =
