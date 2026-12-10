@@ -158,6 +158,23 @@ fun DikoraModuleHeader(title: String, subtitle: String, icon: ImageVector, onBac
     }
 }
 
+/** Compact photographic module header; controls remain outside the image. */
+@Composable
+fun DikoraExpeditionHeader(title: String, subtitle: String, icon: ImageVector, assetPath: String, onBack: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        DikoraModuleHeader(title, subtitle, icon, onBack)
+        Box(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 6.dp).clip(RoundedCornerShape(20.dp))) {
+            DikoraAssetImage(assetPath = assetPath, contentDescription = null,
+                modifier = Modifier.fillMaxWidth().height(104.dp), shape = RoundedCornerShape(20.dp))
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xD9173B2A), Color(0x33173B2A)))))
+            Row(Modifier.align(Alignment.CenterStart).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DikoraNatureMark(Modifier.size(44.dp), Color.White)
+                Text("DIKORA", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+    }
+}
+
 @Composable
 fun DikoraPageHeading(title: String, subtitle: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(top = DikoraTokens.spaceLarge, bottom = DikoraTokens.spaceMedium)) {

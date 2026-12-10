@@ -1,7 +1,7 @@
 package ru.dikora.app.ui.screens
 
 import ru.dikora.app.ui.theme.DikoraTokens
-import ru.dikora.app.ui.theme.DikoraModuleHeader
+import ru.dikora.app.ui.theme.DikoraExpeditionHeader
 import ru.dikora.app.ui.theme.DikoraSearchField
 import ru.dikora.app.ui.theme.DikoraIllustratedEmptyState
 
@@ -392,8 +392,9 @@ fun PlannerScreen(
     val selectedPlan = currentPlans.singleOrNull { it.id == selectedPlanId }
 
     Column(Modifier.fillMaxSize()) {
-        DikoraModuleHeader(
-            title = "DIKORA PLANNER",
+        DikoraExpeditionHeader(
+            title = "Планировщик",
+            assetPath = "images/planner_hero.jpg",
             subtitle = "Планы поездок и подготовка",
             icon = Icons.Rounded.CalendarMonth,
             onBack = onBack

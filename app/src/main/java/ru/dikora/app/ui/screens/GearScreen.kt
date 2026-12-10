@@ -1,7 +1,7 @@
 package ru.dikora.app.ui.screens
 
 import ru.dikora.app.ui.theme.DikoraTokens
-import ru.dikora.app.ui.theme.DikoraModuleHeader
+import ru.dikora.app.ui.theme.DikoraExpeditionHeader
 import ru.dikora.app.ui.theme.DikoraSearchField
 import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraErrorState
@@ -268,8 +268,9 @@ fun GearScreen(
     val visibleItems = filteredItems.filter { !recentlyAddedOnly || it.createdAt >= recentThreshold }
 
     Column(Modifier.fillMaxSize()) {
-        DikoraModuleHeader(
-            title = "DIKORA GEAR",
+        DikoraExpeditionHeader(
+            title = "Снаряжение",
+            assetPath = "images/gear_hero.jpg",
             subtitle = "Личный каталог снаряжения",
             icon = Icons.Rounded.Build,
             onBack = onBack

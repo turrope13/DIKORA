@@ -1,7 +1,7 @@
 package ru.dikora.app.ui.screens
 
 import ru.dikora.app.ui.theme.DikoraTokens
-import ru.dikora.app.ui.theme.DikoraModuleHeader
+import ru.dikora.app.ui.theme.DikoraExpeditionHeader
 import ru.dikora.app.ui.theme.DikoraConfirmationDialog
 import ru.dikora.app.ui.theme.DikoraInputField
 import ru.dikora.app.ui.theme.DikoraLoadingState
@@ -200,8 +200,9 @@ fun SafetyScreen(
     BackHandler(enabled = true) { onBack() }
 
     Column(Modifier.fillMaxSize()) {
-        DikoraModuleHeader(
-            title = "DIKORA SAFETY",
+        DikoraExpeditionHeader(
+            title = "Безопасность",
+            assetPath = "images/safety_hero.jpg",
             subtitle = "Личная безопасность · хранится на устройстве",
             icon = Icons.Rounded.Security,
             onBack = onBack

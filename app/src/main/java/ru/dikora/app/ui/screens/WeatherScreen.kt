@@ -100,7 +100,7 @@ import ru.dikora.app.data.weather.WeatherSnapshot
 import ru.dikora.app.data.weather.WeatherWriteResult
 import ru.dikora.app.ui.theme.DikoraErrorState
 import ru.dikora.app.ui.theme.DikoraLoadingState
-import ru.dikora.app.ui.theme.DikoraModuleHeader
+import ru.dikora.app.ui.theme.DikoraExpeditionHeader
 import ru.dikora.app.ui.theme.DikoraTokens
 import ru.dikora.app.ui.theme.DikoraIllustratedEmptyState
 import ru.dikora.app.ui.theme.DikoraSecondaryButton
@@ -282,8 +282,9 @@ fun WeatherScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        DikoraModuleHeader(
-            title = "DIKORA WEATHER",
+        DikoraExpeditionHeader(
+            title = "Погода",
+            assetPath = "images/weather_hero.jpg",
             subtitle = "Погода и личные наблюдения · локально",
             icon = Icons.Rounded.Cloud,
             onBack = onBack
