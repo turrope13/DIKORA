@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.dikora.app.data.PlaceEntry
@@ -42,8 +44,13 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                         val output = context.contentResolver.openOutputStream(uri, "wt")
                             ?: throw IllegalStateException("Не удалось открыть файл для записи")
                         output.use { it.write(bytes); it.flush() }
+                        val operationContext = currentCoroutineContext()
+                        val observed = context.contentResolver.openInputStream(uri)?.use {
+                            readRouteDocument(it) { operationContext.ensureActive() }
+                        } ?: error("Не удалось открыть записанный файл для проверки")
+                        check(observed.contentEquals(bytes)) { "Контрольное чтение не подтвердило экспорт." }
                     }
-                    exportMessage = "Файл маршрутов записан"
+                    exportMessage = "Файл маршрутов записан и проверен контрольным чтением"
                     error = null
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { error = e.message ?: "Ошибка экспорта"; exportMessage = null }
@@ -61,16 +68,9 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
             scope.launch {
                 try {
                     val snapshot = withContext(Dispatchers.IO) {
+                        val operationContext = currentCoroutineContext()
                         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-                            val out = java.io.ByteArrayOutputStream()
-                            val buffer = ByteArray(8192)
-                            while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                require(out.size() + n <= 4 * 1024 * 1024) { "Файл слишком большой" }
-                                out.write(buffer, 0, n)
-                            }
-                            out.toByteArray()
+                            readRouteDocument(input) { operationContext.ensureActive() }
                         } ?: throw IllegalStateException("Не удалось открыть файл")
                         val decoded = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
                         val root = org.json.JSONObject(decoded)
@@ -182,7 +182,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
     }
     pendingDelete?.let { route ->
         AlertDialog(onDismissRequest = { if (!busy) pendingDelete = null }, title = { Text("Удалить маршрут?") },
-            text = { Text(route.title + " · сохранённые места MAP не удаляются.") },
+            text = { Text(route.title + " · сохранённые места MAP не удаляются. Если маршрут связан с планами, сначала убери связи в планировщике.") },
             confirmButton = { TextButton(enabled = !busy, onClick = {
                 busy = true
                 scope.launch {

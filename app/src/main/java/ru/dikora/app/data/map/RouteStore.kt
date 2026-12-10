@@ -19,6 +19,8 @@ data class RouteImportPreview(
 
 data class RouteIntegrityReport(val routes: Int, val incompleteRoutes: Int, val links: Int, val danglingRouteLinks: Int, val missingPlanLinks: Int? = null)
 
+data class PlanRouteSnapshot(val routes: List<SavedRoute>, val linkedRouteId: String?)
+
 class RouteStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
 
@@ -36,11 +38,34 @@ class RouteStore(context: Context) {
     }
 
     fun delete(id: String): Result<Unit> = synchronized(lock) {
-        runCatching { write(read().filterNot { it.id == id }) }
+        runCatching {
+            val routes = read()
+            val links = readLinks()
+            require(links.keys().asSequence().none { links.getString(it) == id }) {
+                "Маршрут связан с планами. Сначала убери связи в планировщике."
+            }
+            write(routes.filterNot { it.id == id })
+        }
     }
 
     fun linkedRouteId(planId: String): Result<String?> = synchronized(lock) {
         runCatching { prefs.getString("plan_route:" + planId, null) }
+    }
+
+    fun loadForPlan(planId: String): Result<PlanRouteSnapshot> = synchronized(lock) {
+        runCatching {
+            require(planId.isNotBlank())
+            PlanRouteSnapshot(read(), prefs.getString("plan_route:" + planId, null))
+        }
+    }
+
+    fun changePlanLink(planId: String, expectedRouteId: String?, routeId: String?): Result<PlanRouteSnapshot> = synchronized(lock) {
+        runCatching {
+            val current = loadForPlan(planId).getOrThrow()
+            check(current.linkedRouteId == expectedRouteId) { "Связь уже изменилась. Обнови данные планировщика." }
+            linkPlan(planId, routeId).getOrThrow()
+            loadForPlan(planId).getOrThrow()
+        }
     }
 
     fun linkPlan(planId: String, routeId: String?): Result<Unit> = synchronized(lock) {
