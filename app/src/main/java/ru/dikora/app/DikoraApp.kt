@@ -903,6 +903,14 @@ private fun MainShell(
             onSelectTab(AppTab.HOME)
         }
     }
+    val contextualKnowledge = returnToPlannerAfterKnowledge || returnToFieldAfterModule ||
+        returnToControlCenter || returnToOfflineCenter || showGlobalSearch ||
+        returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
+    androidx.compose.runtime.LaunchedEffect(showKnowledge, contextualKnowledge) {
+        if (!showKnowledge || !contextualKnowledge) {
+            knowledgeTabState.removeState("knowledge-context")
+        }
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
@@ -913,9 +921,6 @@ private fun MainShell(
             }
         },
         bottomBar = {
-            val contextualKnowledge = returnToPlannerAfterKnowledge || returnToFieldAfterModule ||
-                returnToControlCenter || returnToOfflineCenter || showGlobalSearch ||
-                returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
             if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showAi && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter && (!showKnowledge || !contextualKnowledge)) {
                 ru.dikora.app.ui.theme.DikoraBottomNavigation(
                     selectedTab = selectedTab,
@@ -1331,8 +1336,7 @@ private fun MainShell(
                 )
             }
         } else if (showKnowledge) {
-            val standaloneKnowledge = !returnToPlannerAfterKnowledge && !returnToFieldAfterModule && !returnToControlCenter && !returnToOfflineCenter && !showGlobalSearch &&
-                !returnToGlobalSearchFromJournal && !returnToGlobalSearchFromPlace
+            val standaloneKnowledge = !contextualKnowledge
             val knowledgeStateKey = if (standaloneKnowledge) "knowledge-tab" else "knowledge-context"
             knowledgeTabState.SaveableStateProvider(knowledgeStateKey) {
             Box(Modifier.fillMaxSize().padding(padding)) {
@@ -1345,6 +1349,7 @@ private fun MainShell(
                         if (!standaloneKnowledge) knowledgeTabState.removeState(knowledgeStateKey)
                         showKnowledge = false
                         pendingSearchKnowledgeArticleId = null
+                        pendingAiKnowledgeArticleId = null
                         if (returnToControlCenter || returnToOfflineCenter) {
                             returnToControlCenterNow()
                         } else if (returnToFieldAfterModule) {
