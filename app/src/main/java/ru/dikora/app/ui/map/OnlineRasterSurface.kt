@@ -2,7 +2,7 @@ package ru.dikora.app.ui.map
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +43,7 @@ internal fun OnlineRasterSurface(
         mutableStateOf(OnlineMapProjection.project(latitude, longitude, z))
     }
     val latestCallback by rememberUpdatedState(onCenterChanged)
+    val latestZoom by rememberUpdatedState(onZoomChanged)
     val latestPoints by rememberUpdatedState(points)
     val latestSelection by rememberUpdatedState(onPlaceSelected)
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -91,14 +92,18 @@ internal fun OnlineRasterSurface(
                     ?.let { latestSelection(it.first.placeId) }
             }
         }.pointerInput(z) {
-            detectDragGestures(onDragEnd = {
-                val location = OnlineMapProjection.unproject(center, z)
-                latestCallback(location.latitude, location.longitude)
-            }) { change, amount ->
-                change.consume()
+            var accumulatedZoom = 1f
+            detectTransformGestures(panZoomLock = true) { _, pan, zoomChange, _ ->
                 val location = OnlineMapProjection.unproject(
-                    OnlineMapProjection.Pixel(center.x - amount.x, center.y - amount.y), z)
+                    OnlineMapProjection.Pixel(center.x - pan.x, center.y - pan.y), z)
                 center = OnlineMapProjection.project(location.latitude, location.longitude, z)
+                latestCallback(location.latitude, location.longitude)
+                accumulatedZoom *= zoomChange
+                if (accumulatedZoom >= 1.6f || accumulatedZoom <= 0.625f) {
+                    val next = (z + if (accumulatedZoom >= 1.6f) 1 else -1).coerceIn(0, 19)
+                    accumulatedZoom = 1f
+                    if (next != z) latestZoom(next)
+                }
             }
         }) {
             drawRect(background)
