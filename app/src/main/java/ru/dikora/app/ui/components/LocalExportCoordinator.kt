@@ -35,6 +35,7 @@ import ru.dikora.app.data.export.PreparedDikoraExport
 import ru.dikora.app.data.export.SafExportOutcome
 import org.json.JSONObject
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal const val EXPORT_PRIVACY_WARNING =
@@ -59,7 +60,9 @@ class ExportRequestGate(
 
     fun begin(request: LocalExportRequest): String? = synchronized(lock) {
         if (activeToken != null) return@synchronized null
-        val token = request.encode()
+        // A locator is not an operation identity: repeating the same export must not let
+        // a delayed completion from the previous request release this gate.
+        val token = JSONObject(request.encode()).put("operationId", UUID.randomUUID().toString()).toString()
         activeToken = token
         confirmationAccepted = false
         pickerLaunched = false
@@ -167,28 +170,20 @@ fun LocalExportCoordinatorHost(
                 }
             }
             token == null || !gate.markResultReceived(token, uri.toString()) -> {
-                // A duplicate callback for the same claimed URI must not delete the active export target.
+                // An unmatched or late callback provides no proof of ownership. It may
+                // point to a successful previous export or another user document.
                 if (token == null || !gate.isClaimedResult(token, uri.toString())) {
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        val deleted = withContext(NonCancellable + Dispatchers.IO) { deleteCurrentDocument(context, uri) }
-                        Toast.makeText(context, if (deleted) {
-                            "Получен несвязанный документ; он удалён."
-                        } else {
-                            "Получен несвязанный документ; он мог остаться и требует ручного удаления."
-                        }, Toast.LENGTH_LONG).show()
-                    }
+                    Toast.makeText(context, "Получен несвязанный документ. Он не изменён; проверь файл вручную.", Toast.LENGTH_LONG).show()
                 }
             }
             request == null || confirmed == null -> {
                 val claimedToken = requireNotNull(token)
                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
-                        val deleted = withContext(NonCancellable + Dispatchers.IO) { deleteCurrentDocument(context, uri) }
-                        Toast.makeText(context, if (deleted) {
-                            "Подтверждение экспорта не восстановлено; документ удалён. Повтори экспорт."
-                        } else {
-                            "Подтверждение экспорта не восстановлено; документ мог остаться и требует ручного удаления. Повтори экспорт."
-                        }, Toast.LENGTH_LONG).show()
+                        // A restored locator alone is not consent to write or delete a document.
+                        Toast.makeText(context,
+                            "Подтверждение экспорта не восстановлено. Документ не изменён; проверь его вручную и повтори экспорт.",
+                            Toast.LENGTH_LONG).show()
                     } finally {
                         confirmedExport = null
                         gate.complete(claimedToken)
@@ -207,7 +202,7 @@ fun LocalExportCoordinatorHost(
                                 "Подтверждённая запись не совпадает с locator; экспорт остановлен."
                             }
                             exportJob.ensureActive()
-                            val output = context.contentResolver.openOutputStream(uri)
+                            val output = context.contentResolver.openOutputStream(uri, "wt")
                                 ?: throw IOException("Провайдер SAF не открыл документ для записи.")
                             DikoraExportFormat.writePrepared(output, confirmed.prepared, checkCancellation = { exportJob.ensureActive() })
                             exportCompleted.set(true)
