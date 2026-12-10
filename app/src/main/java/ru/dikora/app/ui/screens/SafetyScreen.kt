@@ -130,10 +130,11 @@ fun SafetyScreen(
     val planToEdit = snapshot?.plans?.singleOrNull { it.id == planEditId }
     var planPrefill by rememberSaveable(stateSaver = ru.dikora.app.SafetyPlanDraftSaver) { mutableStateOf<SafetyPlanDraft?>(null) }
     var showPlanForm by rememberSaveable { mutableStateOf(false) }
-    var contactToEdit by remember { mutableStateOf<SafetyContact?>(null) }
-    var showContactForm by remember { mutableStateOf(false) }
+    var contactEditId by rememberSaveable { mutableStateOf<String?>(null) }
+    val contactToEdit = snapshot?.contacts?.singleOrNull { it.id == contactEditId }
+    var showContactForm by rememberSaveable { mutableStateOf(false) }
     var checklistItemToEdit by remember { mutableStateOf<Pair<SafetyChecklistKind, SafetyChecklistItem>?>(null) }
-    var checklistToAdd by remember { mutableStateOf<SafetyChecklistKind?>(null) }
+    var checklistToAdd by rememberSaveable { mutableStateOf<SafetyChecklistKind?>(null) }
     var showRestoreConfirm by remember { mutableStateOf(false) }
     var showReminderExplanation by remember { mutableStateOf(false) }
     var reminderState by remember { mutableStateOf<SafetyReminderState?>(null) }
@@ -243,8 +244,8 @@ fun SafetyScreen(
                 )
                 SafetySection.CONTACTS -> ContactsSection(
                     contacts = snapshot!!.contacts, busy = busy,
-                    onAdd = { contactToEdit = null; showContactForm = true },
-                    onEdit = { contactToEdit = it; showContactForm = true },
+                    onAdd = { contactEditId = null; showContactForm = true },
+                    onEdit = { contactEditId = it.id; showContactForm = true },
                     onDelete = { mutate({ repository.deleteContact(it.id) }) },
                     onDial = { phone -> try { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) } catch (_: Exception) { scope.launch { snackbar.showSnackbar("Не удалось открыть системный телефон.") } } }
                 )
@@ -276,7 +277,7 @@ fun SafetyScreen(
             if (shouldLinkCreatedPlan) createdPlanId?.let { id -> onSafetyPlanCreated(id)?.let { snackbar.showSnackbar(it) } }
         }
     }
-    if (showContactForm) SafetyContactDialog(contactToEdit, onDismiss = { showContactForm = false }) { id, name, phone, relation ->
+    if (showContactForm && snapshot != null && (contactEditId == null || contactToEdit != null)) SafetyContactDialog(contactToEdit, onDismiss = { showContactForm = false }) { id, name, phone, relation ->
         mutate({ repository.saveContact(id, name, phone, relation) }) { showContactForm = false }
     }
     checklistToAdd?.let { kind -> SafetyChecklistTextDialog("Добавить пункт", "Название пункта", onDismiss = { checklistToAdd = null }) { text ->
@@ -451,10 +452,10 @@ private fun ColumnScope.ContactsSection(contacts: List<SafetyContact>, busy: Boo
 
 @Composable
 private fun SafetyContactDialog(contact: SafetyContact?, onDismiss: () -> Unit, onSave: (String?, String, String, String) -> Unit) {
-    var name by remember(contact?.id) { mutableStateOf(contact?.name.orEmpty()) }
-    var phone by remember(contact?.id) { mutableStateOf(contact?.phone.orEmpty()) }
-    var relation by remember(contact?.id) { mutableStateOf(contact?.relationship.orEmpty()) }
-    var error by remember(contact?.id) { mutableStateOf<String?>(null) }
+    var name by rememberSaveable(contact?.id) { mutableStateOf(contact?.name.orEmpty()) }
+    var phone by rememberSaveable(contact?.id) { mutableStateOf(contact?.phone.orEmpty()) }
+    var relation by rememberSaveable(contact?.id) { mutableStateOf(contact?.relationship.orEmpty()) }
+    var error by rememberSaveable(contact?.id) { mutableStateOf<String?>(null) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (contact == null) "Экстренный контакт" else "Изменить контакт") },
         text = { Column {
             DikoraInputField(name, { name = it; error = null }, label = "Имя *", singleLine = true)
@@ -495,7 +496,7 @@ private fun ColumnScope.ChecklistsSection(groups: List<SafetyChecklistGroup>, bu
 
 @Composable
 private fun SafetyChecklistTextDialog(title: String, label: String, initial: String = "", onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var text by remember(title, initial) { mutableStateOf(initial) }
+    var text by rememberSaveable(title, initial) { mutableStateOf(initial) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { DikoraInputField(text, { text = it }, label = label, singleLine = true) },
         confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onSave(text) }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
