@@ -1286,7 +1286,7 @@ fun DikoraBottomNavigation(
                 val selected = !knowledgeSelected && !aiSelected && (selectedTab == tab || (onOpenAi != null && selectedTab == ru.dikora.app.AppTab.DIARY && tab == ru.dikora.app.AppTab.HOME))
                 NavigationBarItem(
                     selected = selected,
-                    alwaysShowLabel = !compactLabels,
+                    alwaysShowLabel = true,
                     onClick = { onSelectTab(tab) },
                     icon = { Icon(tab.icon, contentDescription = if (compactLabels && !selected) when (tab) {
                         ru.dikora.app.AppTab.PLACES -> "Карты"
@@ -1301,7 +1301,7 @@ fun DikoraBottomNavigation(
                                 else -> tab.title
                             },
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -1318,10 +1318,10 @@ fun DikoraBottomNavigation(
                 if (tab == ru.dikora.app.AppTab.PLACES && onOpenAi != null) {
                     NavigationBarItem(
                         selected = aiSelected,
-                        alwaysShowLabel = !compactLabels,
+                        alwaysShowLabel = true,
                         onClick = onOpenAi,
                         icon = { Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, contentDescription = "ИИ") },
-                        label = { Text("ИИ", style = MaterialTheme.typography.labelMedium) },
+                        label = { Text("ИИ", style = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = forest, selectedTextColor = active, indicatorColor = active,
                             unselectedIconColor = inactive, unselectedTextColor = inactive
@@ -1331,10 +1331,10 @@ fun DikoraBottomNavigation(
                 if (tab == ru.dikora.app.AppTab.HOME && onOpenKnowledge != null) {
                     NavigationBarItem(
                         selected = knowledgeSelected,
-                        alwaysShowLabel = !compactLabels,
+                        alwaysShowLabel = true,
                         onClick = onOpenKnowledge,
                         icon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = if (compactLabels && !knowledgeSelected) "Знания" else null) },
-                        label = { Text("Знания", style = MaterialTheme.typography.labelMedium, fontWeight = if (knowledgeSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) },
+                        label = { Text("Знания", style = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, fontWeight = if (knowledgeSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = forest, selectedTextColor = active, indicatorColor = active,
                             unselectedIconColor = inactive, unselectedTextColor = inactive
