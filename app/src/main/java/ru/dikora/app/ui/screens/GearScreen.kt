@@ -869,12 +869,22 @@ private fun GearItemEditorDialog(
     var photoRemoved by rememberSaveable(initial?.id) { mutableStateOf(false) }
     var selectedKitIds by rememberSaveable(initial?.id, stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(initialKitIds) }
     val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
+    var ownsPhotoGrant by rememberSaveable(initial?.id) { mutableStateOf(false) }
+    fun releasePhotoGrant() {
+        val uri = photoUri
+        if (ownsPhotoGrant && uri != null) {
+            runCatching { resolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        ownsPhotoGrant = false
+    }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            try {
-                resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: SecurityException) {
-                // Some document providers only grant temporary access.
+            if (uri != photoUri) {
+                releasePhotoGrant()
+                val alreadyGranted = resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+                ownsPhotoGrant = !alreadyGranted && runCatching {
+                    resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
             }
             photoUri = uri
             photoRemoved = false
@@ -886,7 +896,7 @@ private fun GearItemEditorDialog(
     val valid = name.isNotBlank() && (costText.isBlank() || (parsedCost != null && parsedCost.isFinite() && parsedCost >= 0.0)) && quantity != null && quantity > 0
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { releasePhotoGrant(); onDismiss() },
         title = { Text(if (initial == null) "Новое снаряжение" else "Изменить предмет", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -952,7 +962,7 @@ private fun GearItemEditorDialog(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { photoPicker.launch(arrayOf("image/*")) }) { Icon(Icons.Rounded.Image, null); Text(if (photoUri == null) "Выбрать фото" else "Заменить выбранное фото") }
-                    if (initial?.photoFileName != null || photoUri != null) TextButton(onClick = { photoUri = null; photoRemoved = true }) { Text("Убрать") }
+                    if (initial?.photoFileName != null || photoUri != null) TextButton(onClick = { releasePhotoGrant(); photoUri = null; photoRemoved = true }) { Text("Убрать") }
                 }
                 photoUri?.let { Text("Фото выбрано; оно будет скопировано в закрытое хранилище при сохранении.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Text("До 8 МБ на фото, 128 МБ суммарно. Файлы сохраняются приватно.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -995,7 +1005,7 @@ private fun GearItemEditorDialog(
                 }
             ) { Text("Сохранить") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { TextButton(onClick = { releasePhotoGrant(); onDismiss() }) { Text("Отмена") } }
     )
     if (showPurchaseDate) {
         val initialMillis = purchasedAt?.let { Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }
