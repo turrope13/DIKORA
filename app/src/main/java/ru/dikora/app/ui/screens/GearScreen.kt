@@ -690,12 +690,12 @@ private fun GearItemDetailsDialog(
     onDelete: () -> Unit
 ) {
     var confirmDelete by remember(item.id) { mutableStateOf(false) }
-    var showMaintenanceEditor by remember(item.id) { mutableStateOf(false) }
-    var maintenanceSummary by remember(item.id) { mutableStateOf("") }
-    var maintenanceNotes by remember(item.id) { mutableStateOf("") }
-    var maintenanceDate by remember(item.id) { mutableLongStateOf(System.currentTimeMillis()) }
-    var showMaintenanceDatePicker by remember(item.id) { mutableStateOf(false) }
-    var maintenanceSaveError by remember(item.id) { mutableStateOf<String?>(null) }
+    var showMaintenanceEditor by rememberSaveable(item.id) { mutableStateOf(false) }
+    var maintenanceSummary by rememberSaveable(item.id) { mutableStateOf("") }
+    var maintenanceNotes by rememberSaveable(item.id) { mutableStateOf("") }
+    var maintenanceDate by rememberSaveable(item.id) { mutableLongStateOf(System.currentTimeMillis()) }
+    var showMaintenanceDatePicker by rememberSaveable(item.id) { mutableStateOf(false) }
+    var maintenanceSaveError by rememberSaveable(item.id) { mutableStateOf<String?>(null) }
     var maintenanceSaving by remember(item.id) { mutableStateOf(false) }
     val relatedOutingIds = (journalGearResult as? JournalGearListResult.Success)?.records.orEmpty().values
         .filter { record -> record.items.any { it.id == item.id } || record.kit?.items?.any { it.id == item.id } == true }
@@ -852,20 +852,20 @@ private fun GearItemEditorDialog(
     onDismiss: () -> Unit,
     onSave: (GearDraft, Set<String>, Uri?) -> Unit
 ) {
-    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
-    var direction by remember(initial?.id) { mutableStateOf(initial?.direction ?: GearDirection.FISHING) }
-    var category by remember(initial?.id) { mutableStateOf(initial?.category ?: GearCategory.RODS) }
-    var brand by remember(initial?.id) { mutableStateOf(initial?.brand.orEmpty()) }
-    var model by remember(initial?.id) { mutableStateOf(initial?.model.orEmpty()) }
-    var condition by remember(initial?.id) { mutableStateOf(initial?.condition ?: GearCondition.GOOD) }
-    var costText by remember(initial?.id) { mutableStateOf(initial?.cost?.let(::formatCost).orEmpty()) }
-    var quantityText by remember(initial?.id) { mutableStateOf(initial?.quantity?.toString() ?: "1") }
-    var description by remember(initial?.id) { mutableStateOf(initial?.description.orEmpty()) }
-    var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
-    var purchasedAt by remember(initial?.id) { mutableStateOf(initial?.purchasedAt) }
-    var showPurchaseDate by remember { mutableStateOf(false) }
+    var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var direction by rememberSaveable(initial?.id) { mutableStateOf(initial?.direction ?: GearDirection.FISHING) }
+    var category by rememberSaveable(initial?.id) { mutableStateOf(initial?.category ?: GearCategory.RODS) }
+    var brand by rememberSaveable(initial?.id) { mutableStateOf(initial?.brand.orEmpty()) }
+    var model by rememberSaveable(initial?.id) { mutableStateOf(initial?.model.orEmpty()) }
+    var condition by rememberSaveable(initial?.id) { mutableStateOf(initial?.condition ?: GearCondition.GOOD) }
+    var costText by rememberSaveable(initial?.id) { mutableStateOf(initial?.cost?.let(::formatCost).orEmpty()) }
+    var quantityText by rememberSaveable(initial?.id) { mutableStateOf(initial?.quantity?.toString() ?: "1") }
+    var description by rememberSaveable(initial?.id) { mutableStateOf(initial?.description.orEmpty()) }
+    var notes by rememberSaveable(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
+    var purchasedAt by rememberSaveable(initial?.id) { mutableStateOf(initial?.purchasedAt) }
+    var showPurchaseDate by rememberSaveable { mutableStateOf(false) }
     var photoUri by remember(initial?.id) { mutableStateOf<Uri?>(null) }
-    var photoRemoved by remember(initial?.id) { mutableStateOf(false) }
+    var photoRemoved by rememberSaveable(initial?.id) { mutableStateOf(false) }
     var selectedKitIds by remember(initial?.id) { mutableStateOf(initialKitIds) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) { photoUri = uri; photoRemoved = false }
@@ -1012,7 +1012,7 @@ private fun GearKitEditorDialog(
     onDismiss: () -> Unit,
     onSave: (GearKitDraft) -> Unit
 ) {
-    var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
+    var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var selectedItemIds by remember(initial?.id) { mutableStateOf(initial?.itemIds?.toSet().orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
