@@ -31,9 +31,7 @@ class SharedPreferencesPlannerStorage(context: Context) : PlannerStorage {
             if (preferences.edit().putString(SNAPSHOT_KEY, json).commit()) {
                 PlannerUpdateResult.Updated(updated)
             } else {
-                val observed = loadUnsafe()
-                if (observed is PlannerLoadResult.Success && observed.plans == updated) PlannerUpdateResult.Updated(updated)
-                else PlannerUpdateResult.WriteFailed("Не удалось подтвердить сохранение планов. Повтори попытку.")
+                PlannerUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
             }
         } catch (error: Exception) {
             PlannerUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить планы.")
