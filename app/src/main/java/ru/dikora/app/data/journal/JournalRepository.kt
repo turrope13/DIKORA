@@ -458,7 +458,8 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         }
 
         val fileSize = tempFile.length()
-        if (directory.usableSpace > 0 && directory.usableSpace < MIN_FREE_SPACE_BYTES + fileSize) {
+        val availableBeforeFinalize = directory.usableSpace
+        if (availableBeforeFinalize > 0 && availableBeforeFinalize < MIN_FREE_SPACE_BYTES + fileSize) {
             throw IOException("Недостаточно места на устройстве для безопасного перемещения фотографии.")
         }
 
@@ -473,7 +474,8 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                         val count = src.read(buffer)
                         if (count < 0) break
                         copied += count
-                        if (directory.usableSpace > 0 && directory.usableSpace < MIN_FREE_SPACE_BYTES) {
+                        val availableDuringFinalize = directory.usableSpace
+                        if (availableDuringFinalize > 0 && availableDuringFinalize < MIN_FREE_SPACE_BYTES) {
                             throw IOException("Память устройства почти заполнена во время финализации фотографии.")
                         }
                         dst.write(buffer, 0, count)
