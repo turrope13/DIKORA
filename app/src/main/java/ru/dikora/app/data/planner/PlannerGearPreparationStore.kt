@@ -28,7 +28,8 @@ class PlannerGearPreparationStore(context: Context) {
     fun setState(
         planId: String,
         gearItemId: String,
-        state: PlannerGearPreparationState
+        state: PlannerGearPreparationState,
+        expectedState: PlannerGearPreparationState? = null
     ): Result<Map<PlannerGearPreparationKey, PlannerGearPreparationState>> = synchronized(STORE_LOCK) {
         if (planId.isBlank() || gearItemId.isBlank()) {
             return@synchronized Result.failure(IllegalArgumentException("ID плана или предмета указан неверно."))
@@ -38,7 +39,12 @@ class PlannerGearPreparationStore(context: Context) {
             is PlannerGearPreparationLoadResult.Failure -> return@synchronized Result.failure(IllegalStateException(loaded.message))
         }
         val key = PlannerGearPreparationKey(planId, gearItemId)
+        val actual = current[key] ?: PlannerGearPreparationState()
+        if (expectedState != null && expectedState != actual) {
+            return@synchronized Result.failure(IllegalStateException("Отметки уже изменились. Обнови подготовку."))
+        }
         val updated = if (!state.isChecked && !state.isPacked && !state.isSelected) current - key else current + (key to state)
+        if (updated == current) return@synchronized Result.success(current)
         val encoded = JSONArray().apply {
             updated.entries.sortedWith(compareBy({ it.key.planId }, { it.key.gearItemId })).forEach { (entryKey, entryState) ->
                 put(
