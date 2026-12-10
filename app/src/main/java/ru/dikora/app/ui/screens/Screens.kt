@@ -394,11 +394,8 @@ fun HomeScreen(
                 HomeModule("Карты", "Места и маршруты", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }),
                 HomeModule("Дневник", "Твои выезды", Icons.Rounded.History, { onNavigate(AppTab.DIARY) }),
                 HomeModule("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather),
-                HomeModule("Планировщик", "Подготовка", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }),
                 HomeModule("Снаряжение", "Комплекты", Icons.Rounded.Backpack, onOpenGear),
-                HomeModule("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety),
-                HomeModule("Помощник ИИ", "Локальные знания", Icons.Rounded.AutoAwesome, onOpenAi),
-                HomeModule("Полевой режим", "В пути", Icons.Rounded.Explore, { onOpenFieldMode(fieldPlanId, openOuting?.id) })
+                HomeModule("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety)
             )
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
@@ -416,7 +413,13 @@ fun HomeScreen(
             }
         }
         item {
-            HomeFeatureTile("Поиск", "По всему приложению", Icons.Rounded.Search, { onOpenSearch("") }, Modifier.fillMaxWidth())
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeading("Инструменты для выезда")
+                FeatureRow("Планировщик", "Подготовка маршрута и задач", Icons.Rounded.CalendarMonth) { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }
+                FeatureRow("Полевой режим", "Инструменты в пути", Icons.Rounded.Explore) { onOpenFieldMode(fieldPlanId, openOuting?.id) }
+                FeatureRow("Помощник ИИ", "Локальные знания", Icons.Rounded.AutoAwesome, onOpenAi)
+                FeatureRow("Поиск", "По всему приложению", Icons.Rounded.Search) { onOpenSearch("") }
+            }
         }
 
         if (!journalFlowLoaded || plannerResult == null) {
@@ -456,7 +459,7 @@ fun HomeScreen(
             ) {
                 Box(Modifier.fillMaxWidth().height(260.dp)) {
                     DikoraAssetImage(
-                        assetPath = "images/home_hero.jpg",
+                        assetPath = "images/planner_hero.jpg",
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         shape = DikoraTokens.cardRadiusLarge
@@ -1888,17 +1891,17 @@ private fun HomeFeatureTile(
     featured: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
-    val foreground = if (featured) colors.onPrimaryContainer else colors.onSurface
+    val foreground = if (featured) colors.onPrimary else colors.onSurface
     Card(
         onClick = onClick,
         modifier = modifier.heightIn(min = 124.dp),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = if (featured) colors.primaryContainer else colors.surface),
+        colors = CardDefaults.cardColors(containerColor = if (featured) colors.primary else colors.surface),
         border = BorderStroke(1.dp, colors.outlineVariant)
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(12.dp), color = if (featured) colors.primary else colors.secondaryContainer) {
+                Surface(shape = RoundedCornerShape(12.dp), color = if (featured) colors.onPrimary.copy(alpha = 0.14f) else colors.secondaryContainer) {
                     Icon(icon, contentDescription = null, modifier = Modifier.padding(9.dp).size(24.dp), tint = if (featured) colors.onPrimary else colors.onSecondaryContainer)
                 }
             }
