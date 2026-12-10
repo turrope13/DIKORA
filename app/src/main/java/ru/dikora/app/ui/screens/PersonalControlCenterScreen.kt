@@ -110,7 +110,18 @@ internal fun PersonalControlCenterScreen(
                             Text("Показатель истории, не оценка успешности или безопасности", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    stats.outingsByKind.forEach { (kind, count) -> CenterRow(kind.label, count.toString(), null) }
+                    if (stats.totalOutings > 0) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Виды активности", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            stats.outingsByKind.entries.sortedWith(compareByDescending<Map.Entry<ru.dikora.app.data.journal.OutingKind, Int>> { it.value }.thenBy { it.key.name }).forEach { (kind, count) ->
+                                val share = (count.toFloat() / stats.totalOutings).coerceIn(0f, 1f)
+                                Text("${kind.label} · $count (${(share * 100).toInt()}%)", style = MaterialTheme.typography.bodyMedium)
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { share }, modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
                     CenterRow("Месяцев с выездами", stats.outingsByMonth.size.toString(), "По локальному календарю")
                     if (stats.outingsByMonth.isNotEmpty()) {
                         val currentMonth = java.time.YearMonth.now()
