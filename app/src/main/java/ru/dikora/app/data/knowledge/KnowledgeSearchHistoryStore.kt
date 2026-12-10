@@ -25,25 +25,27 @@ internal class KnowledgeSearchHistoryStore(context: Context) {
         writeAndConfirm(emptyList())
     }
 
-    private fun loadUnsafe(): Result<List<String>> = try {
-        val raw = preferences.getString(KEY_QUERIES, null) ?: return Result.success(emptyList())
-        val array = JSONArray(raw)
-        val values = buildList {
-            for (index in 0 until array.length()) {
-                val value = array.opt(index) as? String
-                    ?: throw JSONException("История поиска содержит запись неверного типа.")
-                if (value.isBlank() || value != value.trim() || value.length > MAX_QUERY_LENGTH) {
-                    throw JSONException("Запись истории поиска имеет неверный формат.")
+    private fun loadUnsafe(): Result<List<String>> {
+        return try {
+            val raw = preferences.getString(KEY_QUERIES, null) ?: return Result.success(emptyList())
+            val array = JSONArray(raw)
+            val values = buildList {
+                for (index in 0 until array.length()) {
+                    val value = array.opt(index) as? String
+                        ?: throw JSONException("История поиска содержит запись неверного типа.")
+                    if (value.isBlank() || value != value.trim() || value.length > MAX_QUERY_LENGTH) {
+                        throw JSONException("Запись истории поиска имеет неверный формат.")
+                    }
+                    add(value)
                 }
-                add(value)
             }
+            if (values.size > MAX_QUERIES || values.distinctBy { it.lowercase(Locale.ROOT) }.size != values.size) {
+                throw JSONException("История поиска содержит повторы или превышает допустимый размер.")
+            }
+            Result.success(values)
+        } catch (error: Exception) {
+            Result.failure(IllegalStateException("Не удалось прочитать локальную историю поиска. Исходные данные не изменены. ${error.message ?: "Хранилище повреждено."}", error))
         }
-        if (values.size > MAX_QUERIES || values.distinctBy { it.lowercase(Locale.ROOT) }.size != values.size) {
-            throw JSONException("История поиска содержит повторы или превышает допустимый размер.")
-        }
-        Result.success(values)
-    } catch (error: Exception) {
-        Result.failure(IllegalStateException("Не удалось прочитать локальную историю поиска. Исходные данные не изменены. ${error.message ?: "Хранилище повреждено."}", error))
     }
 
     private fun writeAndConfirm(values: List<String>): Result<List<String>> {
@@ -53,7 +55,7 @@ internal class KnowledgeSearchHistoryStore(context: Context) {
         val encoded = JSONArray(values).toString()
         val committed = runCatching { preferences.edit().putString(KEY_QUERIES, encoded).commit() }.getOrDefault(false)
         val observed = loadUnsafe().getOrElse { return Result.failure(it) }
-        return if (observed == values) Result.success(observed)
+        return if (committed && observed == values) Result.success(observed)
         else Result.failure(IllegalStateException(if (committed) "Не удалось подтвердить сохранение истории поиска." else "Сохранение истории поиска не подтверждено."))
     }
 
