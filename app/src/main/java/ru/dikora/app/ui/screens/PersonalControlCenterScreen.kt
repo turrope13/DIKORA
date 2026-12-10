@@ -154,6 +154,20 @@ internal fun PersonalControlCenterScreen(
             OutlinedButton(onClick = { onOpenModule(ControlCenterModule.PLANNER) }, modifier = Modifier.fillMaxWidth()) { Text("Мои планы") }
         }
         Spacer(Modifier.height(18.dp))
+        CenterSection("Производительность") {
+            val monitor = ru.dikora.app.data.core.PerformanceMonitor.session
+            var samples by remember { mutableStateOf(monitor.snapshot()) }
+            val runtime = Runtime.getRuntime()
+            CenterRow("Память JVM", "${(runtime.totalMemory() - runtime.freeMemory()) / 1048576} МБ", "Приблизительно, без нативной памяти")
+            CenterRow("Лимит JVM", "${runtime.maxMemory() / 1048576} МБ", null)
+            if (samples.isEmpty()) CenterParagraph("Пока нет замеров операций.")
+            samples.groupBy { it.operation }.forEach { (operation, rows) ->
+                CenterRow(operation, "${rows.last().elapsedMillis} мс", "Последний замер · всего ${rows.size}")
+            }
+            TextButton(onClick = { samples = monitor.snapshot() }) { Text("Обновить замеры") }
+            TextButton(onClick = { monitor.clear(); samples = emptyList() }) { Text("Очистить замеры") }
+            CenterParagraph("Замеры хранятся только в памяти текущего процесса.")
+        }
         CenterSection("Диагностика данных") {
             val context = LocalContext.current
             var refresh by remember { mutableStateOf(0) }
