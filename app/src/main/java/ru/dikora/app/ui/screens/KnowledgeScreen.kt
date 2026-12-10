@@ -419,9 +419,13 @@ fun KnowledgeScreen(
     }
 
     LaunchedEffect(repository, collectionsRepository) {
-        runCatching { refresh() }.onFailure {
-            loadError = it.message ?: "Не удалось открыть библиотеку."
-            collectionLoadError = it.message ?: "Не удалось прочитать личные подборки."
+        try {
+            refresh()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            loadError = error.message ?: "Не удалось открыть библиотеку."
+            collectionLoadError = error.message ?: "Не удалось прочитать личные подборки."
         }
     }
 
