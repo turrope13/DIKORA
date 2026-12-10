@@ -229,6 +229,7 @@ fun DikoraApp() {
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var welcomeDone by remember { mutableStateOf(store.hasCompletedWelcome) }
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    var tabHistory by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var collectionCreateRetry by remember { mutableStateOf<KnowledgeCollectionCreateRetry?>(null) }
 
     LaunchedEffect(showSplash) {
@@ -287,7 +288,18 @@ fun DikoraApp() {
                 }
                 MainShell(
                 selectedTab = selectedTab,
-                onSelectTab = { selectedTab = it },
+                onSelectTab = { next ->
+                    if (next != selectedTab) {
+                        tabHistory = ArrayList(tabHistory.filterNot { it == next.name } + selectedTab.name)
+                        selectedTab = next
+                    }
+                },
+                onBackTab = {
+                    val previous = tabHistory.lastOrNull()?.let { name -> AppTab.entries.firstOrNull { it.name == name } }
+                    tabHistory = ArrayList(tabHistory.dropLast(1))
+                    selectedTab = previous ?: AppTab.HOME
+                },
+                hasTabHistory = tabHistory.isNotEmpty(),
                 placeRepository = placeRepository,
                 journalRepository = journalRepository,
                 journalGearRepository = journalGearRepository,
@@ -399,6 +411,8 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
 private fun MainShell(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
+    onBackTab: () -> Unit,
+    hasTabHistory: Boolean,
     placeRepository: PlaceRepository,
     journalRepository: JournalRepository,
     journalGearRepository: JournalGearRepository,
@@ -834,7 +848,7 @@ private fun MainShell(
         }
     }
     val hasOverlayOpen = showControlCenter || returnToControlCenter || showOfflineCenter || returnToOfflineCenter || showFieldMode || returnToFieldAfterModule || showAi || showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog || showGlobalSearch || returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
-    BackHandler(enabled = hasOverlayOpen || selectedTab != AppTab.HOME) {
+    BackHandler(enabled = hasOverlayOpen || hasTabHistory || selectedTab != AppTab.HOME) {
         if (showOfflineCenter) {
             showOfflineCenter = false
         } else if (returnToOfflineCenter) {
@@ -910,8 +924,8 @@ private fun MainShell(
             returnToPlannerAfterGear = false
             returnToPlannerAfterWeather = false
             homeRefreshKey++
-        } else if (selectedTab != AppTab.HOME) {
-            onSelectTab(AppTab.HOME)
+        } else if (hasTabHistory || selectedTab != AppTab.HOME) {
+            onBackTab()
         }
     }
     val contextualKnowledge = returnToPlannerAfterKnowledge || returnToFieldAfterModule ||
