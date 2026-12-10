@@ -572,7 +572,7 @@ fun FieldModeScreen(
                                         included = fromKit || state.isSelected,
                                         includedFromKit = fromKit,
                                         state = state,
-                                        enabled = busyGearKey == null && prepStates != null,
+                                        enabled = busyGearKey == null,
                                         onIncluded = { included ->
                                             val next = state.copy(isSelected = if (fromKit) true else included, isPacked = if (included) state.isPacked else false, isChecked = if (included) state.isChecked else false)
                                             updateGearPreparation(plan, item, key, next, gearPreparationStore, scope,
