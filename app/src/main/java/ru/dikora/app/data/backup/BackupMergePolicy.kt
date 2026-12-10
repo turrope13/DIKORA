@@ -23,14 +23,14 @@ data class MergeItemResult(
 object BackupMergePolicy {
     fun plan(existing: List<MergeRecord>, incoming: List<MergeRecord>): List<MergeItemResult> {
         val existingByKey = existing.groupBy { it.module to it.stableId }
-        val seenIncoming = mutableSetOf<Pair<String, String>>()
+        val incomingByKey = incoming.groupingBy { it.module to it.stableId }.eachCount()
         return incoming.map { candidate ->
             val key = candidate.module to candidate.stableId
             when {
                 candidate.module.isBlank() || candidate.stableId.isBlank() -> MergeItemResult(
                     candidate.module, candidate.stableId, MergeDecision.SKIPPED, "Module and stable ID are required."
                 )
-                !seenIncoming.add(key) -> MergeItemResult(
+                (incomingByKey[key] ?: 0) > 1 -> MergeItemResult(
                     candidate.module, candidate.stableId, MergeDecision.CONFLICT, "Archive contains duplicate stable IDs; no record is selected."
                 )
                 existingByKey[key].isNullOrEmpty() -> MergeItemResult(
@@ -126,6 +126,7 @@ object PortableMergeAnalyzer {
                 )
             }
         }
+        val incomingMediaCounts = incoming.media.groupingBy { it.mediaId }.eachCount()
         val localByMediaId = local.media.groupBy { it.mediaId }
         val localByHash = local.media.groupBy { it.sha256.lowercase() }
         val mediaResults = incoming.media.sortedWith(compareBy({ it.mediaId }, { it.sha256.lowercase() }, { it.archivePath })).map { candidate ->
@@ -134,6 +135,9 @@ object PortableMergeAnalyzer {
             when {
                 incoming.status in setOf(PortableDataStatus.INVALID, PortableDataStatus.UNSUPPORTED) || local.status in setOf(PortableDataStatus.INVALID, PortableDataStatus.UNSUPPORTED) -> PortableMergeMediaResult(
                     candidate.mediaId, PortableMediaMergeDecision.SKIPPED, emptyList(), "A local or incoming snapshot is invalid/unsupported; media matching is not trusted."
+                )
+                (incomingMediaCounts[candidate.mediaId] ?: 0) > 1 || sameId.size > 1 -> PortableMergeMediaResult(
+                    candidate.mediaId, PortableMediaMergeDecision.MEDIA_ID_CONFLICT, emptyList(), "Duplicate media identity; no file is selected."
                 )
                 sameId.any { !it.sha256.equals(candidate.sha256, ignoreCase = true) } -> PortableMergeMediaResult(
                     candidate.mediaId, PortableMediaMergeDecision.MEDIA_ID_CONFLICT, sameId.map { it.mediaId }.distinct().sorted(),
