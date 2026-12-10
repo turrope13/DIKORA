@@ -13,3 +13,7 @@ Repository-level leases cover journal, place and gear mutations, including their
 ## Cycle 059
 
 Added admission at LocalStore place updates, all PlaceVisitStore edge mutations, RouteStore save/delete/link/import, PlannerTripLinksStore, PlannerGearPreparationStore and three favorite stores. Existing read paths remain available; blocked writes preserve their result contracts. Nested leases keep outer journal or route operations admitted until their inner changes finish. Legacy trips/theme/welcome setters, other settings, independent media and alarms remain outside coverage. No public restore activation.
+
+## Cycle 060
+
+Guarded direct photo copy and deletion in MAP, GEAR, JOURNAL, WEATHER and COMMUNITY; journal temporary-file cleanup also participates, including initialization cleanup. Journal and gear directories are created on admitted copy instead of on construction. Workspace shortcut settings and gear maintenance entries are guarded. This is operation-level admission only: independent multi-step UI edits, repository-level Weather/Community photo+metadata sequences, other preferences, model downloads, offline maps, alarms, direct DAO and file access, and cross-process/restart isolation remain to be audited. No public restore enabled.
