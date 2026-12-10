@@ -1,6 +1,7 @@
 package ru.dikora.app.data.knowledge
 
 import android.content.Context
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONException
@@ -39,78 +40,84 @@ class SharedPreferencesKnowledgeCollectionStorage internal constructor(
         readDocument()
     }
 
-    override fun update(transform: (CollectionDocument) -> CollectionDocument): CollectionWriteResult = synchronized(COLLECTIONS_LOCK) {
-        val before = when (val loaded = readDocument()) {
-            is CollectionLoadResult.Success -> loaded.document
-            is CollectionLoadResult.Failure -> return@synchronized CollectionWriteResult.NotWritten(loaded.message)
-        }
-        val after = try {
-            transform(before).also(::validateCollectionDocument)
-        } catch (error: Exception) {
-            return@synchronized CollectionWriteResult.NotWritten(
-                error.message ?: "Изменение подборок отклонено.",
-                observedDocument = before
-            )
-        }
-        if (after == before) return@synchronized CollectionWriteResult.Updated(before)
+    override fun update(transform: (CollectionDocument) -> CollectionDocument): CollectionWriteResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return CollectionWriteResult.NotWritten("Запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(COLLECTIONS_LOCK) {
+                val before = when (val loaded = readDocument()) {
+                    is CollectionLoadResult.Success -> loaded.document
+                    is CollectionLoadResult.Failure -> return@synchronized CollectionWriteResult.NotWritten(loaded.message)
+                }
+                val after = try {
+                    transform(before).also(::validateCollectionDocument)
+                } catch (error: Exception) {
+                    return@synchronized CollectionWriteResult.NotWritten(
+                        error.message ?: "Изменение подборок отклонено.",
+                        observedDocument = before
+                    )
+                }
+                if (after == before) return@synchronized CollectionWriteResult.Updated(before)
 
-        val encoded = try {
-            after.toJson().toString()
-        } catch (error: Exception) {
-            return@synchronized CollectionWriteResult.NotWritten(
-                error.message ?: "Не удалось подготовить данные подборок к записи.",
-                observedDocument = before
-            )
-        }
+                val encoded = try {
+                    after.toJson().toString()
+                } catch (error: Exception) {
+                    return@synchronized CollectionWriteResult.NotWritten(
+                        error.message ?: "Не удалось подготовить данные подборок к записи.",
+                        observedDocument = before
+                    )
+                }
 
-        var commitFailureMessage: String? = null
-        val committed = try {
-            preferences.commitString(COLLECTIONS_KEY, encoded).also { succeeded ->
-                if (!succeeded) commitFailureMessage = "commit() вернул false."
-            }
-        } catch (error: Exception) {
-            commitFailureMessage = error.message ?: "commit() завершился исключением."
-            false
-        }
+                var commitFailureMessage: String? = null
+                val committed = try {
+                    preferences.commitString(COLLECTIONS_KEY, encoded).also { succeeded ->
+                        if (!succeeded) commitFailureMessage = "commit() вернул false."
+                    }
+                } catch (error: Exception) {
+                    commitFailureMessage = error.message ?: "commit() завершился исключением."
+                    false
+                }
 
-        if (committed) {
-            when (val observed = readAfterWrite(expectedDocument = after)) {
-                is CollectionLoadResult.Success -> if (observed.document == after) {
-                    CollectionWriteResult.Updated(after)
+                if (committed) {
+                    when (val observed = readAfterWrite(expectedDocument = after)) {
+                        is CollectionLoadResult.Success -> if (observed.document == after) {
+                            CollectionWriteResult.Updated(after)
+                        } else {
+                            CollectionWriteResult.Uncertain(
+                                "Запись была принята, но повторное чтение вернуло другое состояние.",
+                                observedDocument = observed.document
+                            )
+                        }
+                        is CollectionLoadResult.Failure -> CollectionWriteResult.Uncertain(
+                            "Запись была принята, но подтвердить её повторным чтением не удалось. ${observed.message}"
+                        )
+                    }
                 } else {
-                    CollectionWriteResult.Uncertain(
-                        "Запись была принята, но повторное чтение вернуло другое состояние.",
-                        observedDocument = observed.document
-                    )
+                    val commitMessage = commitFailureMessage
+                    when (val observed = readAfterWrite()) {
+                        is CollectionLoadResult.Success -> when (observed.document) {
+                            before -> CollectionWriteResult.NotWritten(
+                                commitMessage?.let { "Commit не подтвердил запись: $it" }
+                                    ?: "Commit не подтвердил запись; повторное чтение показывает прежнее состояние.",
+                                observedDocument = observed.document
+                            )
+                            after -> CollectionWriteResult.Uncertain(
+                                commitMessage?.let { "Commit не подтвердил запись, хотя новое состояние доступно при чтении: $it" }
+                                    ?: "Новое состояние доступно при чтении, но commit не подтвердил его сохранность.",
+                                observedDocument = observed.document
+                            )
+                            else -> CollectionWriteResult.Uncertain(
+                                commitMessage?.let { "Commit не подтвердил запись, а повторное чтение обнаружило другое состояние: $it" }
+                                    ?: "Commit не подтвердил запись, а повторное чтение обнаружило другое состояние.",
+                                observedDocument = observed.document
+                            )
+                        }
+                        is CollectionLoadResult.Failure -> CollectionWriteResult.Uncertain(
+                            commitMessage?.let { "Commit не подтвердил запись; повторно проверить состояние не удалось: $it. ${observed.message}" }
+                                ?: "Commit не подтвердил запись; повторно проверить состояние не удалось. ${observed.message}"
+                        )
+                    }
                 }
-                is CollectionLoadResult.Failure -> CollectionWriteResult.Uncertain(
-                    "Запись была принята, но подтвердить её повторным чтением не удалось. ${observed.message}"
-                )
-            }
-        } else {
-            val commitMessage = commitFailureMessage
-            when (val observed = readAfterWrite()) {
-                is CollectionLoadResult.Success -> when (observed.document) {
-                    before -> CollectionWriteResult.NotWritten(
-                        commitMessage?.let { "Commit не подтвердил запись: $it" }
-                            ?: "Commit не подтвердил запись; повторное чтение показывает прежнее состояние.",
-                        observedDocument = observed.document
-                    )
-                    after -> CollectionWriteResult.Uncertain(
-                        commitMessage?.let { "Commit не подтвердил запись, хотя новое состояние доступно при чтении: $it" }
-                            ?: "Новое состояние доступно при чтении, но commit не подтвердил его сохранность.",
-                        observedDocument = observed.document
-                    )
-                    else -> CollectionWriteResult.Uncertain(
-                        commitMessage?.let { "Commit не подтвердил запись, а повторное чтение обнаружило другое состояние: $it" }
-                            ?: "Commit не подтвердил запись, а повторное чтение обнаружило другое состояние.",
-                        observedDocument = observed.document
-                    )
-                }
-                is CollectionLoadResult.Failure -> CollectionWriteResult.Uncertain(
-                    commitMessage?.let { "Commit не подтвердил запись; повторно проверить состояние не удалось: $it. ${observed.message}" }
-                        ?: "Commit не подтвердил запись; повторно проверить состояние не удалось. ${observed.message}"
-                )
             }
         }
     }

@@ -5,3 +5,7 @@ The non-blocking in-process primitive provides ordinary writer leases and a mutu
 Pilot coverage: only the SharedPreferences plan and gear document update methods. This does not cover repository-level photo copy/deletion, journal Room transactions, other preferences, alarms, model files, other processes or all reads. Exclusive acquisition is used only in tests. No production restore path is authorized. Do not mark RestoreOperationGuard active until the complete write inventory is covered and process-death recovery is proven.
 
 Next: inventory mutation entry points, move leases outward to entire logical mutations, cover media and background work, distinguish normal writers from the exclusive restore owner, and exercise concurrent cancellation and process restart. The public restore gate remains blocked.
+
+## Cycles 057–058
+
+Repository-level leases cover journal, place and gear mutations, including their associated media operations. Document-level admission now also covers Weather, Safety, Community, AI, Knowledge catalog, personal records and collections. AI legacy-key cleanup takes a nonblocking writer lease even when initiated by a read. Ordinary reads are not globally isolated. Direct storage and file writers, visit/route/link stores, separate preferences, scheduled jobs and notification side effects still need auditing. No production exclusive acquisition or restore authorization.

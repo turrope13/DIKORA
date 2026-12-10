@@ -1,6 +1,7 @@
 package ru.dikora.app.data.ai
 
 import android.content.Context
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -100,23 +101,29 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
 
     override fun load(): AiLoadResult = synchronized(STORE_LOCK) { readUnsafe() }
 
-    override fun update(transform: (AiSnapshot) -> AiSnapshot): AiWriteResult = synchronized(STORE_LOCK) {
-        val before = when (val result = readUnsafe()) {
-            is AiLoadResult.Success -> result.snapshot
-            is AiLoadResult.Failure -> return@synchronized AiWriteResult.Failure(result.message)
+    override fun update(transform: (AiSnapshot) -> AiSnapshot): AiWriteResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return AiWriteResult.Failure("Запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(STORE_LOCK) {
+                val before = when (val result = readUnsafe()) {
+                    is AiLoadResult.Success -> result.snapshot
+                    is AiLoadResult.Failure -> return@synchronized AiWriteResult.Failure(result.message)
+                }
+                val next = try { transform(before).sanitized().withoutInactiveCloudKey().also(::validate) } catch (error: Exception) {
+                    return@synchronized AiWriteResult.Failure(error.message ?: "Изменение AI отклонено.")
+                }
+                val encoded = try {
+                    next.toJson().toString()
+                } catch (_: Exception) {
+                    return@synchronized AiWriteResult.Failure("Не удалось защитить API-ключ в Android Keystore. Настройки не изменены; повтори попытку или отключи облачный режим.")
+                }
+                val committed = runCatching { prefs.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
+                val observed = readUnsafe()
+                if (observed is AiLoadResult.Success && observed.snapshot == next) AiWriteResult.Saved(next)
+                else AiWriteResult.Failure(if (committed) "Не удалось подтвердить запись AI повторным чтением; перечитай данные перед повтором." else "Запись AI могла сохраниться; перечитай данные перед повтором.")
+            }
         }
-        val next = try { transform(before).sanitized().withoutInactiveCloudKey().also(::validate) } catch (error: Exception) {
-            return@synchronized AiWriteResult.Failure(error.message ?: "Изменение AI отклонено.")
-        }
-        val encoded = try {
-            next.toJson().toString()
-        } catch (_: Exception) {
-            return@synchronized AiWriteResult.Failure("Не удалось защитить API-ключ в Android Keystore. Настройки не изменены; повтори попытку или отключи облачный режим.")
-        }
-        val committed = runCatching { prefs.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
-        val observed = readUnsafe()
-        if (observed is AiLoadResult.Success && observed.snapshot == next) AiWriteResult.Saved(next)
-        else AiWriteResult.Failure(if (committed) "Не удалось подтвердить запись AI повторным чтением; перечитай данные перед повтором." else "Запись AI могла сохраниться; перечитай данные перед повтором.")
     }
 
     override fun clearHistory(): AiWriteResult = update { it.copy(conversations = emptyList()) }
@@ -133,8 +140,13 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
         if (storedKey.isNotBlank() && !storedKey.startsWith("ks:")) {
             requireNotNull(settings).put("userCloudApiKey", "").put("isCloudConsentGranted", false)
             val cleaned = requireNotNull(document).toString()
-            check(prefs.edit().putString(SNAPSHOT_KEY, cleaned).commit() &&
-                prefs.getString(SNAPSHOT_KEY, null) == cleaned) { "Не удалось удалить устаревший небезопасный API-ключ." }
+            // Reading legacy credentials may mutate the document. Admission is nonblocking.
+            val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+                ?: error("Очистка устаревшего ключа временно заблокирована.")
+            lease.use {
+                check(prefs.edit().putString(SNAPSHOT_KEY, cleaned).commit() &&
+                    prefs.getString(SNAPSHOT_KEY, null) == cleaned) { "Не удалось удалить устаревший небезопасный API-ключ." }
+            }
         }
         AiLoadResult.Success(snapshot)
     } catch (error: Exception) {

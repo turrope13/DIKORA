@@ -1,6 +1,7 @@
 package ru.dikora.app.data.weather
 
 import android.content.Context
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -18,29 +19,35 @@ class SharedPreferencesWeatherStorage(context: Context) : WeatherStorage {
 
     override fun load(): WeatherLoadResult = synchronized(STORE_LOCK) { loadUnsafe() }
 
-    override fun update(transform: (WeatherSnapshot) -> WeatherSnapshot): WeatherWriteResult = synchronized(STORE_LOCK) {
-        val before = when (val result = loadUnsafe()) {
-            is WeatherLoadResult.Success -> WeatherSnapshot(result.locations, result.observations, result.forecasts)
-            is WeatherLoadResult.Failure -> return@synchronized WeatherWriteResult.Failure(result.message)
-        }
-        val updated = try {
-            transform(before).also(::validate)
-        } catch (error: Exception) {
-            return@synchronized WeatherWriteResult.Failure(error.message ?: "Изменение WEATHER отклонено.")
-        }
-        val encoded = runCatching { updated.toJson().toString() }.getOrElse {
-            return@synchronized WeatherWriteResult.Failure(it.message ?: "Не удалось подготовить запись WEATHER.")
-        }
-        val committed = runCatching { preferences.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
-        val after = loadUnsafe()
-        if (committed && after is WeatherLoadResult.Success && after.locations == updated.locations && after.observations == updated.observations && after.forecasts == updated.forecasts) {
-            WeatherWriteResult.Updated(updated)
-        } else {
-            WeatherWriteResult.Failure(
-                if (committed) "Сохранение WEATHER не подтверждено повторным чтением. Исходная запись могла сохраниться; проверь данные перед повтором."
-                else "Не удалось подтвердить сохранение WEATHER. Исходная запись могла сохраниться; проверь данные перед повтором.",
-                uncertain = true
-            )
+    override fun update(transform: (WeatherSnapshot) -> WeatherSnapshot): WeatherWriteResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return WeatherWriteResult.Failure("Запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(STORE_LOCK) {
+                val before = when (val result = loadUnsafe()) {
+                    is WeatherLoadResult.Success -> WeatherSnapshot(result.locations, result.observations, result.forecasts)
+                    is WeatherLoadResult.Failure -> return@synchronized WeatherWriteResult.Failure(result.message)
+                }
+                val updated = try {
+                    transform(before).also(::validate)
+                } catch (error: Exception) {
+                    return@synchronized WeatherWriteResult.Failure(error.message ?: "Изменение WEATHER отклонено.")
+                }
+                val encoded = runCatching { updated.toJson().toString() }.getOrElse {
+                    return@synchronized WeatherWriteResult.Failure(it.message ?: "Не удалось подготовить запись WEATHER.")
+                }
+                val committed = runCatching { preferences.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
+                val after = loadUnsafe()
+                if (committed && after is WeatherLoadResult.Success && after.locations == updated.locations && after.observations == updated.observations && after.forecasts == updated.forecasts) {
+                    WeatherWriteResult.Updated(updated)
+                } else {
+                    WeatherWriteResult.Failure(
+                        if (committed) "Сохранение WEATHER не подтверждено повторным чтением. Исходная запись могла сохраниться; проверь данные перед повтором."
+                        else "Не удалось подтвердить сохранение WEATHER. Исходная запись могла сохраниться; проверь данные перед повтором.",
+                        uncertain = true
+                    )
+                }
+            }
         }
     }
 

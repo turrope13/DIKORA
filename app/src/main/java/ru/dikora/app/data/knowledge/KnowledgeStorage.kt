@@ -1,6 +1,7 @@
 package ru.dikora.app.data.knowledge
 
 import android.content.Context
+import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -69,22 +70,28 @@ class SharedPreferencesKnowledgeCatalogStorage(context: Context) : KnowledgeCata
         }
     }
 
-    override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult = synchronized(CATALOG_LOCK) {
-        try {
-            validateCatalog(catalog)
-            val encoded = catalog.toJson().toString()
-            if (preferences.edit().putString(CATALOG_KEY, encoded).commit()) {
-                // Parse the persisted representation on the next read, rather than cache a caller's
-                // potentially mutable collection or a pre-serialization representation.
-                cachedDocument = null
-                cachedCatalog = null
-                return@synchronized KnowledgeWriteResult.Updated
+    override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return KnowledgeWriteResult.Failure("Запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(CATALOG_LOCK) {
+                try {
+                    validateCatalog(catalog)
+                    val encoded = catalog.toJson().toString()
+                    if (preferences.edit().putString(CATALOG_KEY, encoded).commit()) {
+                        // Parse the persisted representation on the next read, rather than cache a caller's
+                        // potentially mutable collection or a pre-serialization representation.
+                        cachedDocument = null
+                        cachedCatalog = null
+                        return@synchronized KnowledgeWriteResult.Updated
+                    }
+                    val observed = load()
+                    if (observed is KnowledgeCatalogLoadResult.Success && observed.catalog == catalog) KnowledgeWriteResult.Updated
+                    else KnowledgeWriteResult.Failure("Не удалось подтвердить обновление каталога знаний.")
+                } catch (error: Exception) {
+                    KnowledgeWriteResult.Failure(error.message ?: "Не удалось сохранить каталог знаний.")
+                }
             }
-            val observed = load()
-            if (observed is KnowledgeCatalogLoadResult.Success && observed.catalog == catalog) KnowledgeWriteResult.Updated
-            else KnowledgeWriteResult.Failure("Не удалось подтвердить обновление каталога знаний.")
-        } catch (error: Exception) {
-            KnowledgeWriteResult.Failure(error.message ?: "Не удалось сохранить каталог знаний.")
         }
     }
 
@@ -130,26 +137,32 @@ class SharedPreferencesKnowledgePersonalStorage(context: Context) : KnowledgePer
         }
     }
 
-    override fun update(transform: (List<KnowledgePersonalRecord>) -> List<KnowledgePersonalRecord>): KnowledgeWriteResult = synchronized(PERSONAL_LOCK) {
-        val before = when (val result = load()) {
-            is KnowledgePersonalLoadResult.Success -> result.records
-            is KnowledgePersonalLoadResult.Failure -> return@synchronized KnowledgeWriteResult.Failure(result.message)
-        }
-        val updated = try {
-            transform(before).also(::validatePersonalRecords)
-        } catch (error: Exception) {
-            return@synchronized KnowledgeWriteResult.Failure(error.message ?: "Изменение личной библиотеки отклонено.")
-        }
-        try {
-            val encoded = JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
-            cachedPersonalDocument = null
-            cachedPersonalRecords = null
-            if (preferences.edit().putString(PERSONAL_KEY, encoded).commit()) return@synchronized KnowledgeWriteResult.Updated
-            val observed = load()
-            if (observed is KnowledgePersonalLoadResult.Success && observed.records == updated) KnowledgeWriteResult.Updated
-            else KnowledgeWriteResult.Failure("Не удалось подтвердить сохранение личной библиотеки.")
-        } catch (error: Exception) {
-            KnowledgeWriteResult.Failure(error.message ?: "Не удалось сохранить личные данные.")
+    override fun update(transform: (List<KnowledgePersonalRecord>) -> List<KnowledgePersonalRecord>): KnowledgeWriteResult {
+        val lease = LocalRestoreWriteBarrier.instance.tryWriter()
+            ?: return KnowledgeWriteResult.Failure("Запись временно заблокирована операцией восстановления.")
+        return lease.use {
+            synchronized(PERSONAL_LOCK) {
+                val before = when (val result = load()) {
+                    is KnowledgePersonalLoadResult.Success -> result.records
+                    is KnowledgePersonalLoadResult.Failure -> return@synchronized KnowledgeWriteResult.Failure(result.message)
+                }
+                val updated = try {
+                    transform(before).also(::validatePersonalRecords)
+                } catch (error: Exception) {
+                    return@synchronized KnowledgeWriteResult.Failure(error.message ?: "Изменение личной библиотеки отклонено.")
+                }
+                try {
+                    val encoded = JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
+                    cachedPersonalDocument = null
+                    cachedPersonalRecords = null
+                    if (preferences.edit().putString(PERSONAL_KEY, encoded).commit()) return@synchronized KnowledgeWriteResult.Updated
+                    val observed = load()
+                    if (observed is KnowledgePersonalLoadResult.Success && observed.records == updated) KnowledgeWriteResult.Updated
+                    else KnowledgeWriteResult.Failure("Не удалось подтвердить сохранение личной библиотеки.")
+                } catch (error: Exception) {
+                    KnowledgeWriteResult.Failure(error.message ?: "Не удалось сохранить личные данные.")
+                }
+            }
         }
     }
 
