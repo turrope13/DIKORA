@@ -5,8 +5,10 @@ on:
     branches:
       - dikora/improvements
       - roadmap/005-stabilization
+      - roadmap/006-quality-lifecycle
     paths:
       - 'app/**'
+      - 'docs/*CYCLE_006.md'
       - 'gradle/**'
       - '*.gradle.kts'
       - 'gradle.properties'
@@ -225,9 +227,9 @@ jobs:
                               for rule, count in Counter(w.attrib.get('id', 'Unknown') for w in warnings).most_common():
                                   sf.write(f"- {rule}: {count}\n")
               except Exception as e:
-                  print(f"Error parsing lint XML: {e}")
+                  raise SystemExit(f"Error parsing lint XML: {e}")
           else:
-              print(f"Lint XML report not found at {lint_xml}")
+              raise SystemExit(f"Lint XML report not found at {lint_xml}")
           PY
 
       - name: Confirm ZERO APK or AAB files created
@@ -235,15 +237,13 @@ jobs:
         shell: bash
         run: |
           echo "=== Verifying that NO APK or AAB was packaged ==="
-          if [ -d "app/build" ]; then
-            APKS=$(find app/build -type f \( -name "*.apk" -o -name "*.aab" \) || true)
-            if [ -n "$APKS" ]; then
-              echo "::error::CRITICAL VIOLATION: APK or AAB was created!"
-              echo "$APKS"
-              exit 1
-            fi
+          APKS=$(find . -type f \( -name "*.apk" -o -name "*.aab" \))
+          if [ -n "$APKS" ]; then
+            echo "::error::CRITICAL VIOLATION: APK or AAB was created!"
+            echo "$APKS"
+            exit 1
           fi
-          echo "CONFIRMED: Zero APK or AAB binaries exist in app/build."
+          echo "CONFIRMED: Zero APK or AAB binaries exist in the checkout."
 
       - name: Package Diagnostics and Reports
         if: always()
@@ -252,6 +252,9 @@ jobs:
           mkdir -p artifacts/reports
           if [ -d "app/build/reports" ]; then
             cp -r app/build/reports/* artifacts/reports/ 2>/dev/null || true
+          fi
+          if [ -d "app/build/test-results" ]; then
+            cp -r app/build/test-results artifacts/
           fi
           if [ -d "$RUNNER_TEMP/logs" ]; then
             mkdir -p artifacts/logs
