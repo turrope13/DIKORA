@@ -53,10 +53,10 @@ object PlaceOverlayProvider {
         require(thresholdDegrees.isFinite() && thresholdDegrees in 0.0..180.0)
         if (points.isEmpty()) return emptyList()
         val clusters = mutableListOf<MapPlaceCluster>()
-        val unassigned = points.toMutableList()
+        val unassigned = java.util.LinkedList(points)
 
         while (unassigned.isNotEmpty()) {
-            val leader = unassigned.removeAt(0)
+            val leader = unassigned.removeFirst()
             val grouped = mutableListOf(leader)
             val iterator = unassigned.iterator()
             while (iterator.hasNext()) {
@@ -68,10 +68,10 @@ object PlaceOverlayProvider {
                     iterator.remove()
                 }
             }
-            val centerLat = grouped.map { it.coordinates.latitude }.average()
-            val centerLon = wrappedLongitudeDelta(leader.coordinates.longitude + grouped.map {
+            val centerLat = grouped.sumOf { it.coordinates.latitude } / grouped.size
+            val centerLon = wrappedLongitudeDelta(leader.coordinates.longitude + grouped.sumOf {
                 wrappedLongitudeDelta(it.coordinates.longitude - leader.coordinates.longitude)
-            }.average())
+            } / grouped.size)
             val clusterId = if (grouped.size == 1) leader.placeId else "cluster-${leader.placeId}-${grouped.size}"
             clusters.add(MapPlaceCluster(clusterId, PlaceCoordinates(centerLat, centerLon), grouped))
         }
