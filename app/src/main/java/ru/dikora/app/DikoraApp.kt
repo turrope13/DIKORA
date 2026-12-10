@@ -1331,7 +1331,8 @@ private fun MainShell(
                 )
             }
         } else if (showKnowledge) {
-            val standaloneKnowledge = !returnToPlannerAfterKnowledge && !returnToFieldAfterModule && !returnToControlCenter && !returnToOfflineCenter && !showGlobalSearch
+            val standaloneKnowledge = !returnToPlannerAfterKnowledge && !returnToFieldAfterModule && !returnToControlCenter && !returnToOfflineCenter && !showGlobalSearch &&
+                !returnToGlobalSearchFromJournal && !returnToGlobalSearchFromPlace
             val knowledgeStateKey = if (standaloneKnowledge) "knowledge-tab" else "knowledge-context"
             knowledgeTabState.SaveableStateProvider(knowledgeStateKey) {
             Box(Modifier.fillMaxSize().padding(padding)) {
