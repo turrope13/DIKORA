@@ -313,7 +313,7 @@ fun FieldModeScreen(
     val danglingExtraCount = if (plan != null && prepStates != null) prepStates.keys.count { it.planId == plan.id && it.gearItemId !in (gearSnapshot?.items.orEmpty().map { item -> item.id }.toSet()) } else 0
     val gearIdsUnique = gearSnapshot != null && gearSnapshot.items.map(GearItem::id).distinct().size == gearSnapshot.items.size
     val gearReady = gearSnapshot != null && prepStates != null && gearIdsUnique
-    val progressParts = if (plan != null && gearReady) {
+    val progressParts = if (plan != null && gearReady && missingKits == 0 && missingKitItems == 0 && danglingExtraCount == 0) {
         val progress = plannerPreparationProgress(plan, gearSnapshot!!.kits, gearSnapshot.items, prepStates!!)
         if (progress.totalWork > 0) progress.completedWork to progress.totalWork else null
     } else null
@@ -348,9 +348,9 @@ fun FieldModeScreen(
         else -> setOf(KnowledgeCategory.BIRDS, KnowledgeCategory.MAMMALS, KnowledgeCategory.PLANTS, KnowledgeCategory.TRACKS, KnowledgeCategory.GUIDES, KnowledgeCategory.SEASONAL, KnowledgeCategory.SAFETY)
     }
     val relevantKnowledge = knowledgeEntries.filter { entry ->
-        !entry.article.isArchived && (entry.article.id in linkedKnowledgeIds || entry.article.category in knowledgeCategories)
+        !entry.article.isArchived && entry.article.sourceStatus != ru.dikora.app.data.knowledge.KnowledgeSourceStatus.WITHDRAWN && entry.article.isOfflineAvailable && (entry.article.id in linkedKnowledgeIds || entry.article.category in knowledgeCategories)
     }.distinctBy { it.article.id }.sortedByDescending { it.article.id in linkedKnowledgeIds }.take(8)
-    val missingLinkedKnowledgeCount = linkedKnowledgeIds.count { id -> knowledgeEntries.none { it.article.id == id && !it.article.isArchived } }
+    val missingLinkedKnowledgeCount = linkedKnowledgeIds.count { id -> knowledgeEntries.none { it.article.id == id && !it.article.isArchived && it.article.sourceStatus != ru.dikora.app.data.knowledge.KnowledgeSourceStatus.WITHDRAWN && it.article.isOfflineAvailable } }
 
     Column(Modifier.fillMaxSize()) {
         ru.dikora.app.ui.theme.DikoraExpeditionHeader(
@@ -384,8 +384,8 @@ fun FieldModeScreen(
                     if (chosenOuting != null) FieldInfoLine("JOURNAL", "${chosenOuting.status.label} · ${fieldDateTime(chosenOuting.startedAt)}")
                     if (plan != null) FieldInfoLine("PLANNER", "${plan.status.label} · ${fieldDateTime(plan.startsAt)}")
                     selectedPlace?.let { FieldInfoLine("МЕСТО", "${it.name} · ${it.category.label}") }
-                    if (plan != null) PlanRoutePanel(plan.id)
                     if (plan != null && plan.goals.isNotBlank()) FieldInfoLine("ЦЕЛЬ", plan.goals)
+                    if (plan != null) TextButton(onClick = { onOpenPlan(plan.id) }, modifier = Modifier.fillMaxWidth()) { Text("Детали экспедиции") }
                     if (safetyLinksForPlan.size > 1 || (safetyLinksForPlan.size == 1 && linkedSafety == null)) {
                         FieldNotice("Связь с планом безопасности не подтверждена. Проверь SAFETY.", error = true)
                     }
@@ -439,6 +439,7 @@ fun FieldModeScreen(
                 }
             }
 
+            if (plan != null) item(key = "field-route") { FieldCard { PlanRoutePanel(plan.id) } }
             item {
                 FieldCard(title = "План и подготовка", icon = Icons.Rounded.CheckCircle) {
                     when (val result = data?.planner) {
