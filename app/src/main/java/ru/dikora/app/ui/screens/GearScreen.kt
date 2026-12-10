@@ -497,7 +497,9 @@ fun GearScreen(
             kits = kits.filter { item.id in it.itemIds },
             repository = repository,
             favorite = item.id in favoriteIds,
-            relatedPlans = (plannerLoad as? PlannerLoadResult.Success)?.plans.orEmpty().filter { plan -> kits.any { it.id in plan.gearKitIds } },
+            relatedPlans = (plannerLoad as? PlannerLoadResult.Success)?.plans.orEmpty().filter { plan ->
+                kits.any { it.id in plan.gearKitIds && item.id in it.itemIds }
+            },
             journalGearResult = journalGearLoad,
             maintenanceEntries = maintenanceEntries.filter { it.gearItemId == item.id },
             maintenanceLoadError = maintenanceError,
@@ -860,6 +862,9 @@ private fun GearItemEditorDialog(
     onDismiss: () -> Unit,
     onSave: (GearDraft, Set<String>, Uri?, () -> Unit) -> Unit
 ) {
+    val expectedUpdatedAt = rememberSaveable(initial?.id) { initial?.updatedAt ?: 0L }.takeIf { it > 0L }
+    val expectedMembership = rememberSaveable(initial?.id, saver = listSaver<Set<String>, String>(
+        save = { it.toList() }, restore = { it.toSet() })) { initialKitIds }
     var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var direction by rememberSaveable(initial?.id) { mutableStateOf(initial?.direction ?: GearDirection.FISHING) }
     var category by rememberSaveable(initial?.id) { mutableStateOf(initial?.category ?: GearCategory.RODS) }
@@ -1006,7 +1011,9 @@ private fun GearItemEditorDialog(
                         cost = if (costText.isBlank()) null else parsedCost,
                         quantity = quantity!!,
                         description = description,
-                        notes = notes
+                        notes = notes,
+                        expectedUpdatedAt = expectedUpdatedAt,
+                        expectedKitIds = expectedMembership.takeIf { initial != null }
                     )
                     onSave(draft, selectedKitIds, photoUri, ::releasePhotoGrant)
                 }
@@ -1070,7 +1077,7 @@ private fun GearKitEditorDialog(
         confirmButton = {
             TextButton(
                 enabled = initial?.isBuiltIn == true || name.isNotBlank(),
-                onClick = { onSave(GearKitDraft(initial?.id, initial?.name ?: name, selectedItemIds)) }
+                onClick = { onSave(GearKitDraft(initial?.id, if (initial?.isBuiltIn == true) initial.name else name, selectedItemIds)) }
             ) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }

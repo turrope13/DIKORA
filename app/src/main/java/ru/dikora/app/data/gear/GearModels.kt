@@ -82,7 +82,9 @@ data class GearDraft(
     val cost: Double?,
     val quantity: Int,
     val description: String,
-    val notes: String
+    val notes: String,
+    val expectedUpdatedAt: Long? = null,
+    val expectedKitIds: Set<String>? = null
 )
 
 data class GearKit(
@@ -166,6 +168,7 @@ fun filterGear(
 
 internal fun GearDraft.toItem(existing: GearItem?, photoFileName: String?): GearItem {
     val now = System.currentTimeMillis()
+    require(existing?.updatedAt != Long.MAX_VALUE) { "Версия предмета исчерпана." }
     return GearItem(
         id = existing?.id ?: UUID.randomUUID().toString(),
         name = name.trim(),
