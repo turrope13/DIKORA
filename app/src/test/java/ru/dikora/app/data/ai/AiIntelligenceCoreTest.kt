@@ -409,6 +409,7 @@ class AiIntelligenceCoreTest {
                 startedAt = 2000000L,
                 completedAt = 2003600L,
                 catchCount = 0,
+                hasRecordedCatch = true,
                 species = emptyList(),
                 gearItems = listOf("Спиннинг"),
                 gearKits = emptyList(),
@@ -496,6 +497,14 @@ class AiIntelligenceCoreTest {
                 body = "8 °C · давление 995 hPa",
                 kind = "observation",
                 fields = mapOf("outingId" to "out-2", "pressureHpa" to "995", "temperatureC" to "8")
+            ),
+            AiLocalRecord(
+                module = AiModule.JOURNAL,
+                id = "event-out-2-zero",
+                title = "Улов отсутствует",
+                body = "0 шт",
+                kind = "event",
+                fields = mapOf("outingId" to "out-2", "eventType" to "FISHING_RESULT", "fishCount" to "0")
             )
         )
 
