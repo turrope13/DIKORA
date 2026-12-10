@@ -7,6 +7,7 @@ on:
       - roadmap/005-stabilization
       - roadmap/006-quality-lifecycle
       - roadmap/007-ux-stability
+      - roadmap/007-followup-audit
     paths:
       - 'app/**'
       - 'gradle/**'
