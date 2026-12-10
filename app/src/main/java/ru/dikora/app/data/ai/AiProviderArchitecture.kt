@@ -1,5 +1,7 @@
 package ru.dikora.app.data.ai
 
+import ru.dikora.app.data.storage.StorageCapacity
+
 import android.app.ActivityManager
 import android.content.ContentResolver
 import android.content.Context
@@ -321,7 +323,7 @@ class AiModelManager(private val context: Context) {
     }
 
     fun checkAvailableStorageBytes(): Long {
-        return modelsDir.usableSpace
+        return StorageCapacity.allocatableBytes(context, modelsDir)
     }
 
     fun getModelState(metadata: AiModelMetadata): AiModelState {
