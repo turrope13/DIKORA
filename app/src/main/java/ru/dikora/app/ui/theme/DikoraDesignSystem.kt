@@ -390,7 +390,7 @@ fun DikoraLoadingState(label: String = "Загружаем…", modifier: Modifi
 }
 
 @Composable
-fun DikoraErrorState(message: String, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+fun DikoraErrorState(message: String, modifier: Modifier = Modifier, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null) {
     Card(modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, shape = DikoraTokens.cardRadius,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -631,8 +631,8 @@ fun LoadingState(label: String = "Загружаем…", modifier: Modifier = M
     DikoraLoadingState(label, modifier)
 
 @Composable
-fun ErrorState(message: String, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) =
-    DikoraErrorState(message, retryLabel, onRetry, modifier)
+fun ErrorState(message: String, modifier: Modifier = Modifier, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null) =
+    DikoraErrorState(message = message, modifier = modifier, retryLabel = retryLabel, onRetry = onRetry)
 
 @Composable
 fun ConfirmationDialog(title: String, message: String, confirmLabel: String, destructive: Boolean = false, onConfirm: () -> Unit, onDismiss: () -> Unit) =
