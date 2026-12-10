@@ -234,6 +234,19 @@ internal fun PersonalControlCenterScreen(
                 CenterRow("Неотмеченные пункты", safetyData.uncheckedItems.toString(), null)
                 CenterParagraph("Состояние на момент проверки. Не подтверждает безопасность людей или доставку напоминаний.")
             }
+            var knowledgeReport by remember { mutableStateOf<Result<ru.dikora.app.data.knowledge.KnowledgeIntegrityReport>?>(null) }
+            LaunchedEffect(context, refresh) {
+                knowledgeReport = null
+                knowledgeReport = withContext(Dispatchers.IO) { ru.dikora.app.data.knowledge.inspectKnowledgeIntegrity(context) }
+            }
+            val knowledgeData = knowledgeReport?.getOrNull()
+            CenterRow("Энциклопедия", if (knowledgeReport == null) "Проверка" else if (knowledgeData == null) "Ошибка чтения" else if (knowledgeData.catalogFromBundle) "Встроенный каталог" else "Локальный каталог", null)
+            if (knowledgeData != null) {
+                CenterRow("Материалы", knowledgeData.articles.toString(), null)
+                CenterRow("Личные записи без материала", knowledgeData.personalRecordsWithoutArticle?.toString() ?: "Не проверено", "Возможны записи прежних версий каталога")
+                CenterRow("Ссылки подборок без материала", knowledgeData.collectionReferencesWithoutArticle?.toString() ?: "Не проверено", null)
+                CenterParagraph("Сверка с доступным каталогом без его обновления. Отсутствие материала не означает потерю личной записи.")
+            }
             CenterParagraph("Проверка только для чтения. Планы и маршруты читаются последовательно; состояние резервных копий здесь не проверяется.")
             OutlinedButton(onClick = { refresh++ }, enabled = current != null, modifier = Modifier.fillMaxWidth()) { Text("Повторить диагностику") }
         }
