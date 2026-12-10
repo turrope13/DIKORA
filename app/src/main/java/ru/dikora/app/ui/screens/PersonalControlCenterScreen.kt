@@ -74,7 +74,8 @@ internal fun PersonalControlCenterScreen(
     storeStates: List<ControlCenterStoreState>,
     onOpenModule: (ControlCenterModule) -> Unit,
     onOpenCommunityPrivacy: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    journalRepository: ru.dikora.app.data.journal.JournalRepository? = null
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(8.dp))
@@ -86,6 +87,18 @@ internal fun PersonalControlCenterScreen(
             )
         Spacer(Modifier.height(20.dp))
         CenterSection("Личный обзор") {
+            if (journalRepository != null) {
+                val outings by journalRepository.observeOutings().collectAsState(initial = null)
+                val snapshot = outings
+                if (snapshot == null) CenterRow("Выезды", "Загрузка", null)
+                else {
+                    val stats = remember(snapshot) { ru.dikora.app.data.journal.calculateJournalStatistics(snapshot, emptyList(), java.time.ZoneId.systemDefault()) }
+                    CenterRow("Всего выездов", stats.totalOutings.toString(), null)
+                    CenterRow("Завершённые выезды", stats.completedOutings.toString(), null)
+                    stats.outingsByKind.forEach { (kind, count) -> CenterRow(kind.label, count.toString(), null) }
+                    CenterRow("Месяцев с выездами", stats.outingsByMonth.size.toString(), "По локальному календарю")
+                }
+            }
             val context = LocalContext.current
             var routes by remember { mutableStateOf<Result<List<SavedRoute>>?>(null) }
             LaunchedEffect(context) { routes = withContext(Dispatchers.IO) { RouteStore(context).load() } }
