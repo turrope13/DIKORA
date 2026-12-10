@@ -36,6 +36,13 @@ class GearRepository(
                     }
                     matches.single()
                 }
+                require(draft.expectedUpdatedAt == null || oldItem?.updatedAt == draft.expectedUpdatedAt) {
+                    "Предмет изменился после открытия редактора. Открой актуальную запись."
+                }
+                val existingMembership = before.kits.filter { oldItem != null && oldItem.id in it.itemIds }.mapTo(mutableSetOf()) { it.id }
+                require(draft.expectedKitIds == null || draft.expectedKitIds == existingMembership) {
+                    "Состав комплектов изменился после открытия редактора."
+                }
                 require(selectedKitIds.all { kitId -> before.kits.any { it.id == kitId } }) {
                     "Один из выбранных комплектов больше не существует."
                 }
@@ -70,7 +77,7 @@ class GearRepository(
                         val cleanupFailures = if (oldPhoto != null && oldPhoto != savedPhoto &&
                             update.snapshot.items.none { it.photoFileName == oldPhoto }
                         ) {
-                            if (runCatching { photoStorage.delete(oldPhoto) }.getOrDefault(false)) 0 else 1
+                            cleanupPhotoIfUnreferenced(oldPhoto)
                         } else 0
                         Result.success(GearSaveOutcome(item, cleanupFailures))
                     }
@@ -116,9 +123,8 @@ class GearRepository(
                 }) {
                     is GearUpdateResult.Updated -> {
                         val photo = target.photoFileName
-                        val failures = if (photo != null && update.snapshot.items.none { it.photoFileName == photo } &&
-                            !runCatching { photoStorage.delete(photo) }.getOrDefault(false)
-                        ) 1 else 0
+                        val failures = if (photo != null && update.snapshot.items.none { it.photoFileName == photo })
+                            cleanupPhotoIfUnreferenced(photo) else 0
                         GearDeleteOutcome(containingKits, failures)
                     }
                     is GearUpdateResult.Rejected -> error(update.message)
@@ -186,6 +192,12 @@ class GearRepository(
                 }
             }
         }
+    }
+
+    private fun cleanupPhotoIfUnreferenced(name: String): Int {
+        val latest = storage.load() as? GearLoadResult.Success ?: return 1
+        if (latest.snapshot.items.any { it.photoFileName == name }) return 0
+        return if (runCatching { photoStorage.delete(name) }.getOrDefault(false)) 0 else 1
     }
 
     private fun successfulSnapshot(): GearSnapshot = when (val loaded = storage.load()) {

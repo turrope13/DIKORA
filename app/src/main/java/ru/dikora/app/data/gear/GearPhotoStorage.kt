@@ -3,6 +3,9 @@ package ru.dikora.app.data.gear
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.graphics.BitmapFactory
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.IOException
@@ -21,8 +24,11 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
     private val resolver: ContentResolver = appContext.contentResolver
     private val directory = File(appContext.filesDir, "gear_photos").apply { mkdirs() }
 
-    override suspend fun copyFrom(uri: Uri): String = synchronized(PHOTO_LOCK) {
-        val usedBytes = totalBytes()
+    override suspend fun copyFrom(uri: Uri): String {
+        val operation = currentCoroutineContext()
+        return synchronized(PHOTO_LOCK) {
+        val usedBytes = directory.listFiles()?.filter { it.isFile }?.sumOf { it.length() }
+            ?: throw IOException("Не удалось проверить объём хранилища фотографий.")
         val mimeType = resolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
         val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
             ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: "jpg"
@@ -33,28 +39,29 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
             val input = resolver.openInputStream(uri) ?: throw IOException("Не удалось открыть выбранную фотографию.")
             input.use { source ->
                 temporary.outputStream().buffered().use { output ->
-                    val buffer = ByteArray(COPY_BUFFER_BYTES)
-                    var copied = 0L
-                    while (true) {
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        copied += count
-                        if (copied > MAX_PHOTO_BYTES) throw IOException("Фото превышает лимит ${MAX_PHOTO_BYTES / (1024 * 1024)} МБ.")
-                        output.write(buffer, 0, count)
-                    }
-                    if (copied == 0L) throw IOException("Выбранный файл пуст.")
+                    copyBoundedGearPhoto(source, output, MAX_PHOTO_BYTES) { operation.ensureActive() }
                 }
+            }
+            operation.ensureActive()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(temporary.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
+                bounds.outWidth.toLong() * bounds.outHeight > 32_000_000L ||
+                bounds.outMimeType !in setOf("image/jpeg", "image/png", "image/webp", "image/gif", "image/heif", "image/heic", "image/avif")) {
+                throw IOException("Выбранный файл не является поддерживаемым изображением или слишком велик.")
             }
             val newBytes = temporary.length()
             if (newBytes + usedBytes > MAX_TOTAL_BYTES) {
                 throw IOException("Общий объём фотографий GEAR превысит ${MAX_TOTAL_BYTES / (1024 * 1024)} МБ.")
             }
+            operation.ensureActive()
             if (!temporary.renameTo(destination)) throw IOException("Не удалось сохранить фотографию в закрытый каталог.")
             destinationName
         } catch (error: Throwable) {
             temporary.delete()
             destination.delete()
             throw error
+        }
         }
     }
 
@@ -81,7 +88,6 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
     companion object {
         const val MAX_PHOTO_BYTES = 8L * 1024L * 1024L
         const val MAX_TOTAL_BYTES = 128L * 1024L * 1024L
-        private const val COPY_BUFFER_BYTES = 8 * 1024
         private val PHOTO_LOCK = Any()
     }
 }
