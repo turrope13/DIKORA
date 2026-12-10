@@ -128,7 +128,8 @@ fun searchKnowledge(
     withPhoto: Boolean = false,
     checkCancellation: () -> Unit = {}
 ): List<KnowledgeEntry> {
-    fun normalize(value: String) = value.lowercase(Locale.ROOT).replace('ё', 'е').trim()
+    val spaces = Regex("[\\s\\p{Z}]+")
+    fun normalize(value: String) = value.lowercase(Locale.ROOT).replace('ё', 'е').replace(spaces, " ").trim()
     val normalized = normalize(query)
     val terms = normalized.split(Regex("\\s+")).filter { it.isNotBlank() }.distinct()
     val normalizedRegion = normalize(regionQuery)
