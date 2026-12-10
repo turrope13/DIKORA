@@ -957,18 +957,11 @@ class AiIntelligenceCoreTest {
         val modelManager = AiModelManager(context)
         val localLlm = LocalLlmProvider(modelManager, AiModelRegistry.QWEN_2_5_0_5B)
 
-        val stream = AiResponseStream()
         val tokensReceived = mutableListOf<String>()
-        val collectJob = launch {
-            stream.tokens.collect { tokensReceived.add(it) }
-        }
-
-        localLlm.answerStream("Привет", "Контекст", stream)
-        kotlinx.coroutines.yield()
-        collectJob.cancel()
-
-        assertTrue(tokensReceived.isNotEmpty())
-        assertTrue(tokensReceived.first().startsWith("Ошибка:"))
+        val stream = AiResponseStream { tokensReceived.add(it); Unit }
+        val result = localLlm.answerStream("Привет", "Контекст", stream)
+        assertTrue(result.isFailure)
+        assertTrue(tokensReceived.isEmpty())
     }
 
     @Test
