@@ -51,6 +51,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
             }
         }
     }
+    var importSnapshot by remember { mutableStateOf<org.json.JSONObject?>(null) }
     var importPreview by remember { mutableStateOf<RouteImportPreview?>(null) }
     val importPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -76,6 +77,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                         root.optJSONObject("routeStudioSnapshot") ?: root
                     }
                     importPreview = withContext(Dispatchers.IO) { store.previewImport(snapshot).getOrThrow() }
+                    importSnapshot = snapshot
                     error = null
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { error = e.message ?: "Ошибка импорта" }
@@ -143,7 +145,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
         }) { Text("Сохранить") }
     }, dismissButton = { TextButton(enabled = !busy, onClick = { if (draft != null) draft = null else onDismiss() }) { Text(if (draft != null) "Отмена" else "Закрыть") } })
     importPreview?.let { preview ->
-        AlertDialog(onDismissRequest = { importPreview = null },
+        AlertDialog(onDismissRequest = { if (!busy) { importPreview = null; importSnapshot = null } },
             title = { Text("Предварительный анализ") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Новые: ${preview.newRoutes}")
@@ -151,9 +153,32 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                 Text("Конфликты маршрутов: ${preview.conflictingRouteIds.size}")
                 Text("Отсутствующие маршруты связей: ${preview.danglingPlanIds.size}")
                 Text("Конфликты связей: ${preview.conflictingPlanIds.size}")
-                Text("Только проверка. Локальные данные не изменены.")
+                Text("До подтверждения локальные данные не изменены.")
+                if ((importSnapshot?.getJSONObject("planLinks")?.length() ?: 0) > 0) Text("Импорт связей экспедиций пока недоступен. Этот файл можно только проверить.")
             } },
-            confirmButton = { TextButton(onClick = { importPreview = null }) { Text("Закрыть") } })
+            confirmButton = {
+                val snapshot = importSnapshot
+                val canImport = snapshot != null && snapshot.getJSONObject("planLinks").length() == 0 &&
+                    preview.conflictingRouteIds.isEmpty() && preview.danglingPlanIds.isEmpty() &&
+                    preview.conflictingPlanIds.isEmpty() && preview.newRoutes > 0
+                Button(enabled = !busy && canImport, onClick = {
+                    val selected = snapshot ?: return@Button
+                    busy = true
+                    scope.launch {
+                        try {
+                            routes = withContext(Dispatchers.IO) {
+                                store.mergeImport(selected, emptySet()).getOrThrow()
+                                store.load().getOrThrow()
+                            }
+                            importPreview = null; importSnapshot = null; error = null
+                            exportMessage = "Маршруты импортированы"
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { error = e.message ?: "Ошибка импорта"; importPreview = null; importSnapshot = null }
+                        finally { busy = false }
+                    }
+                }) { Text("Добавить маршруты") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { importPreview = null; importSnapshot = null }) { Text("Закрыть") } })
     }
     pendingDelete?.let { route ->
         AlertDialog(onDismissRequest = { if (!busy) pendingDelete = null }, title = { Text("Удалить маршрут?") },
