@@ -441,7 +441,7 @@ fun PlacesScreen(
                         Modifier.fillMaxWidth().height(viewportHeight)
                     ) {
                         when {
-                            isLoadingPlaces -> DikoraLoadingState("Подготавливаем сохранённые точки")
+                            isLoadingPlaces -> DikoraLoadingState(label = "Подготавливаем сохранённые точки")
                             loadResult is PlaceLoadResult.Failure -> ErrorCard((loadResult as PlaceLoadResult.Failure).message) { reload() }
                             else -> when (val availability = mapProvider.availability) {
                                 is MapBasemapAvailability.Unavailable -> MapUnavailableCard(pointsForMap.size, selectedMapPlace?.name, availability.explanation)
@@ -788,7 +788,7 @@ fun PlacesScreen(
             }
 
             when (val result = loadResult) {
-                null -> item { DikoraLoadingState("Загружаем места") }
+                null -> item { DikoraLoadingState(label = "Загружаем места") }
                 is PlaceLoadResult.Failure -> item { ErrorCard(result.message) { reload() } }
                 is PlaceLoadResult.Success -> when {
                     places.isEmpty() -> item { EmptyPlacesState { editingPlace = null; showEditor = true } }
