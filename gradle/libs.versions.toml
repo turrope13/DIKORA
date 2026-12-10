@@ -1,0 +1,34 @@
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+ksp = "2.0.21-1.0.28"
+composeBom = "2024.12.01"
+activity = "1.9.3"
+mapsforge = "0.25.0"
+androidsvg = "1.4"
+room = "2.6.1"
+junit = "4.13.2"
+androidxTest = "1.6.1"
+robolectric = "4.14.1"
+
+[libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+mapsforge-core = { module = "org.mapsforge:mapsforge-core", version.ref = "mapsforge" }
+mapsforge-map = { module = "org.mapsforge:mapsforge-map", version.ref = "mapsforge" }
+mapsforge-reader = { module = "org.mapsforge:mapsforge-map-reader", version.ref = "mapsforge" }
+mapsforge-themes = { module = "org.mapsforge:mapsforge-themes", version.ref = "mapsforge" }
+mapsforge-android = { module = "org.mapsforge:mapsforge-map-android", version.ref = "mapsforge" }
+androidsvg = { module = "com.caverock:androidsvg", version.ref = "androidsvg" }
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+junit = { module = "junit:junit", version.ref = "junit" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTest" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
