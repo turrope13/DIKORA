@@ -44,7 +44,7 @@ class RouteStore(context: Context) {
     private fun read(): List<SavedRoute> {
         val raw = prefs.getString("routes", null) ?: return emptyList()
         val root = JSONObject(raw)
-        require(ru.dikora.app.data.core.exactInt(root.get("version")) == 1) { "Неизвестная версия маршрутов" }
+        require(ru.dikora.app.data.core.StoredNumbers.exactInt(root.get("version")) == 1) { "Неизвестная версия маршрутов" }
         val array = root.getJSONArray("routes")
         val routes = (0 until array.length()).map { i ->
             val row = array.getJSONObject(i)
