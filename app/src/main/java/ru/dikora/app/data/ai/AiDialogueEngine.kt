@@ -153,10 +153,10 @@ class DialogueContextManager {
             .take(6).filter { it.text.trim() != query.trim() }.map { AiEntityExtractor.extract(it.text) }.toList()
         val topic = prior.firstOrNull { it.species.isNotEmpty() || it.gearTypes.isNotEmpty() }
         val resolved = StringBuilder(query)
-        if (current.species.isEmpty() && current.gearTypes.isEmpty()) {
+        if (current.species.isEmpty()) {
             if (topic != null && topic.species.isNotEmpty()) {
                 resolved.append(" [тема: ").append(topic.species.first()).append("]")
-            } else if (topic != null && topic.gearTypes.isNotEmpty()) {
+            } else if (topic != null && topic.gearTypes.isNotEmpty() && current.gearTypes.isEmpty()) {
                 resolved.append(" [снаряжение: ").append(topic.gearTypes.first()).append("]")
             }
         }
