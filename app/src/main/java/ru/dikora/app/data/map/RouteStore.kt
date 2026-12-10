@@ -17,6 +17,8 @@ data class RouteImportPreview(
     val conflictingPlanIds: List<String>
 )
 
+data class RouteIntegrityReport(val routes: Int, val incompleteRoutes: Int, val links: Int, val danglingRouteLinks: Int)
+
 class RouteStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
 
@@ -63,6 +65,17 @@ class RouteStore(context: Context) {
             val routes = prefs.getString("routes", null)?.let(::JSONObject)
                 ?: JSONObject().put("version", 1).put("routes", JSONArray())
             JSONObject().put("schemaVersion", 1).put("library", routes).put("planLinks", links)
+        }
+    }
+
+    /** Read-only diagnosis of the current route library and its route references. */
+    fun inspectIntegrity(): Result<RouteIntegrityReport> = synchronized(lock) {
+        runCatching {
+            val routes = read()
+            val ids = routes.mapTo(hashSetOf()) { it.id }
+            val links = exportSnapshot().getOrThrow().getJSONObject("planLinks")
+            RouteIntegrityReport(routes.size, routes.count { it.geometry().completeMeters == null },
+                links.length(), links.keys().asSequence().count { links.getString(it) !in ids })
         }
     }
 
