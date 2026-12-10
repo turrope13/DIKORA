@@ -524,7 +524,7 @@ fun HomeScreen(
                     inventory?.repairItems?.size, inventory?.wornItems?.size
                 ) }
                 var showAllTasks by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-                SectionHeading("Список действий", "Автоматически по локальным записям")
+                SectionHeading("Список действий", if (tasks.isEmpty()) "Локальные записи" else "Всего: ${tasks.size}")
                 val visibleTasks = if (showAllTasks) tasks else tasks.take(3)
                 if (tasks.isEmpty()) Text("По проверенным показателям задач нет.")
                 visibleTasks.forEach { task ->
@@ -539,8 +539,23 @@ fun HomeScreen(
                         SmartTaskKind.GEAR_WORN -> "Проверить изношенное снаряжение" to onOpenGear
                         SmartTaskKind.GEAR_UNAVAILABLE -> "Проверить доступность GEAR" to onOpenGear
                     }
-                    OutlinedButton(onClick = action, modifier = Modifier.fillMaxWidth()) {
-                        Text(label + (task.count?.let { " · $it" } ?: ""))
+                    val urgent = task.kind == SmartTaskKind.RETURN_CHECK || task.kind == SmartTaskKind.SAFETY_UNAVAILABLE
+                    val colors = MaterialTheme.colorScheme
+                    androidx.compose.material3.Surface(
+                        onClick = action,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (urgent) colors.errorContainer else colors.surfaceVariant,
+                        contentColor = if (urgent) colors.onErrorContainer else colors.onSurfaceVariant
+                    ) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                if (urgent) Text("Приоритет безопасности", style = MaterialTheme.typography.labelMedium)
+                                Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                task.count?.let { Text("Количество: $it", style = MaterialTheme.typography.bodySmall) }
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                        }
                     }
                 }
                 if (tasks.size > 3) {
