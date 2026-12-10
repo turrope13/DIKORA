@@ -45,10 +45,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -83,6 +85,11 @@ import ru.dikora.app.data.ai.AiWriteResult
 import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraTokens
 
+private val AiDraftsSaver = mapSaver<Map<String, String>>(
+    save = { it },
+    restore = { saved -> saved.mapValues { (_, text) -> text as String } }
+)
+
 @Composable
 fun AiAssistantScreen(
     repository: AiRepository,
@@ -99,7 +106,11 @@ fun AiAssistantScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var selectedConversationId by rememberSaveable(launchContext) { mutableStateOf<String?>(null) }
     var conversationSelectionInitialized by rememberSaveable(launchContext) { mutableStateOf(false) }
-    var question by rememberSaveable(launchContext) { mutableStateOf("") }
+    var drafts by key("assistantConversationDrafts") {
+        rememberSaveable(launchContext, stateSaver = AiDraftsSaver) {
+            mutableStateOf(emptyMap<String, String>())
+        }
+    }
     var selectedMode by remember { mutableStateOf(AiMode.LOCAL) }
     var processing by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
@@ -117,6 +128,19 @@ fun AiAssistantScreen(
     var mutationLoading by remember { mutableStateOf(false) }
     var actionNotice by remember { mutableStateOf<String?>(null) }
 
+    val question = drafts[selectedConversationId.orEmpty()].orEmpty()
+    fun updateDraft(conversationId: String?, text: String) {
+        val key = conversationId.orEmpty()
+        drafts = if (text.isEmpty()) drafts - key else drafts + (key to text)
+    }
+    fun selectCreatedConversation(createdId: String) {
+        if (selectedConversationId == null) {
+            updateDraft(createdId, drafts[""].orEmpty())
+            updateDraft(null, "")
+        }
+        selectedConversationId = createdId
+    }
+
     fun reloadSnapshot() {
         scope.launch {
             when (val res = withContext(Dispatchers.IO) { repository.load() }) {
@@ -130,7 +154,7 @@ fun AiAssistantScreen(
         if (initialQuestion != null) {
             selectedConversationId = null
             conversationSelectionInitialized = true
-            question = initialQuestion.take(AiRepository.MAX_USER_MESSAGE_LENGTH)
+            updateDraft(null, initialQuestion.take(AiRepository.MAX_USER_MESSAGE_LENGTH))
             showHistory = false
             onInitialQuestionConsumed()
         }
@@ -158,6 +182,12 @@ fun AiAssistantScreen(
     }
 
     val current = snapshot
+    LaunchedEffect(current?.conversations) {
+        if (current != null) {
+            val savedIds = current.conversations.mapTo(mutableSetOf()) { it.id }
+            drafts = drafts.filterKeys { it.isEmpty() || it in savedIds }
+        }
+    }
     val conversation = current?.conversations?.singleOrNull { it.id == selectedConversationId }
     val messageCount = conversation?.messages?.size ?: 0
     LaunchedEffect(conversation?.id, messageCount, processing) {
@@ -179,7 +209,10 @@ fun AiAssistantScreen(
         }
     }
     fun newConversation(context: AiLaunchContext = launchContext) {
-        runWrite({ repository.createConversation(context) }) { selectedConversationId = snapshot?.conversations?.firstOrNull()?.id; question = ""; showHistory = false }
+        runWrite({ repository.createConversation(context) }) {
+            snapshot?.conversations?.firstOrNull()?.id?.let(::selectCreatedConversation)
+            showHistory = false
+        }
     }
     fun send(text: String = question, fromComposer: Boolean = false) {
         val value = text.trim()
@@ -198,8 +231,9 @@ fun AiAssistantScreen(
                         is AiWriteResult.Failure -> { error = created.message; return@launch }
                         is AiWriteResult.Saved -> {
                             snapshot = created.snapshot
-                            targetConversationId = created.snapshot.conversations.firstOrNull()?.id
-                            selectedConversationId = targetConversationId
+                            val createdId = created.snapshot.conversations.firstOrNull()?.id ?: return@launch
+                            targetConversationId = createdId
+                            selectCreatedConversation(createdId)
                         }
                     }
                 }
@@ -215,7 +249,7 @@ fun AiAssistantScreen(
                 }) {
                     is AiWriteResult.Saved -> {
                         snapshot = result.snapshot
-                        if (submittedDraft != null && question == submittedDraft) question = ""
+                        if (submittedDraft != null && drafts[id] == submittedDraft) updateDraft(id, "")
                     }
                     is AiWriteResult.Failure -> error = result.message
                 }
@@ -411,7 +445,7 @@ fun AiAssistantScreen(
                 }
                 if (processing) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-                    OutlinedTextField(value = question, onValueChange = { question = it.take(AiRepository.MAX_USER_MESSAGE_LENGTH) }, modifier = Modifier.weight(1f), label = { Text("Вопрос · до ${AiRepository.MAX_USER_MESSAGE_LENGTH} символов") }, maxLines = 4, enabled = !processing)
+                    OutlinedTextField(value = question, onValueChange = { updateDraft(selectedConversationId, it.take(AiRepository.MAX_USER_MESSAGE_LENGTH)) }, modifier = Modifier.weight(1f), label = { Text("Вопрос · до ${AiRepository.MAX_USER_MESSAGE_LENGTH} символов") }, maxLines = 4, enabled = !processing)
                     IconButton(
                         onClick = { if (processing) activeJob?.cancel() else send(fromComposer = true) },
                         enabled = processing || (!mutationLoading && question.isNotBlank())
@@ -438,7 +472,7 @@ fun AiAssistantScreen(
         dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }) }
 
     if (showClearHistory) AlertDialog(onDismissRequest = { showClearHistory = false }, title = { Text("Очистить всю историю AI?") }, text = { Text("Удалятся все диалоги и локальные ответы. Профиль, настройки доступа и данные модулей останутся.") },
-        confirmButton = { TextButton(onClick = { runWrite({ repository.clearHistory() }) { selectedConversationId = null; showClearHistory = false; showHistory = false } }) { Text("Очистить историю") } },
+        confirmButton = { TextButton(onClick = { runWrite({ repository.clearHistory() }) { drafts = emptyMap(); selectedConversationId = null; showClearHistory = false; showHistory = false } }) { Text("Очистить историю") } },
         dismissButton = { TextButton(onClick = { showClearHistory = false }) { Text("Отмена") } })
 
     if (showPrivacy) AiPrivacyDialog(current?.preferences, onDismiss = { showPrivacy = false }) { changed ->
