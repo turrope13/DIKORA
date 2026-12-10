@@ -351,9 +351,9 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
         return value
     }
     private fun JSONObject.optionalString(key: String): String? = if (!has(key) || isNull(key)) null else (opt(key) as? String)?.takeIf(String::isNotBlank) ?: throw JSONException("Поле $key имеет неверный формат.")
-    private fun JSONObject.requiredLong(key: String): Long = (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
-    private fun JSONObject.optionalLong(key: String): Long? = if (!has(key) || isNull(key)) null else (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
-    private fun JSONObject.requiredInt(key: String): Int = (opt(key) as? Number)?.toInt() ?: throw JSONException("Поле $key имеет неверный формат.")
+    private fun JSONObject.requiredLong(key: String): Long = ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
+    private fun JSONObject.optionalLong(key: String): Long? = if (!has(key) || isNull(key)) null else ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
+    private fun JSONObject.requiredInt(key: String): Int = ru.dikora.app.data.core.StoredNumbers.exactInt(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
     private fun JSONObject.requiredBoolean(key: String): Boolean = opt(key) as? Boolean ?: throw JSONException("Поле $key имеет неверный формат.")
     private fun JSONObject.stringArray(key: String): List<String> {
         val array = optJSONArray(key) ?: throw JSONException("Поле $key должно быть списком.")
