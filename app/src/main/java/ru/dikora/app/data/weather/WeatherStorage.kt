@@ -212,15 +212,15 @@ class SharedPreferencesWeatherStorage(context: Context) : WeatherStorage {
         return value
     }
     private fun JSONObject.optionalString(key: String): String? = if (!has(key) || isNull(key)) null else (opt(key) as? String)?.takeIf(String::isNotBlank) ?: throw JSONException("Поле $key имеет неверный формат.")
-    private fun JSONObject.requiredLong(key: String): Long = (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
+    private fun JSONObject.requiredLong(key: String): Long = ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
     private fun JSONObject.optionalDouble(key: String): Double? = if (!has(key) || isNull(key)) null else (opt(key) as? Number)?.toDouble() ?: throw JSONException("Поле $key имеет неверный формат.")
     private fun JSONObject.optionalLong(key: String): Long? {
         if (!has(key) || isNull(key)) return null
-        return (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
+        return ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
     }
     private fun JSONObject.optionalInt(key: String): Int? {
         if (!has(key) || isNull(key)) return null
-        val number = (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
+        val number = ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
         if (number !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) throw JSONException("Поле $key вне допустимого диапазона.")
         return number.toInt()
     }
