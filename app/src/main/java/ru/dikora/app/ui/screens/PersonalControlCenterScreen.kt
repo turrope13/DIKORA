@@ -156,7 +156,11 @@ internal fun PersonalControlCenterScreen(
             var report by remember { mutableStateOf<Result<ru.dikora.app.data.map.RouteIntegrityReport>?>(null) }
             LaunchedEffect(context, refresh) {
                 report = null
-                report = withContext(Dispatchers.IO) { RouteStore(context).inspectIntegrity() }
+                report = withContext(Dispatchers.IO) {
+                    val plans = ru.dikora.app.data.planner.SharedPreferencesPlannerStorage(context).load()
+                    val ids = (plans as? ru.dikora.app.data.planner.PlannerLoadResult.Success)?.plans?.mapTo(hashSetOf()) { it.id }
+                    RouteStore(context).inspectIntegrity(ids)
+                }
             }
             val current = report
             val data = current?.getOrNull()
@@ -166,8 +170,9 @@ internal fun PersonalControlCenterScreen(
                 CenterRow("Неполная геометрия", data.incompleteRoutes.toString(), "Не обязательно повреждение: могут отсутствовать координаты")
                 CenterRow("Связи с планами", data.links.toString(), null)
                 CenterRow("Связи без маршрута", data.danglingRouteLinks.toString(), null)
+                CenterRow("Связи без экспедиции", data.missingPlanLinks?.toString() ?: "Не проверено", "При ошибке чтения PLANNER результат неизвестен")
             }
-            CenterParagraph("Проверка только для чтения. Существование самих планов и состояние резервных копий здесь не проверяются.")
+            CenterParagraph("Проверка только для чтения. Планы и маршруты читаются последовательно; состояние резервных копий здесь не проверяется.")
             OutlinedButton(onClick = { refresh++ }, enabled = current != null, modifier = Modifier.fillMaxWidth()) { Text("Повторить диагностику") }
         }
         Spacer(Modifier.height(18.dp))
