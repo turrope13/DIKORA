@@ -31,12 +31,7 @@ class SharedPreferencesGearStorage(context: Context) : GearStorage {
             if (persistUnsafe(updated)) {
                 GearUpdateResult.Updated(updated)
             } else {
-                val observed = loadUnsafe()
-                if (observed is GearLoadResult.Success && observed.snapshot == updated) {
-                    GearUpdateResult.Updated(updated)
-                } else {
-                    GearUpdateResult.WriteFailed("Не удалось подтвердить сохранение DIKORA GEAR. Повтори попытку.")
-                }
+                GearUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
             }
         } catch (error: Exception) {
             GearUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить DIKORA GEAR.")
