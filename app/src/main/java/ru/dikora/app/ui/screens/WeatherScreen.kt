@@ -367,7 +367,7 @@ fun WeatherScreen(
                         StatusCard(WeatherDataStatus.UNAVAILABLE, "Выбери сохранённое место MAP или введи населённый пункт. Названия вручную не геокодируются.")
                     } else when (val current = forecast) {
                         is WeatherForecastResult.Available -> {
-                            StatusCard(current.forecast.status(), "Источник: ${current.forecast.sourceName} · получено ${formatWeatherTime(current.forecast.fetchedAt)} · ${forecastValidityLabel(current.forecast)} · ${current.forecast.attribution}")
+                            StatusCard(current.forecast.status(), "${if (current.fromCache) "Локальный кэш · " else ""}Источник: ${current.forecast.sourceName} · получено ${formatWeatherTime(current.forecast.fetchedAt)} · ${forecastValidityLabel(current.forecast)} · ${current.forecast.attribution}")
                             current.forecast.current?.let { point -> WeatherForecastPointCard(point) }
                                 ?: Text("Источник не предоставил текущие значения.", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall)
                         }
@@ -405,7 +405,7 @@ fun WeatherScreen(
                     else when (val result = forecast) {
                         is WeatherForecastResult.Available -> {
                             val status = result.forecast.status()
-                            StatusCard(status, "Источник: ${result.forecast.sourceName} · получено ${formatWeatherTime(result.forecast.fetchedAt)} · ${forecastValidityLabel(result.forecast)} · ${result.forecast.attribution}")
+                            StatusCard(status, "${if (result.fromCache) "Локальный кэш · " else ""}Источник: ${result.forecast.sourceName} · получено ${formatWeatherTime(result.forecast.fetchedAt)} · ${forecastValidityLabel(result.forecast)} · ${result.forecast.attribution}")
                             val points = if (selectedSection == WeatherSection.HOURLY) result.forecast.hourly else result.forecast.daily
                             if (points.isEmpty()) Text("Для выбранного периода нет значений от источника.", modifier = Modifier.padding(top = 8.dp))
                             points.forEach { WeatherForecastPointCard(it) }
@@ -566,7 +566,7 @@ fun WeatherScreen(
             observationPhoto = null
         },
         onSave = { draft ->
-            val result = repository.saveObservation(draft)
+            val result = repository.saveObservation(draft, expectedUpdatedAt = observationToEdit?.updatedAt)
             when (result) {
                 is WeatherWriteResult.Updated -> {
                     snapshot = result.snapshot
