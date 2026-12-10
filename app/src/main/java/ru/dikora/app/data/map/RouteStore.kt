@@ -9,6 +9,14 @@ data class SavedRoute(val id: String, val title: String, val stops: List<RouteSt
     fun geometry() = calculateRouteGeometry(stops, returnToStart)
 }
 
+data class RouteImportPreview(
+    val newRoutes: Int,
+    val identicalRoutes: Int,
+    val conflictingRouteIds: List<String>,
+    val danglingPlanIds: List<String>,
+    val conflictingPlanIds: List<String>
+)
+
 class RouteStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
 
@@ -58,9 +66,39 @@ class RouteStore(context: Context) {
         }
     }
 
+    /** Read-only import preview; never changes local preferences. */
+    fun previewImport(snapshot: JSONObject): Result<RouteImportPreview> = synchronized(lock) {
+        runCatching {
+            require(ru.dikora.app.data.core.StoredNumbers.exactInt(snapshot.get("schemaVersion")) == 1)
+            val incoming = decodeLibrary(snapshot.getJSONObject("library"))
+            val local = read().associateBy { it.id }
+            val links = snapshot.getJSONObject("planLinks")
+            val incomingIds = incoming.mapTo(hashSetOf()) { it.id }
+            val dangling = mutableListOf<String>()
+            val conflictingLinks = mutableListOf<String>()
+            links.keys().forEach { planId ->
+                require(planId.isNotBlank())
+                val routeId = links.get(planId) as String
+                require(routeId.isNotBlank())
+                if (routeId !in incomingIds && routeId !in local) dangling.add(planId)
+                val existing = prefs.getString("plan_route:" + planId, null)
+                if (existing != null && existing != routeId) conflictingLinks.add(planId)
+            }
+            RouteImportPreview(
+                incoming.count { it.id !in local },
+                incoming.count { local[it.id] == it },
+                incoming.filter { it.id in local && local[it.id] != it }.map { it.id },
+                dangling.sorted(), conflictingLinks.sorted()
+            )
+        }
+    }
+
     private fun read(): List<SavedRoute> {
         val raw = prefs.getString("routes", null) ?: return emptyList()
-        val root = JSONObject(raw)
+        return decodeLibrary(JSONObject(raw))
+    }
+
+    private fun decodeLibrary(root: JSONObject): List<SavedRoute> {
         require(ru.dikora.app.data.core.StoredNumbers.exactInt(root.get("version")) == 1) { "Неизвестная версия маршрутов" }
         val array = root.getJSONArray("routes")
         val routes = (0 until array.length()).map { i ->
