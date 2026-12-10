@@ -1,6 +1,6 @@
 # Roadmap Cycle 006 — Quality, Lifecycle & Reliability
 
-Status: OPEN
+Status: engineering validation passed, device checks outstanding
 Issue: [#8](https://github.com/turrope13/DIKORA/issues/8)
 Base branch: `roadmap/005-stabilization`
 Starting branch: `roadmap/006-quality-lifecycle`
@@ -55,3 +55,5 @@ The separate cycle 004 validation gap remains outstanding. Cycle 006 does not re
 | Интеграции Planner | ID выезда, места, комплектов, Safety-плана и статьи; отдельное хранение ссылок |
 | Регрессии до цикла | PlannerRepositoryTest, JournalRepositoryTest, PlannerTripLinksStoreTest, тесты Gear, Safety и Knowledge |
 | Ограничения | Нет устройства в проверочном контуре; разные хранилища не образуют одной транзакции |
+
+[Итоговый отчёт цикла 006](FINAL_ROADMAP_CYCLE_006.md)
