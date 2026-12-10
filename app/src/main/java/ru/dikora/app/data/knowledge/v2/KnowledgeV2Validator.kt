@@ -417,7 +417,7 @@ object KnowledgeV2Validator {
                 val subPath = "$path.subcategories[$subIndex]"
                 val match = subcategoryIdPattern.matchEntire(subcategory.id)
                 if (match == null || subcategory.id.length > KnowledgeV2Limits.MAX_ID ||
-                    (match != null && (!validKebabSlug(match.groupValues[1]) || !validKebabSlug(match.groupValues[2])))) {
+                    (!validKebabSlug(match.groupValues[1]) || !validKebabSlug(match.groupValues[2]))) {
                     issue("subcategory.id", "ID подкатегории имеет неверный формат.", "$subPath.id", ValidationSeverity.FATAL_CATALOG)
                 } else if (match.groupValues[1] != expectedParent) {
                     issue("subcategory.parent", "ID подкатегории не соответствует родительскому направлению.", "$subPath.id", ValidationSeverity.FATAL_CATALOG)
