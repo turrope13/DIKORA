@@ -150,6 +150,27 @@ internal fun PersonalControlCenterScreen(
             OutlinedButton(onClick = { onOpenModule(ControlCenterModule.PLANNER) }, modifier = Modifier.fillMaxWidth()) { Text("Мои планы") }
         }
         Spacer(Modifier.height(18.dp))
+        CenterSection("Диагностика данных") {
+            val context = LocalContext.current
+            var refresh by remember { mutableStateOf(0) }
+            var report by remember { mutableStateOf<Result<ru.dikora.app.data.map.RouteIntegrityReport>?>(null) }
+            LaunchedEffect(context, refresh) {
+                report = null
+                report = withContext(Dispatchers.IO) { RouteStore(context).inspectIntegrity() }
+            }
+            val current = report
+            val data = current?.getOrNull()
+            CenterRow("Хранилище маршрутов", if (current == null) "Проверка" else if (data == null) "Ошибка чтения" else "Чтение успешно", null)
+            if (data != null) {
+                CenterRow("Маршруты", data.routes.toString(), null)
+                CenterRow("Неполная геометрия", data.incompleteRoutes.toString(), "Не обязательно повреждение: могут отсутствовать координаты")
+                CenterRow("Связи с планами", data.links.toString(), null)
+                CenterRow("Связи без маршрута", data.danglingRouteLinks.toString(), null)
+            }
+            CenterParagraph("Проверка только для чтения. Существование самих планов и состояние резервных копий здесь не проверяются.")
+            OutlinedButton(onClick = { refresh++ }, enabled = current != null, modifier = Modifier.fillMaxWidth()) { Text("Повторить диагностику") }
+        }
+        Spacer(Modifier.height(18.dp))
         CenterSection("Настройки приложения") {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
