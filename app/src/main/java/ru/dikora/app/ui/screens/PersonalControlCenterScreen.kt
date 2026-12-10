@@ -230,6 +230,8 @@ internal fun PersonalControlCenterScreen(
                             }
                             if (eventSnapshot != null) Text("Записанный улов: ${review.statistics.recordedFishCount}")
                             else Text("Данные улова пока недоступны")
+                            YearReviewExportButton(review, eventSnapshot != null)
+
                         }
                     }
                     if (eventSnapshot != null) {
@@ -532,4 +534,42 @@ private fun CenterRow(title: String, value: String, detail: String?) {
         }
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     }
+}
+
+@Composable
+private fun YearReviewExportButton(review: ru.dikora.app.data.journal.YearReview, catchAvailable: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val report = pending
+        pending = null
+        if (uri != null && report != null) {
+            busy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: error("Output unavailable")
+                        stream.use { it.write(report.toByteArray(Charsets.UTF_8)) }
+                    }
+                    message = "Отчёт сохранён"
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { message = "Не удалось сохранить отчёт; файл может быть неполным" }
+                finally { busy = false }
+            }
+        }
+    }
+    OutlinedButton(enabled = !busy && pending == null, modifier = Modifier.fillMaxWidth(), onClick = {
+        pending = ru.dikora.app.data.journal.formatYearReviewReport(review, catchAvailable)
+        message = null
+        try { launcher.launch("DIKORA-${review.year}.txt") }
+        catch (e: Exception) { pending = null; message = "Не удалось открыть выбор файла" }
+    }) { Text("Сохранить отчёт TXT") }
+    Text("Файл содержит сводную личную статистику без координат и заметок.", style = MaterialTheme.typography.bodySmall)
+    message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
