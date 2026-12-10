@@ -179,6 +179,7 @@ fun KnowledgeScreen(
     var selectedRegion by rememberSaveable { mutableStateOf<KnowledgeRegion?>(null) }
     var comparisonIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var identifierOpen by rememberSaveable { mutableStateOf(false) }
+    var readingQueueOpen by rememberSaveable { mutableStateOf(false) }
     var comparisonOpen by rememberSaveable { mutableStateOf(false) }
     var compactCards by rememberSaveable { mutableStateOf(false) }
     val catalogueScroll = rememberLazyListState()
@@ -472,6 +473,12 @@ fun KnowledgeScreen(
         val byId = allEntries.associateBy { it.article.id }
         comparisonIds.mapNotNull(byId::get)
     }
+    if (readingQueueOpen) {
+        KnowledgeReadingQueueDialog(allEntries, selectedRegion, personalWarning != null, onDismiss = { readingQueueOpen = false }) { entry ->
+            readingQueueOpen = false
+            openArticle(entry, followArticleTrail = false)
+        }
+    }
     if (identifierOpen) {
         KnowledgeIdentifierDialog(allEntries, selectedRegion, onDismiss = { identifierOpen = false }) { entry ->
             identifierOpen = false
@@ -633,6 +640,7 @@ fun KnowledgeScreen(
                     enabled = personalWarning == null,
                     label = { Text(if (personalWarning == null) "Недавно просмотренные" else "История чтения недоступна") }
                 )
+                FilterChip(selected = false, onClick = { readingQueueOpen = true }, enabled = personalWarning == null, label = { Text("К чтению") })
                 FilterChip(selected = showAdvancedFilters, onClick = { showAdvancedFilters = !showAdvancedFilters }, label = { Text(if (showAdvancedFilters) "Скрыть фильтры" else "Фильтры") })
             }
             if (showAdvancedFilters) {
