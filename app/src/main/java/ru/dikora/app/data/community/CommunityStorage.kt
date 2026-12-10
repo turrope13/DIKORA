@@ -143,7 +143,7 @@ class SharedPreferencesCommunityStorage(context: Context) : CommunityStorage {
         if (!allowBlank && value.isBlank()) throw JSONException("Поле $key не может быть пустым.")
         return value
     }
-    private fun JSONObject.requiredLong(key: String): Long = (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
+    private fun JSONObject.requiredLong(key: String): Long = ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
     private fun JSONObject.requiredBoolean(key: String): Boolean = opt(key) as? Boolean ?: throw JSONException("Поле $key имеет неверный формат.")
     private fun JSONObject.optionalString(key: String): String? = if (!has(key) || isNull(key)) null else (opt(key) as? String)?.takeIf(String::isNotBlank) ?: throw JSONException("Поле $key имеет неверный формат.")
     private fun JSONObject.stringArray(key: String): List<String> {
