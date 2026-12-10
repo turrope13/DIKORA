@@ -445,7 +445,7 @@ fun FieldModeScreen(
                         } else {
                             FieldInfoLine("План", "${plan.title} · ${plan.type.label} · ${fieldDateTime(plan.startsAt)} · ${plan.durationMinutes} мин")
                             FieldInfoLine("Состояние подготовки", progressText)
-                            if (progressParts != null) LinearProgressIndicator(progressParts.first.toFloat() / progressParts.second.toFloat(), modifier = Modifier.fillMaxWidth())
+                            if (progressParts != null) LinearProgressIndicator(progress = { progressParts.first.toFloat() / progressParts.second.toFloat() }, modifier = Modifier.fillMaxWidth())
                             else Text("Индикатор не рассчитан: нет подтверждённых пунктов или не все источники доступны.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             val tasks = plan.checklist.filter { it.kind == PlannerChecklistKind.TASK }
                             val required = plan.checklist.filter { it.kind == PlannerChecklistKind.REQUIRED_ITEM }
