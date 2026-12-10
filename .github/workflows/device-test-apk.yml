@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - roadmap/006-quality-lifecycle
+      - roadmap/007-ux-stability
     paths:
       - '.github/workflows/device-test-apk.yml'
   workflow_dispatch:
@@ -30,8 +31,10 @@ jobs:
         with:
           gradle-version: '8.9'
           cache-provider: basic
-      - name: Run unit tests and assemble debug APK
-        run: gradle --no-daemon -Pkotlin.incremental=false :app:testDebugUnitTest :app:assembleDebug --stacktrace --console=plain
+      - name: Run unit tests and lint before assembling debug APK
+        run: gradle --no-daemon -Pkotlin.incremental=false :app:testDebugUnitTest :app:lintDebug --stacktrace --console=plain
+      - name: Assemble debug APK
+        run: gradle --no-daemon -Pkotlin.incremental=false :app:assembleDebug --stacktrace --console=plain
       - name: Verify APK signature and metadata
         shell: bash
         run: |
