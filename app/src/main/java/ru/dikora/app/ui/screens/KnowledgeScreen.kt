@@ -179,6 +179,7 @@ fun KnowledgeScreen(
     var selectedRegion by rememberSaveable { mutableStateOf<KnowledgeRegion?>(null) }
     var comparisonIds by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var identifierOpen by rememberSaveable { mutableStateOf(false) }
+    var readingQueueOpen by rememberSaveable { mutableStateOf(false) }
     var comparisonOpen by rememberSaveable { mutableStateOf(false) }
     var compactCards by rememberSaveable { mutableStateOf(false) }
     val catalogueScroll = rememberLazyListState()
@@ -472,6 +473,12 @@ fun KnowledgeScreen(
         val byId = allEntries.associateBy { it.article.id }
         comparisonIds.mapNotNull(byId::get)
     }
+    if (readingQueueOpen) {
+        KnowledgeReadingQueueDialog(allEntries, selectedRegion, personalWarning != null, onDismiss = { readingQueueOpen = false }) { entry ->
+            readingQueueOpen = false
+            openArticle(entry, followArticleTrail = false)
+        }
+    }
     if (identifierOpen) {
         KnowledgeIdentifierDialog(allEntries, selectedRegion, onDismiss = { identifierOpen = false }) { entry ->
             identifierOpen = false
@@ -633,6 +640,7 @@ fun KnowledgeScreen(
                     enabled = personalWarning == null,
                     label = { Text(if (personalWarning == null) "Недавно просмотренные" else "История чтения недоступна") }
                 )
+                FilterChip(selected = false, onClick = { readingQueueOpen = true }, enabled = personalWarning == null, label = { Text("К чтению") })
                 FilterChip(selected = showAdvancedFilters, onClick = { showAdvancedFilters = !showAdvancedFilters }, label = { Text(if (showAdvancedFilters) "Скрыть фильтры" else "Фильтры") })
             }
             if (showAdvancedFilters) {
@@ -1203,7 +1211,16 @@ private fun KnowledgeCollectionDetail(
     onRemoveArticle: (String) -> Unit,
     onReorder: (List<String>) -> Unit
 ) {
-    val entriesById = remember(entries) { entries.associateBy { it.article.id } }
+    var collectionQuery by rememberSaveable(collection.id) { mutableStateOf("") }
+    var collectionFilter by rememberSaveable(collection.id) { mutableStateOf("ALL") }
+    val filter = ru.dikora.app.data.knowledge.CollectionBrowseFilter.entries.firstOrNull { it.name == collectionFilter }
+        ?: ru.dikora.app.data.knowledge.CollectionBrowseFilter.ALL
+    val overview = remember(collection, entries, collectionQuery, filter) {
+        ru.dikora.app.data.knowledge.browseCollection(collection, entries, collectionQuery, filter)
+    }
+    val entriesById = remember(entries) { entries.groupBy { it.article.id }.mapNotNull { (id, rows) ->
+        rows.distinct().singleOrNull()?.let { id to it }
+    }.toMap() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
         if (!collection.description.isNullOrBlank()) {
             Text(collection.description, modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1227,10 +1244,27 @@ private fun KnowledgeCollectionDetail(
                 color = if (actionUncertain) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error
             )
         }
+        Text("Доступных: ${overview.available} · не открывали: ${overview.unopened} · требуют внимания: ${overview.attention}",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 6.dp))
+        OutlinedTextField(collectionQuery, { collectionQuery = it.take(200) }, label = { Text("Поиск внутри подборки") },
+            singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ru.dikora.app.data.knowledge.CollectionBrowseFilter.entries.forEach { option ->
+                FilterChip(selected = filter == option, onClick = { collectionFilter = option.name }, label = { Text(option.label) })
+            }
+        }
+        Text("Показано: ${overview.rows.size} из ${collection.articleIds.size}", style = MaterialTheme.typography.bodySmall)
+        if (collectionQuery.isNotBlank() || filter != ru.dikora.app.data.knowledge.CollectionBrowseFilter.ALL) {
+            Text("Для изменения порядка сбросьте поиск и фильтр.", style = MaterialTheme.typography.bodySmall)
+        }
         if (collection.articleIds.isEmpty()) {
             KnowledgeEmptyState("В подборке пока нет материалов")
+        } else if (overview.rows.isEmpty()) {
+            KnowledgeEmptyState("Нет материалов по выбранному фильтру")
         } else {
-            collection.articleIds.forEachIndexed { index, articleId ->
+            overview.rows.forEach { row ->
+                val index = row.index
+                val articleId = row.articleId
                 CollectionArticleRow(
                     index = index,
                     articleId = articleId,
@@ -1241,10 +1275,13 @@ private fun KnowledgeCollectionDetail(
                     },
                     count = collection.articleIds.size,
                     busy = busy,
+                    canReorder = collectionQuery.isBlank() && filter == ru.dikora.app.data.knowledge.CollectionBrowseFilter.ALL,
                     onOpen = { entry -> onOpenArticle(entry) },
                     onRemove = { onRemoveArticle(articleId) },
                     onMove = { offset ->
-                        moveCollectionArticle(collection.articleIds, index, offset)?.let(onReorder)
+                        if (collectionQuery.isBlank() && filter == ru.dikora.app.data.knowledge.CollectionBrowseFilter.ALL) {
+                            moveCollectionArticle(collection.articleIds, index, offset)?.let(onReorder)
+                        }
                     }
                 )
             }
@@ -1260,6 +1297,7 @@ private fun CollectionArticleRow(
     entry: KnowledgeEntry?,
     count: Int,
     busy: Boolean,
+    canReorder: Boolean,
     onOpen: (KnowledgeEntry) -> Unit,
     onRemove: () -> Unit,
     onMove: (Int) -> Unit
@@ -1289,8 +1327,8 @@ private fun CollectionArticleRow(
                 )
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onMove(-1) }, enabled = !busy && index > 0) { Text("↑ Вверх") }
-                TextButton(onClick = { onMove(1) }, enabled = !busy && index < count - 1) { Text("↓ Вниз") }
+                TextButton(onClick = { onMove(-1) }, enabled = !busy && canReorder && index > 0) { Text("↑ Вверх") }
+                TextButton(onClick = { onMove(1) }, enabled = !busy && canReorder && index < count - 1) { Text("↓ Вниз") }
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = onRemove, enabled = !busy) { Text("Убрать из подборки") }
             }

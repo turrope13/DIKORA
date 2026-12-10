@@ -235,6 +235,7 @@ internal fun OfflineCenterScreen(
                 }
             }
         }
+        item(key = "offline-storage-usage") { OfflineStorageUsagePanel(context) }
         if (report == null && !loading) {
             item { OfflineNotice("${loadError ?: "Не удалось подготовить обзор локальных данных."} Повтори открытие раздела.", error = true) }
         }

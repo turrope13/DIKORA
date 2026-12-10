@@ -1,5 +1,6 @@
 package ru.dikora.app.data.ai
 
+import ru.dikora.app.data.knowledge.KnowledgeSourceStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,9 +69,15 @@ data class CrossAnalyticsReport(
  */
 class CrossDomainAnalyticsEngine {
 
+    private fun unambiguousEvents(records: List<AiLocalRecord>): List<AiLocalRecord> =
+        records.filter { it.module == AiModule.JOURNAL && it.kind == "event" }
+            .distinct()
+            .groupBy { it.fields["eventId"]?.takeIf(String::isNotBlank) ?: it }
+            .values.mapNotNull { it.singleOrNull() }
+
     fun extractOutingSummaries(records: List<AiLocalRecord>): List<OutingSummary> {
         val outingRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "outing" }.distinctBy { it.id }
-        val eventRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "event" }.distinctBy { it.fields["eventId"]?.takeIf(String::isNotBlank) ?: it }
+        val eventRecords = unambiguousEvents(records)
         val weatherRecords = records.filter { it.module == AiModule.WEATHER && it.kind == "observation" }
 
         val eventsByOuting = eventRecords.groupBy { it.fields["outingId"].orEmpty().ifBlank { it.id } }
@@ -78,7 +85,12 @@ class CrossDomainAnalyticsEngine {
 
         return outingRecords.map { out ->
             val relEvents = eventsByOuting[out.id].orEmpty()
-            val relWeather = weatherByOuting[out.id]?.firstOrNull()
+            val relWeather = weatherByOuting[out.id].orEmpty()
+                .filter { row -> listOf("pressureHpa", "temperatureC", "windMps").any { key ->
+                    row.fields[key]?.toFloatOrNull()?.isFinite() == true
+                } }
+                .sortedWith(compareByDescending<AiLocalRecord> { it.date ?: Long.MIN_VALUE }.thenBy { it.id })
+                .firstOrNull()
 
             val speciesList = mutableListOf<String>()
             var catchCount = 0
@@ -263,8 +275,10 @@ class CrossDomainAnalyticsEngine {
 
     fun generateReport(records: List<AiLocalRecord>, userProfile: AiUserProfile? = null): CrossAnalyticsReport {
         val outings = extractOutingSummaries(records)
-        val eventRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "event" }.distinctBy { it.fields["eventId"]?.takeIf(String::isNotBlank) ?: it }
-        val knowledgeRecords = records.filter { it.module == AiModule.KNOWLEDGE && it.verifiedAt != null }
+        val eventRecords = unambiguousEvents(records)
+        val knowledgeRecords = records.filter { it.module == AiModule.KNOWLEDGE &&
+            it.verifiedAt != null && it.verifiedAt > 0L && it.fields["status"] == KnowledgeSourceStatus.VERIFIED.label &&
+            it.fields["archived"] != "true" }.distinctBy { it.id }
 
         val speciesMap = mutableMapOf<String, Pair<Int, MutableSet<String>>>() // species -> (count, outingIds)
         var totalCatches = 0

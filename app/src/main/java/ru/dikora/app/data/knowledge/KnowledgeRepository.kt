@@ -1,12 +1,13 @@
 package ru.dikora.app.data.knowledge
 
-import java.util.Locale
 
 class KnowledgeRepository(
     private val catalogStorage: KnowledgeCatalogStorage,
     private val personalStorage: KnowledgePersonalStorage,
     private val catalogProvider: KnowledgeCatalogProvider
 ) {
+    private val articleOrder = KnowledgeArticleOrder()
+
     fun load(): KnowledgeLoadResult {
         return try {
         val (storedCatalogState, syncedCatalog) = synchronized(catalogUpdateLock) {
@@ -20,9 +21,9 @@ class KnowledgeRepository(
         val personalResult = personalStorage.load()
         val personalRecords = (personalResult as? KnowledgePersonalLoadResult.Success)?.records.orEmpty()
         val personal = personalRecords.associateBy { it.articleId }
-        val entries = catalog.articles.map { article ->
+        val entries = articleOrder.sorted(catalog).map { article ->
             KnowledgeEntry(article, personal[article.id] ?: KnowledgePersonalRecord(articleId = article.id))
-        }.sortedWith(compareBy<KnowledgeEntry> { it.article.category.ordinal }.thenBy { it.article.title.lowercase(Locale.ROOT) })
+        }
         KnowledgeLoadResult.Success(
             entries = entries,
             catalogRevision = catalog.revision,

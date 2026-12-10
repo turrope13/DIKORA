@@ -57,6 +57,38 @@ class WeatherDataIntegrityTest {
         assertEquals("{broken", prefs.getString("weather_v1", null))
     }
 
+    @Test fun forecastForAnotherLocationIsRejectedAndCacheIsIdentified() = runBlocking {
+        repository.saveMapPlace("A", "a", 60.0, 30.0)
+        repository.saveMapPlace("B", "b", 61.0, 31.0)
+        val a = requireNotNull(repository.locationForMapPlace("a"))
+        val b = requireNotNull(repository.locationForMapPlace("b"))
+        val stored = WeatherForecast(a.id, 1000, 3000, "test", "test")
+        assertTrue(repository.saveForecast(stored) is WeatherWriteResult.Updated)
+        val provider = object : WeatherForecastProvider {
+            override suspend fun fetch(location: WeatherLocation) =
+                WeatherForecastResult.Available(stored.copy(locationId = b.id))
+        }
+        assertTrue(WeatherRepository(storage, photos, provider).fetchForecast(a) is WeatherForecastResult.Failure)
+        assertNull(repository.cachedForecast(b.id))
+        val cached = repository.fetchForecast(a) as WeatherForecastResult.Available
+        assertTrue(cached.fromCache)
+        assertEquals(stored, cached.forecast)
+        assertEquals(WeatherDataStatus.STALE, stored.status(999))
+        assertEquals(WeatherDataStatus.STALE, stored.copy(validUntil = 900).status(1500))
+        assertEquals(WeatherDataStatus.CURRENT, stored.status(1500))
+    }
+
+    @Test fun staleObservationCannotOverwriteOrRecreateDeletedRecord() {
+        val original = WeatherObservation(id = "obs", comment = "Первичная запись")
+        val created = (repository.saveObservation(original) as WeatherWriteResult.Updated).snapshot.observations.single()
+        val updated = (repository.saveObservation(created.copy(comment = "Новые данные"), created.updatedAt) as WeatherWriteResult.Updated).snapshot.observations.single()
+        assertTrue(repository.saveObservation(created.copy(comment = "Старый черновик"), created.updatedAt) is WeatherWriteResult.Failure)
+        assertEquals(updated, (repository.load() as WeatherLoadResult.Success).observations.single())
+        repository.deleteObservation(updated.id)
+        assertTrue(repository.saveObservation(created, created.updatedAt) is WeatherWriteResult.Failure)
+        assertTrue((repository.load() as WeatherLoadResult.Success).observations.isEmpty())
+    }
+
     @Test fun delayedForecastCannotOverwriteNewerCacheOrChangedLocation() = runBlocking {
         assertTrue(repository.saveMapPlace("Test", "place", 60.0, 30.0) is WeatherWriteResult.Updated)
         val location = requireNotNull(repository.locationForMapPlace("place"))

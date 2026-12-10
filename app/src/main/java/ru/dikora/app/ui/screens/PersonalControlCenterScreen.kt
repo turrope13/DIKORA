@@ -155,12 +155,14 @@ internal fun PersonalControlCenterScreen(
                         }
                     }
                     val today = java.time.LocalDate.now()
-                    val activityDays = remember(snapshot, today) {
-                        val zone = java.time.ZoneId.systemDefault()
-                        snapshot.distinctBy { it.id }.groupingBy {
-                            java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate()
-                        }.eachCount()
+                    val activity = remember(snapshot, today) {
+                        ru.dikora.app.data.journal.personalActivitySummary(snapshot, today, java.time.ZoneId.systemDefault())
                     }
+                    val activityDays = activity.dailyCounts
+                    CenterRow("Выезды за 28 дней", activity.currentOutings.toString(), "Предыдущие 28 дней: ${activity.previousOutings}")
+                    CenterRow("Активных дней", "${activity.activeDays} из 28", "Начало хотя бы одного выезда")
+                    CenterRow("Завершённые выезды периода", activity.currentCompleted.toString(), "По выездам, начатым в этом периоде")
+                    if (activity.excludedIdentities > 0) CenterParagraph("Неоднозначные или пустые ID исключены: ${activity.excludedIdentities}.")
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Календарь активности · 28 дней", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         val days = (27 downTo 0).map { today.minusDays(it.toLong()) }
@@ -384,6 +386,7 @@ internal fun PersonalControlCenterScreen(
                 CenterRow("Ссылки подборок без материала", knowledgeData.collectionReferencesWithoutArticle?.toString() ?: "Не проверено", null)
                 CenterParagraph("Сверка с доступным каталогом без его обновления. Отсутствие материала не означает потерю личной записи.")
             }
+            TripLinkIntegrityPanel(context, refresh)
             var backupReport by remember { mutableStateOf<ru.dikora.app.data.backup.BackupValidationReport?>(null) }
             var backupBusy by remember { mutableStateOf(false) }
             var backupError by remember { mutableStateOf<String?>(null) }

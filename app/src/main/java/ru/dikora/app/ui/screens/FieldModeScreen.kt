@@ -62,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -288,7 +289,7 @@ fun FieldModeScreen(
     } else emptyList()
     val linkedSafety = safetyLinksForPlan.singleOrNull()?.let { link -> safetyPlans.singleOrNull { it.id == link.targetId } }
     var deadlineNow by remember { mutableStateOf(System.currentTimeMillis()) }
-    var largeControls by remember { mutableStateOf(false) }
+    var largeControls by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             deadlineNow = System.currentTimeMillis()
@@ -404,7 +405,7 @@ fun FieldModeScreen(
                         val deadline = linkedSafety.returnAt
                         if (deadline != null && deadline > 0L) {
                             FieldInfoLine("Контрольное время", fieldDateTime(deadline))
-                            val remaining = if (deadline > deadlineNow) (deadline - deadlineNow - 1L) / 60000L + 1L else 0L
+                            val remaining = ru.dikora.app.data.safety.safetyRemainingMinutes(linkedSafety, deadlineNow) ?: 0L
                             FieldInfoLine("До контрольного времени", if (remaining > 0L) "$remaining мин" else "Время наступило")
                         } else FieldNotice("Контрольное время не задано.", error = false)
                     }
@@ -459,16 +460,28 @@ fun FieldModeScreen(
                 FieldCard(title = "Быстрые действия", icon = Icons.Rounded.Explore) {
                     OutlinedButton(onClick = { largeControls = !largeControls }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (largeControls) "Обычные кнопки" else "Увеличенные кнопки") }
                     val controlHeight = if (largeControls) 76.dp else 56.dp
+                    val stacked = largeControls || androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f ||
+                        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
                     OutlinedButton(onClick = { onOpenSafety(linkedSafety?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = controlHeight)) { Text("Безопасность и контрольное время") }
                     OutlinedButton(onClick = { onOpenJournal(chosenOuting?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = controlHeight)) { Text("Журнал выезда") }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onOpenPlace(selectedPlace?.id) }, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text("Места") }
-                        OutlinedButton(onClick = { onOpenGear(null) }, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text("Снаряжение") }
+                    val actions = listOf<Pair<String, () -> Unit>>(
+                        "Места" to { onOpenPlace(selectedPlace?.id) },
+                        "Снаряжение" to { onOpenGear(null) },
+                        "Погода" to { onOpenWeather(chosenOuting?.id, selectedPlace?.id, plan?.id) },
+                        "Справочник" to { onOpenKnowledge(null) }
+                    )
+                    actions.chunked(if (stacked) 1 else 2).forEach { group ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            group.forEach { (label, action) ->
+                                OutlinedButton(onClick = action, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text(label) }
+                            }
+                        }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onOpenWeather(chosenOuting?.id, selectedPlace?.id, plan?.id) }, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text("Погода") }
-                        OutlinedButton(onClick = { onOpenKnowledge(null) }, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text("Справочник") }
-                    }
+                }
+            }
+            item(key = "field-calculators") {
+                FieldCard(title = "Полевые калькуляторы", icon = Icons.Rounded.Explore) {
+                    FieldCalculatorsPanel()
                 }
             }
             if (plan != null) item(key = "field-route") { FieldCard { PlanRoutePanel(plan.id) } }
@@ -690,7 +703,7 @@ fun FieldModeScreen(
                             linkedObservations.take(4).forEach { row -> FieldWeatherObservation(row) }
                             if (linkedForecasts.isEmpty()) Text("Связанного сохранённого прогноза нет. Новые данные не запрашиваются.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             linkedForecasts.take(2).forEach { forecast ->
-                                FieldForecast(forecast, result.locations.singleOrNull { it.id == forecast.locationId }?.name)
+                                FieldForecast(forecast, result.locations.singleOrNull { it.id == forecast.locationId }?.name, deadlineNow)
                             }
                             TextButton(onClick = { onOpenWeather(chosenOuting?.id, selectedPlace?.id, plan?.id) }, modifier = Modifier.fillMaxWidth()) { Text("Открыть WEATHER") }
                         }
@@ -916,12 +929,12 @@ private fun FieldWeatherObservation(row: WeatherObservation) {
 }
 
 @Composable
-private fun FieldForecast(forecast: WeatherForecast, placeName: String?) {
+private fun FieldForecast(forecast: WeatherForecast, placeName: String?, now: Long) {
     FieldCard {
         Text("Сохранённый прогноз · ${placeName ?: "место не указано"}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Text("Источник: ${forecast.sourceName} · ${forecast.attribution}", style = MaterialTheme.typography.bodySmall)
         Text("Получен ${fieldDateTime(forecast.fetchedAt)} · действует до ${forecast.validUntil?.let(::fieldDateTime) ?: "срок не указан"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(if (forecast.status().name == "CURRENT") "Срок актуальности не истёк" else "Прогноз устарел", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (forecast.status(now) == ru.dikora.app.data.weather.WeatherDataStatus.CURRENT) "Срок актуальности не истёк" else "Прогноз устарел", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val current = forecast.current
         val values = listOfNotNull(current?.temperatureC?.let { "${fieldNumber(it)} °C" }, current?.windSpeedMps?.let { "ветер ${fieldNumber(it)} м/с" }, current?.precipitationMm?.let { "осадки ${fieldNumber(it)} мм" })
         if (values.isNotEmpty()) Text(values.joinToString(" · "), style = MaterialTheme.typography.bodySmall)

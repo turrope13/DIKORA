@@ -18,12 +18,14 @@ data class HomePriority(val action: HomeAction, val targetId: String? = null, va
 
 fun prioritizeHome(context: HomeContext): List<HomePriority> = buildList {
     val health = context.health
-    if (health.state(WorkspaceModule.SAFETY) == WorkspaceState.UNAVAILABLE) {
+    if (health.state(WorkspaceModule.SAFETY) in setOf(WorkspaceState.UNAVAILABLE, WorkspaceState.DEGRADED) ||
+        (health.canUse(WorkspaceModule.SAFETY) && (context.overdueCount == null || context.overdueCount < 0))) {
         add(HomePriority(HomeAction.CHECK_SAFETY_SOURCE))
     } else if (health.canUse(WorkspaceModule.SAFETY) && (context.overdueCount ?: 0) > 0) {
         add(HomePriority(HomeAction.CHECK_RETURN, count = context.overdueCount))
     }
-    if (health.state(WorkspaceModule.JOURNAL) == WorkspaceState.UNAVAILABLE) {
+    if (health.state(WorkspaceModule.JOURNAL) in setOf(WorkspaceState.UNAVAILABLE, WorkspaceState.DEGRADED) ||
+        (health.canUse(WorkspaceModule.JOURNAL) && context.activeOutingIds.any { it.isBlank() })) {
         add(HomePriority(HomeAction.CHECK_JOURNAL_SOURCE))
     } else if (health.canUse(WorkspaceModule.JOURNAL)) {
         val active = context.activeOutingIds.distinct()
@@ -31,12 +33,12 @@ fun prioritizeHome(context: HomeContext): List<HomePriority> = buildList {
         else active.singleOrNull()?.let { add(HomePriority(HomeAction.RESUME_OUTING, it)) }
     }
     if (health.canUse(WorkspaceModule.PLANNER, WorkspaceModule.GEAR, WorkspaceModule.PREPARATION)) {
-        val incomplete = context.incompletePlanIds.distinct()
+        val incomplete = context.incompletePlanIds.filter { it.isNotBlank() }.distinct()
         incomplete.firstOrNull()?.let { add(HomePriority(HomeAction.PREPARE_TRIP, it, incomplete.size)) }
     }
     if (health.canUse(WorkspaceModule.PLANNER)) {
-        val today = context.todayPlanIds.distinct()
-        val target = today.firstOrNull() ?: context.nextPlanId
+        val today = context.todayPlanIds.filter { it.isNotBlank() }.distinct()
+        val target = today.firstOrNull() ?: context.nextPlanId?.takeIf { it.isNotBlank() }
         if (target != null && none { it.targetId == target && it.action == HomeAction.PREPARE_TRIP }) {
             add(HomePriority(if (today.isNotEmpty()) HomeAction.OPEN_TODAY_PLAN else HomeAction.OPEN_NEXT_PLAN, target))
         } else if (target == null && context.incompletePlanIds.isEmpty()) {
@@ -51,7 +53,7 @@ enum class HomeOutingMode { LOADING, REVIEW, RESUME, CREATE }
 fun homeOutingMode(state: WorkspaceState, activeIds: List<String>): HomeOutingMode = when {
     state == WorkspaceState.LOADING -> HomeOutingMode.LOADING
     state != WorkspaceState.READY -> HomeOutingMode.REVIEW
-    activeIds.distinct().size > 1 -> HomeOutingMode.REVIEW
+    activeIds.any { it.isBlank() } || activeIds.distinct().size > 1 -> HomeOutingMode.REVIEW
     activeIds.isNotEmpty() -> HomeOutingMode.RESUME
     else -> HomeOutingMode.CREATE
 }

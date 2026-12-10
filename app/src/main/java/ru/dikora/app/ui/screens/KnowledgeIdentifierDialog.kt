@@ -42,7 +42,7 @@ internal fun KnowledgeIdentifierDialog(
                     Text("Определитель по признакам", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = onDismiss) { Text("Закрыть") }
                 }
-                Text("Введите признаки через запятую. Совпадения в текстах помогают сравнивать виды. Определение и безопасность требуют независимой проверки.", style = MaterialTheme.typography.bodySmall)
+                Text("Введите до 12 разных признаков через запятую, точку с запятой или новую строку. Поиск показывает совпадения в тексте, а не подтверждённое определение вида. Не используйте его для решения о съедобности или безопасности.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = observations, onValueChange = { observations = it.take(240) },
                     label = { Text("Размер, форма, цвет, сезон, среда") },
@@ -65,7 +65,11 @@ internal fun KnowledgeIdentifierDialog(
                             Card(onClick = { onOpenArticle(candidate.entry) }, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(candidate.entry.article.title, style = MaterialTheme.typography.titleMedium)
-                                    Text("Есть в описании: ${candidate.matchedTraits.joinToString()}")
+                                    candidate.entry.article.scientificName?.takeIf { it.isNotBlank() }?.let { name ->
+                                        Text(name, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text(candidate.entry.article.sourceStatus.label, style = MaterialTheme.typography.labelSmall)
+                                    Text("Совпадения в тексте: ${candidate.matchedTraits.joinToString()}")
                                     if (candidate.unconfirmedTraits.isNotEmpty()) {
                                         Text("В описании не найдено: ${candidate.unconfirmedTraits.joinToString()}")
                                     }

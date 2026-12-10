@@ -140,28 +140,29 @@ object AiIntentRecognizer {
  */
 class DialogueContextManager {
     fun enrichQueryWithContext(query: String, recentMessages: List<AiMessage>): String {
-        val lower = query.lowercase(Locale.ROOT).trim()
-        val hasPronoun = lower.contains("нее") || lower.contains("неё") || lower.contains("него") || lower.contains("них") ||
-            lower.contains("туда") || lower.contains("этом") || lower.contains("там") || lower.contains("тогда") ||
-            lower.contains("ее") || lower.contains("её") || lower.contains("его") || lower.contains("их") ||
-            lower.contains("ней") || lower.contains("нем")
+        val lower = query.lowercase(Locale.ROOT).replace('ё', 'е').trim()
+        val words = lower.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotBlank() }
+        val followUp = words.any { it in setOf("нее", "него", "них", "туда", "этом", "там", "тогда",
+            "ее", "его", "их", "ней", "нем", "такой", "такая", "такие") } ||
+            (words.size <= 3 && words.firstOrNull() in setOf("а", "и", "еще", "почему", "дальше"))
+        if (!followUp) return query
 
-        if (!hasPronoun && query.split(" ").size > 3) {
-            return query
-        }
-
-        // Find last mentioned species or gear in user or assistant messages
-        val historyText = recentMessages.takeLast(6).joinToString(" ") { it.text }
-        val entities = AiEntityExtractor.extract(historyText)
-
+        val current = AiEntityExtractor.extract(query)
+        // User messages are the source of dialogue topics; generated assistant text is not evidence.
+        val prior = recentMessages.asReversed().asSequence().filter { it.role == AiMessageRole.USER }
+            .take(6).filter { it.text.trim() != query.trim() }.map { AiEntityExtractor.extract(it.text) }.toList()
+        val topic = prior.firstOrNull { it.species.isNotEmpty() || it.gearTypes.isNotEmpty() }
         val resolved = StringBuilder(query)
-        if (entities.species.isNotEmpty()) {
-            resolved.append(" [тема: ").append(entities.species.first()).append("]")
-        } else if (entities.gearTypes.isNotEmpty()) {
-            resolved.append(" [снаряжение: ").append(entities.gearTypes.first()).append("]")
+        if (current.species.isEmpty()) {
+            if (topic != null && topic.species.isNotEmpty()) {
+                resolved.append(" [тема: ").append(topic.species.first()).append("]")
+            } else if (topic != null && topic.gearTypes.isNotEmpty() && current.gearTypes.isEmpty()) {
+                resolved.append(" [снаряжение: ").append(topic.gearTypes.first()).append("]")
+            }
         }
-        if (entities.season != null && !lower.contains("зим") && !lower.contains("лет") && !lower.contains("осен") && !lower.contains("весен")) {
-            resolved.append(" [сезон: ").append(entities.season).append("]")
+        val season = topic?.season
+        if (current.season == null && current.species.isEmpty() && season != null) {
+            resolved.append(" [сезон: ").append(season).append("]")
         }
 
         return resolved.toString()
@@ -198,11 +199,11 @@ object ResponseComposer {
 
         val hasUnverified = topSearchResults.any {
             it.record.module == AiModule.KNOWLEDGE &&
-                (it.record.fields["status"] == ru.dikora.app.data.knowledge.KnowledgeSourceStatus.NEEDS_VERIFICATION.label ||
-                 it.record.fields["status"] == ru.dikora.app.data.knowledge.KnowledgeSourceStatus.OUTDATED.label)
+                (it.record.fields["status"] != ru.dikora.app.data.knowledge.KnowledgeSourceStatus.VERIFIED.label ||
+                    (it.record.verifiedAt ?: 0L) <= 0L)
         }
         if (hasUnverified) {
-            allWarnings += "Внимание: среди найденных статей справочника есть материалы со статусом 'Требует проверки' или 'Устарело'. Не используйте их как нормативные правила."
+            allWarnings += "Внимание: среди найденных статей есть материалы без подтверждённой проверки. Не используйте их как нормативные правила."
         }
 
         if (allWarnings.isNotEmpty()) {
@@ -235,7 +236,7 @@ object ResponseComposer {
         val evidenceSummary = if (topSearchResults.isNotEmpty()) {
             "Найдено записей: ${topSearchResults.size} (${topSearchResults.joinToString { it.record.module.label }})"
         } else {
-            "Экспертная база знаний Dikora 2.0"
+            "Связанные локальные источники не найдены"
         }
 
         val nextActions = specialistEvaluation.suggestedPrompts.ifEmpty {
@@ -244,7 +245,7 @@ object ResponseComposer {
 
         return AiAnswer(
             text = sb.toString().trim(),
-            sources = sources.distinctBy { it.id },
+            sources = sources.distinctBy { it.module to it.id },
             evidenceSummary = evidenceSummary,
             nextActions = nextActions,
             mode = activeMode,

@@ -38,8 +38,10 @@ class PlannerRepository(private val storage: PlannerStorage) {
                             listOf(plan) + current
                         }
                     } else {
+                        require(draft.expectedUpdatedAt == null || draft.expectedUpdatedAt == existing.updatedAt) {
+                            "План изменился после открытия редактора. Открой актуальную запись."
+                        }
                         val edited = draft.toPlan(existing)
-                        require(current.singleOrNull { it.id == existing.id } == existing) { "План изменился. Обнови список и повтори попытку." }
                         saved = edited
                         current.map { if (it.id == existing.id) edited else it }
                     }
@@ -73,6 +75,14 @@ class PlannerRepository(private val storage: PlannerStorage) {
             plan.copy(checklist = plan.checklist.map { entry ->
                 if (entry.id == entryId) entry.copy(title = cleanTitle, isCompleted = isCompleted) else entry
             })
+        }
+
+    suspend fun renameChecklistEntry(planId: String, entryId: String, title: String): Result<PlannerPlan> =
+        mutatePlan(planId) { plan ->
+            val cleanTitle = title.trim()
+            require(cleanTitle.isNotEmpty()) { "Название пункта не может быть пустым." }
+            require(plan.checklist.any { it.id == entryId }) { "Пункт чек-листа не найден." }
+            plan.copy(checklist = plan.checklist.map { if (it.id == entryId) it.copy(title = cleanTitle) else it })
         }
 
     suspend fun setChecklistCompleted(planId: String, entryId: String, completed: Boolean): Result<PlannerPlan> =
@@ -116,7 +126,8 @@ class PlannerRepository(private val storage: PlannerStorage) {
                         val matches = plans.filter { it.id == planId }
                         require(matches.size == 1) { "План не найден или его ID неоднозначен." }
                         val before = matches.single()
-                        val changed = transform(before).copy(updatedAt = maxOf(System.currentTimeMillis(), before.updatedAt + 1L))
+                        val proposed = transform(before)
+                        val changed = if (proposed == before) before else proposed.copy(updatedAt = nextPlannerVersion(before.updatedAt))
                         resultPlan = changed
                         plans.map { if (it.id == planId) changed else it }
                     }) {

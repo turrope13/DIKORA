@@ -59,6 +59,18 @@ class GearRepositoryTest {
     }
 
     @Test
+    fun staleItemDraftCannotReplaceMoreRecentChangesOrMembership() = runBlocking {
+        val original = repository.saveItem(draft(name = "Компас"), emptySet()).getOrThrow().item
+        val preset = storage.snapshot.kits.first().id
+        val updated = repository.saveItem(draft(id = original.id, name = "Новый компас"), setOf(preset)).getOrThrow().item
+        val stale = draft(id = original.id, name = "Старый черновик").copy(expectedUpdatedAt = original.updatedAt)
+        assertTrue(repository.saveItem(stale, emptySet(), Uri.parse("content://gear/stale")).isFailure)
+        assertEquals(updated, storage.snapshot.items.single())
+        assertTrue(original.id in storage.snapshot.kits.first().itemIds)
+        assertTrue(photos.files.isEmpty())
+    }
+
+    @Test
     fun itemCrudPreservesStableIdAndCreatedAt() = runBlocking {
         val created = repository.saveItem(draft(name = "Спиннинг"), emptySet()).getOrThrow().item
         val updated = repository.saveItem(

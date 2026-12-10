@@ -78,12 +78,12 @@ data class WeatherForecast(
     val daily: List<WeatherForecastPoint> = emptyList()
 ) {
     fun status(now: Long = System.currentTimeMillis()): WeatherDataStatus =
-        if (now < fetchedAt || validUntil == null || validUntil <= now) WeatherDataStatus.STALE else WeatherDataStatus.CURRENT
+        if (fetchedAt > now || validUntil == null || validUntil <= fetchedAt || validUntil <= now) WeatherDataStatus.STALE else WeatherDataStatus.CURRENT
 }
 
 sealed interface WeatherForecastResult {
     data object NotConfigured : WeatherForecastResult
-    data class Available(val forecast: WeatherForecast) : WeatherForecastResult
+    data class Available(val forecast: WeatherForecast, val fromCache: Boolean = false) : WeatherForecastResult
     data class Unavailable(val message: String) : WeatherForecastResult
     data class Failure(val message: String) : WeatherForecastResult
 }

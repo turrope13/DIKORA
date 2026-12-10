@@ -3,7 +3,6 @@ package ru.dikora.app.data.journal
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
-import java.util.Locale
 
 data class JournalSpeciesStatistics(val species: String, val recordedCount: Long, val resultEntries: Int)
 data class JournalStatistics(
@@ -22,11 +21,11 @@ fun calculateJournalStatistics(
     events: List<JournalEventEntity>,
     zoneId: ZoneId
 ): JournalStatistics {
-    val uniqueOutings = outings.distinctBy { it.id }
+    val uniqueOutings = unambiguousJournalOutings(outings)
     val ids = uniqueOutings.mapTo(hashSetOf()) { it.id }
     val results = selectedFishingResults(events, ids)
     val species = results.filter { !it.fishSpecies.isNullOrBlank() }
-        .groupBy { it.fishSpecies.orEmpty().trim().lowercase(Locale.ROOT).replace('ё', 'е') }
+        .groupBy { normalizeJournalSearchQuery(it.fishSpecies.orEmpty()) }
         .map { (_, entries) ->
             JournalSpeciesStatistics(entries.first().fishSpecies.orEmpty().trim(),
                 entries.sumOf { (it.fishCount ?: 0).coerceAtLeast(0).toLong() }, entries.size)

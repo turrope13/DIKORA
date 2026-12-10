@@ -377,6 +377,12 @@ fun HomeScreen(
     val overduePlans = (safetyResult as? SafetyLoadResult.Success)?.snapshot?.let {
         ru.dikora.app.data.safety.overdueSafetyPlans(it, now)
     }
+    val safetyDeadlines = (safetyResult as? SafetyLoadResult.Success)?.snapshot?.plans?.let { rows ->
+        rows.groupBy { it.id }.values.mapNotNull { it.distinct().singleOrNull() }.filter { it.id.isNotBlank() }
+            .groupingBy { ru.dikora.app.data.safety.classifySafetyDeadline(it, now) }.eachCount()
+    }
+    val approachingReturns = safetyDeadlines?.let { it[ru.dikora.app.data.safety.SafetyDeadlineStatus.APPROACHING] ?: 0 }
+    val missingReturnTimes = safetyDeadlines?.let { it[ru.dikora.app.data.safety.SafetyDeadlineStatus.NOT_SET] ?: 0 }
     val openOuting = if (journalFlowError == null) outings.singleOrNull { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED } else null
     val upcomingPlan = plans.asSequence()
         .filter { it.startsAt >= now && it.status in setOf(PlannerStatus.DRAFT, PlannerStatus.PLANNED, PlannerStatus.PREPARING) }
@@ -509,18 +515,18 @@ fun HomeScreen(
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val contextTools = remember(safetyResult, overduePlans?.size, journalFlowLoaded, journalFlowError, activeOutingIds.size, plannerResult, upcomingPlan, todayPlans, incompletePreparationPlans) { ru.dikora.app.data.core.deriveWorkspaceContext(
-                    safetyResult is SafetyLoadResult.Success, overduePlans?.size,
+                val contextTools = remember(safetyResult, overduePlans?.size, approachingReturns, missingReturnTimes, journalFlowLoaded, journalFlowError, activeOutingIds.size, plannerResult, upcomingPlan, todayPlans, incompletePreparationPlans) { ru.dikora.app.data.core.deriveWorkspaceContext(
+                    safetyResult is SafetyLoadResult.Success, overduePlans?.size?.let { it + (approachingReturns ?: 0) + (missingReturnTimes ?: 0) },
                     journalFlowLoaded && journalFlowError == null, activeOutingIds.size,
                     plannerResult is PlannerLoadResult.Success, upcomingPlan != null || todayPlans.isNotEmpty(),
                     incompletePreparationPlans.isNotEmpty()
                 ) }
                 val inventory = remember(gear) { gear?.let { ru.dikora.app.data.gear.analyzeGearInventory(it) } }
-                val tasks = remember(overduePlans?.size, activeOutingIds.size, journalFlowLoaded, journalFlowError, incompletePreparationPlans.size, plannerResult, preparationStates, gear, inventory) { ru.dikora.app.data.core.smartTasks(
+                val tasks = remember(overduePlans?.size, activeOutingIds.size, journalFlowLoaded, journalFlowError, incompletePreparationPlans.size, plannerResult, preparationStates, gear, inventory, approachingReturns, missingReturnTimes) { ru.dikora.app.data.core.smartTasks(
                     overduePlans?.size,
                     activeOutingIds.size.takeIf { journalFlowLoaded && journalFlowError == null },
                     incompletePreparationPlans.size.takeIf { plannerResult is PlannerLoadResult.Success && preparationStates != null && gear != null },
-                    inventory?.repairItems?.size, inventory?.wornItems?.size
+                    inventory?.repairItems?.size, inventory?.wornItems?.size, approachingReturns, missingReturnTimes
                 ) }
                 var showAllTasks by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 SectionHeading("Список действий", if (tasks.isEmpty()) "Локальные записи" else "Всего: ${tasks.size}")
@@ -529,6 +535,8 @@ fun HomeScreen(
                 visibleTasks.forEach { task ->
                     val (label, action) = when (task.kind) {
                         SmartTaskKind.RETURN_CHECK -> "Проверить возвращение" to onOpenSafety
+                        SmartTaskKind.RETURN_APPROACHING -> "Приближается контрольное время" to onOpenSafety
+                        SmartTaskKind.RETURN_TIME_MISSING -> "Указать контрольное время" to onOpenSafety
                         SmartTaskKind.SAFETY_UNAVAILABLE -> "Проверить доступность SAFETY" to onOpenSafety
                         SmartTaskKind.JOURNAL_UNAVAILABLE -> "Проверить дневник" to { onNavigate(AppTab.DIARY) }
                         SmartTaskKind.ACTIVE_OUTINGS -> "Незавершённые выезды" to { onNavigate(AppTab.DIARY) }
@@ -538,7 +546,7 @@ fun HomeScreen(
                         SmartTaskKind.GEAR_WORN -> "Проверить изношенное снаряжение" to onOpenGear
                         SmartTaskKind.GEAR_UNAVAILABLE -> "Проверить доступность GEAR" to onOpenGear
                     }
-                    val urgent = task.kind == SmartTaskKind.RETURN_CHECK || task.kind == SmartTaskKind.SAFETY_UNAVAILABLE
+                    val urgent = task.kind in setOf(SmartTaskKind.RETURN_CHECK, SmartTaskKind.SAFETY_UNAVAILABLE, SmartTaskKind.RETURN_APPROACHING, SmartTaskKind.RETURN_TIME_MISSING)
                     val colors = MaterialTheme.colorScheme
                     androidx.compose.material3.Surface(
                         onClick = action,

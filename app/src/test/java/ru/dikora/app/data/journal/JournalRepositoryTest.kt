@@ -90,6 +90,33 @@ class JournalRepositoryTest {
     }
 
     @Test
+    fun statusChangesKeepOutingVersionIncreasingAfterClockMovesBack() = runBlocking {
+        val created = repository.startOuting(OutingKind.FISHING, "Выезд", 100, null, null)
+        val futureVersion = System.currentTimeMillis() + 86_400_000L
+        database.journalDao().updateOuting(created.copy(updatedAt = futureVersion))
+        repository.pauseOuting(created.id)
+        assertEquals(futureVersion + 1, database.journalDao().getOuting(created.id)?.updatedAt)
+        repository.resumeOuting(created.id)
+        assertEquals(futureVersion + 2, database.journalDao().getOuting(created.id)?.updatedAt)
+        repository.completeOuting(created.id, null)
+        assertEquals(futureVersion + 3, database.journalDao().getOuting(created.id)?.updatedAt)
+    }
+
+    @Test
+    fun staleEventEditorCannotOverwriteNewerFields() = runBlocking {
+        val outing = repository.startOuting(OutingKind.FISHING, "Выезд", 100, null, null)
+        val original = JournalEventEntity(outingId = outing.id, type = JournalEventType.FISHING_RESULT, title = "Первичная запись")
+        database.journalDao().insertEvent(original)
+        val newer = original.copy(title = "Новые данные")
+        repository.updateEvent(newer, expectedEvent = original)
+        assertTrue(runCatching {
+            repository.updateEvent(original.copy(title = "Старый черновик"), expectedEvent = original)
+        }.isFailure)
+        assertEquals(newer, database.journalDao().getEvent(original.id))
+        assertEquals(listOf(newer), repository.observeAllEventsForAnalytics().first())
+    }
+
+    @Test
     fun onlyOneOpenOutingCanExist_andPauseResumeIsPersisted() = runBlocking {
         val fishing = repository.startOuting(OutingKind.FISHING, "Утро у реки", 1_700_000_000_000, null, null)
         assertEquals(OutingStatus.ACTIVE, fishing.status)

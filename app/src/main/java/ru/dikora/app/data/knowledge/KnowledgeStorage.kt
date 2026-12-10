@@ -98,9 +98,18 @@ class SharedPreferencesKnowledgeCatalogStorage(context: Context) : KnowledgeCata
 class SharedPreferencesKnowledgePersonalStorage(context: Context) : KnowledgePersonalStorage {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
+    // The exact current persisted document is checked on every read, including external writes.
+    private var cachedPersonalDocument: String? = null
+    private var cachedPersonalRecords: List<KnowledgePersonalRecord>? = null
+
     override fun load(): KnowledgePersonalLoadResult = synchronized(PERSONAL_LOCK) {
         try {
             val raw = preferences.getString(PERSONAL_KEY, null)
+            if (raw == cachedPersonalDocument) {
+                cachedPersonalRecords?.let { return@synchronized KnowledgePersonalLoadResult.Success(it) }
+            }
+            cachedPersonalDocument = null
+            cachedPersonalRecords = null
             val records = if (raw == null) emptyList() else {
                 val array = JSONArray(raw)
                 buildList {
@@ -111,8 +120,12 @@ class SharedPreferencesKnowledgePersonalStorage(context: Context) : KnowledgePer
                 }
             }
             validatePersonalRecords(records)
+            cachedPersonalDocument = raw
+            cachedPersonalRecords = records
             KnowledgePersonalLoadResult.Success(records)
         } catch (error: Exception) {
+            cachedPersonalDocument = null
+            cachedPersonalRecords = null
             KnowledgePersonalLoadResult.Failure("Не удалось прочитать избранное, заметки и недавние материалы. Исходные данные не изменены. ${error.message ?: "Повреждено личное хранилище."}")
         }
     }
@@ -129,6 +142,8 @@ class SharedPreferencesKnowledgePersonalStorage(context: Context) : KnowledgePer
         }
         try {
             val encoded = JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
+            cachedPersonalDocument = null
+            cachedPersonalRecords = null
             if (preferences.edit().putString(PERSONAL_KEY, encoded).commit()) return@synchronized KnowledgeWriteResult.Updated
             val observed = load()
             if (observed is KnowledgePersonalLoadResult.Success && observed.records == updated) KnowledgeWriteResult.Updated
