@@ -708,7 +708,7 @@ fun DetailCard(
 
 object DikoraAssetBitmapCache {
     private val cache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
     fun get(path: String): Bitmap? = synchronized(cache) { cache.get(path) }
     fun put(path: String, bitmap: Bitmap) { synchronized(cache) { cache.put(path, bitmap) } }
@@ -733,7 +733,7 @@ fun DikoraAssetImage(
             return@produceState
         }
         val loaded = withContext(Dispatchers.IO) {
-            runCatching {
+            DikoraAssetBitmapCache.get(assetPath) ?: try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, bounds) }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
@@ -744,7 +744,11 @@ fun DikoraAssetImage(
                     }
                     context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, options) }
                 }
-            }.getOrNull()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
         }
         if (loaded != null) {
             DikoraAssetBitmapCache.put(assetPath, loaded)
