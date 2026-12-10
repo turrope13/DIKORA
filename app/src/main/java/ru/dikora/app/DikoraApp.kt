@@ -27,7 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material3.Icon
@@ -154,7 +154,7 @@ import ru.dikora.app.ui.theme.DikoraTokens
 
 enum class AppTab(val title: String, val icon: ImageVector) {
     HOME("Главная", Icons.Rounded.Home),
-    DIARY("Дневник", Icons.Rounded.MenuBook),
+    DIARY("Дневник", Icons.AutoMirrored.Rounded.MenuBook),
     PLACES("Места", Icons.Rounded.Place),
     PROFILE("Профиль", Icons.Rounded.Person)
 }
