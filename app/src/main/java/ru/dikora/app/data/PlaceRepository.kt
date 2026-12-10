@@ -1,5 +1,7 @@
 package ru.dikora.app.data
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
+import ru.dikora.app.data.backup.withRestoreWriter
 import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
@@ -217,7 +219,8 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
     private val resolver = context.applicationContext.contentResolver
     private val directory = File(context.applicationContext.filesDir, "places/photos")
 
-    override suspend fun copyFrom(uri: Uri): String = withContext(Dispatchers.IO) {
+    override suspend fun copyFrom(uri: Uri): String = withRestoreWriter {
+        withContext(Dispatchers.IO) {
         val mimeType = resolver.getType(uri)
         require(mimeType?.startsWith("image/") == true) { "Выбери файл изображения." }
         synchronized(PHOTO_STORAGE_LOCK) {
@@ -260,11 +263,14 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
             }
         }
     }
+    }
 
-    override fun delete(fileName: String): Boolean {
-        if (!isSafeFileName(fileName)) return false
-        val target = File(directory, fileName)
-        return if (!target.exists()) true else runCatching { target.delete() }.getOrDefault(false)
+    override fun delete(fileName: String): Boolean = withRestoreDocumentWrite({ false }) {
+        if (!isSafeFileName(fileName)) false
+        else {
+            val target = File(directory, fileName)
+            !target.exists() || runCatching { target.delete() }.getOrDefault(false)
+        }
     }
 
     override fun file(fileName: String): File {

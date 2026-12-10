@@ -1,5 +1,6 @@
 package ru.dikora.app.data.community
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -12,7 +13,8 @@ class CommunityPhotoStore(context: Context) {
     private val appContext = context.applicationContext
     private val directory = File(appContext.filesDir, "community_media")
 
-    fun copyFrom(uri: Uri): String = synchronized(PHOTO_LOCK) {
+    fun copyFrom(uri: Uri): String = withRestoreDocumentWrite({ error("Запись временно заблокирована.") }) {
+        synchronized(PHOTO_LOCK) {
         val resolver = appContext.contentResolver
         require(resolver.getType(uri)?.startsWith("image/", ignoreCase = true) == true) { "Выбери файл изображения." }
         if (!directory.exists() && !directory.mkdirs()) error("Не удалось создать закрытое хранилище фото COMMUNITY.")
@@ -42,12 +44,13 @@ class CommunityPhotoStore(context: Context) {
             require(options.outWidth > 0 && options.outHeight > 0) { "Выбранный файл не распознан как изображение." }
             require(used + temporary.length() <= MAX_TOTAL_BYTES) { "Фото превысит общий лимит хранилища COMMUNITY." }
             check(temporary.renameTo(target)) { "Не удалось завершить сохранение фото COMMUNITY." }
-            return name
+            name
         } catch (error: Exception) {
             temporary.delete()
             target.delete()
             throw error
         }
+    }
     }
 
     fun file(name: String): File {
@@ -55,7 +58,9 @@ class CommunityPhotoStore(context: Context) {
         return File(directory, name)
     }
 
-    fun delete(name: String): Boolean = synchronized(PHOTO_LOCK) { runCatching { file(name).delete() || !file(name).exists() }.getOrDefault(false) }
+    fun delete(name: String): Boolean = withRestoreDocumentWrite({ false }) {
+        synchronized(PHOTO_LOCK) { runCatching { file(name).delete() || !file(name).exists() }.getOrDefault(false) }
+    }
 
     fun totalBytes(): Long = synchronized(PHOTO_LOCK) { directory.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() } }
 

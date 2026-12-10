@@ -1,5 +1,6 @@
 package ru.dikora.app.data.gear
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONException
@@ -26,7 +27,7 @@ class GearMaintenanceStore(context: Context) {
 
     fun load(): GearMaintenanceLoadResult = synchronized(STORE_LOCK) { loadUnsafe() }
 
-    fun add(gearItemId: String, performedAt: Long, summary: String, notes: String): Result<GearMaintenanceEntry> =
+    fun add(gearItemId: String, performedAt: Long, summary: String, notes: String): Result<GearMaintenanceEntry> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
         synchronized(STORE_LOCK) {
             if (gearItemId.isBlank()) return@synchronized Result.failure(IllegalArgumentException("ID предмета указан неверно."))
             val cleanSummary = summary.trim()
@@ -49,6 +50,8 @@ class GearMaintenanceStore(context: Context) {
                 else Result.failure(IllegalStateException("Не удалось подтвердить сохранение события обслуживания."))
             }
         }
+
+    }
 
     private fun loadUnsafe(): GearMaintenanceLoadResult {
         return try {

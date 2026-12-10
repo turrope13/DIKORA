@@ -1,5 +1,6 @@
 package ru.dikora.app.data.journal
 
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -353,16 +354,16 @@ interface JournalPhotoStore {
 class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
     private val appContext: Context = context.applicationContext
     private val resolver: ContentResolver = appContext.contentResolver
-    private val directory = File(appContext.filesDir, "journal_photos").apply { mkdirs() }
+    private val directory = File(appContext.filesDir, "journal_photos")
 
     init {
-        synchronized(PHOTO_LOCK) {
-            runCatching { cleanupStaleTempFilesInternal(DEFAULT_MAX_TEMP_AGE_MS) }
-        }
+        runCatching { cleanupStaleTempFiles() }
     }
 
-    fun cleanupStaleTempFiles(maxAgeMs: Long = DEFAULT_MAX_TEMP_AGE_MS): Int = synchronized(PHOTO_LOCK) {
+    fun cleanupStaleTempFiles(maxAgeMs: Long = DEFAULT_MAX_TEMP_AGE_MS): Int = withRestoreDocumentWrite({ 0 }) {
+        synchronized(PHOTO_LOCK) {
         cleanupStaleTempFilesInternal(maxAgeMs)
+    }
     }
 
     private fun cleanupStaleTempFilesInternal(maxAgeMs: Long): Int {
@@ -384,7 +385,8 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         return deletedCount
     }
 
-    override suspend fun copyIntoPrivateStorage(uri: Uri): StoredJournalPhoto = withContext(Dispatchers.IO) {
+    override suspend fun copyIntoPrivateStorage(uri: Uri): StoredJournalPhoto = withRestoreWriter {
+        withContext(Dispatchers.IO) {
         synchronized(PHOTO_LOCK) {
             check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог для фотографий JOURNAL." }
 
@@ -483,6 +485,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
             }
         }
     }
+    }
 
     internal fun finalizePhotoFile(tempFile: File, targetFile: File): File {
         if (targetFile.exists()) {
@@ -533,7 +536,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         }
     }
 
-    override fun delete(localFileName: String) {
+    override fun delete(localFileName: String): Unit = withRestoreDocumentWrite({ error("Удаление временно заблокировано.") }) {
         if (isSafeFileName(localFileName)) {
             File(directory, localFileName).delete()
         }
