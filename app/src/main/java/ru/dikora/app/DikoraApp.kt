@@ -870,6 +870,14 @@ private fun MainShell(
             pendingSearchKnowledgeArticleId = null
             returnToPlannerAfterKnowledge = false
             showPlanner = true
+        } else if (showSafety && returnToPlannerAfterSafety) {
+            showSafety = false
+            returnToPlannerAfterSafety = false
+            pendingSafetyPlanId = null
+            pendingSafetyPlanDraft = null
+            pendingSafetyOpenChecklists = false
+            pendingPlannerSafetyLinkPlanId = null
+            showPlanner = true
         } else if (showWeather && returnToPlannerAfterWeather) {
             showWeather = false
             returnToPlannerAfterWeather = false
