@@ -80,7 +80,7 @@ jobs:
               line=${line//$'\r'/}
               line=${line//$'\n'/'%0A'}
               echo "::error title=Gradle Test Failure::$line"
-            done
+            done || true
           fi
 
       - name: Parse and Report Unit Test Results
@@ -142,6 +142,7 @@ jobs:
           PY
 
       - name: Run Android Lint (:app:lintDebug)
+        if: ${{ !cancelled() }}
         id: android_lint
         shell: bash
         run: |
@@ -158,7 +159,7 @@ jobs:
               line=${line//$'\r'/}
               line=${line//$'\n'/'%0A'}
               echo "::error title=Gradle Lint Failure::$line"
-            done
+            done || true
           fi
 
       - name: Parse and Report Android Lint Results
@@ -240,6 +241,7 @@ jobs:
           retention-days: 14
 
       - name: Verify Final Step Status
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           if [ "$TEST_EXIT_CODE" != "0" ]; then
