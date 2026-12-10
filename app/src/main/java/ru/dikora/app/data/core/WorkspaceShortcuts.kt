@@ -14,6 +14,25 @@ fun decodeWorkspaceShortcuts(raw: String?): List<WorkspaceShortcut> =
     raw?.split(",")?.mapNotNull { name -> WorkspaceShortcut.entries.firstOrNull { it.name == name } }
         ?.distinct()?.take(6)?.takeIf { it.isNotEmpty() } ?: defaultWorkspaceShortcuts
 
+/** Editing preserves explicit order and never introduces a duplicate. */
+fun moveWorkspaceShortcut(values: List<WorkspaceShortcut>, index: Int, offset: Int): List<WorkspaceShortcut> {
+    if (index !in values.indices || offset !in listOf(-1, 1)) return values
+    val target = index + offset
+    if (target !in values.indices) return values
+    return values.toMutableList().apply { add(target, removeAt(index)) }.toList()
+}
+
+fun workspaceShortcutColumns(widthDp: Float, fontScale: Float, density: WorkspaceDensity): Int {
+    if (!widthDp.isFinite() || !fontScale.isFinite() || widthDp <= 0f || fontScale <= 0f ||
+        fontScale >= 1.3f || density == WorkspaceDensity.COMFORT) return 1
+    val effectiveWidth = widthDp / fontScale.coerceAtLeast(1f)
+    return when {
+        effectiveWidth >= 600f -> 3
+        effectiveWidth >= 320f -> 2
+        else -> 1
+    }
+}
+
 enum class WorkspaceDensity(val label: String, val minimumHeight: Int) {
     COMPACT("Компактный", 48), STANDARD("Стандартный", 56), COMFORT("Крупные кнопки", 76)
 }
@@ -24,6 +43,11 @@ class WorkspaceShortcutStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("dikora_workspace_v1", Context.MODE_PRIVATE)
     fun load(): List<WorkspaceShortcut> = decodeWorkspaceShortcuts(prefs.getString("shortcuts", null))
     fun loadDensity(): WorkspaceDensity = decodeWorkspaceDensity(prefs.getString("density", null))
+    fun loadSettings(): Pair<List<WorkspaceShortcut>, WorkspaceDensity> {
+        val snapshot = prefs.all
+        return decodeWorkspaceShortcuts(snapshot["shortcuts"] as? String) to
+            decodeWorkspaceDensity(snapshot["density"] as? String)
+    }
     fun save(values: List<WorkspaceShortcut>, density: WorkspaceDensity = loadDensity()): Boolean {
         require(values.isNotEmpty() && values.size <= 6 && values.distinct().size == values.size)
         return prefs.edit().putString("shortcuts", values.joinToString(",") { it.name }).putString("density", density.name).commit()
