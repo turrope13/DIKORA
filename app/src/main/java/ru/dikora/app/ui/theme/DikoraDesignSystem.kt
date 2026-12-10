@@ -725,7 +725,9 @@ object DikoraAssetBitmapCache {
         lock.lock()
         try {
             get(path)?.let { return it }
-            return decode()?.also { put(path, it) }
+            return ru.dikora.app.data.core.PerformanceMonitor.session.measure("Декодирование изображения") {
+                decode()?.also { put(path, it) }
+            }
         } finally {
             lock.unlock()
         }
