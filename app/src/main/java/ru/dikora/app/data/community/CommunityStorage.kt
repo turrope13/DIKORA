@@ -30,7 +30,7 @@ class SharedPreferencesCommunityStorage(context: Context) : CommunityStorage {
         }
         val committed = runCatching { preferences.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
         val after = loadUnsafe()
-        if (after is CommunityLoadResult.Success && after.snapshot == updated) {
+        if (committed && after is CommunityLoadResult.Success && after.snapshot == updated) {
             CommunityWriteResult.Saved(updated)
         } else {
             CommunityWriteResult.Failure(
