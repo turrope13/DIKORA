@@ -221,6 +221,33 @@ class KnowledgeRepositoryTest {
     }
 
     @Test
+    fun searchIncludesStructuredRussianRegionsAndSubjects() {
+        val template = catalog.articles.first().copy(
+            regions = setOf(KnowledgeRegion.KAMCHATKA),
+            subjects = setOf("Полуостровные водоёмы"),
+            scientificName = "Perca fluviatilis"
+        )
+        val entry = KnowledgeEntry(template, KnowledgePersonalRecord(template.id))
+        assertEquals(listOf(entry), searchKnowledge(listOf(entry), query = "камчатка perca"))
+        assertEquals(listOf(entry), searchKnowledge(listOf(entry), query = "полуостровные водоемы"))
+        assertEquals(listOf(entry), searchKnowledge(listOf(entry), regionQuery = "Камчатка"))
+        assertEquals(emptyList<KnowledgeEntry>(), searchKnowledge(listOf(entry), regionQuery = "Сахалин"))
+    }
+
+    @Test
+    fun searchSortsStableIdsAndChecksCancellationDuringRanking() {
+        val first = catalog.articles.first().copy(id = "a", title = "Ёж")
+        val second = first.copy(id = "b", title = "Еж")
+        val entries = listOf(second, first).map { KnowledgeEntry(it, KnowledgePersonalRecord(it.id)) }
+        assertEquals(listOf("a", "b"), searchKnowledge(entries, query = "еж").map { it.article.id })
+        var checks = 0
+        val stopped = runCatching { searchKnowledge(entries, query = "еж", checkCancellation = {
+            if (++checks > entries.size) throw kotlinx.coroutines.CancellationException("cancelled")
+        }) }.exceptionOrNull()
+        assertTrue(stopped is kotlinx.coroutines.CancellationException)
+    }
+
+    @Test
     fun duplicateCatalogUpdatePreservesExistingArticles() {
         val before = (repository.load() as KnowledgeLoadResult.Success).entries
         val duplicate = catalog.articles.first().copy(catalogRevision = 2)

@@ -488,9 +488,11 @@ fun KnowledgeScreen(
         val scope = if (query.isNotBlank()) allEntries else selectedSection?.let { allEntries.forBrowseSection(it) } ?: allEntries
         scope.filter { if (showArchive) it.article.isArchived || it.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN else favoritesOnly || recentOnly || (!it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN) }
     }
-    val searchKey = remember(sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter, selectedRegion, withPhoto) { Any() }
-    val searchResult by produceState<Pair<Any, List<KnowledgeEntry>>?>(null, searchKey) {
-        val result = withContext(Dispatchers.Default) {
+    var searchRetry by remember { mutableIntStateOf(0) }
+    val searchKey = remember(sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter, selectedRegion, withPhoto, searchRetry) { Any() }
+    val searchResult by produceState<Pair<Any, Result<List<KnowledgeEntry>>>?>(null, searchKey) {
+        if (query.isNotBlank() || regionQuery.isNotBlank() || seasonQuery.isNotBlank()) kotlinx.coroutines.delay(150)
+        val result = try { Result.success(withContext(Dispatchers.Default) {
             val searchContext = currentCoroutineContext()
             searchKnowledge(
                 entries = sectionEntries,
@@ -505,11 +507,17 @@ fun KnowledgeScreen(
                 withPhoto = withPhoto,
                 checkCancellation = { searchContext.ensureActive() }
             )
+        }) } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
         }
         value = searchKey to result
     }
     val searchPending = searchResult?.first !== searchKey
-    val filteredEntries = if (searchPending) emptyList() else searchResult?.second.orEmpty()
+    val currentSearch = searchResult?.takeIf { it.first === searchKey }?.second
+    val searchFailed = currentSearch?.isFailure == true
+    val filteredEntries = currentSearch?.getOrNull().orEmpty()
     val visibleEntries = remember(recentOnly, filteredEntries) { if (recentOnly) recentKnowledge(filteredEntries, 30) else filteredEntries }
     val showArticleResults = selectedSection != null || hasActiveFilters
 
@@ -675,9 +683,9 @@ fun KnowledgeScreen(
                         if (showArchive) selectedRegion = null
                     }, label = { Text("Архив") })
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = regionQuery, onValueChange = { regionQuery = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("Регион / территория") }, placeholder = { Text("По сохранённым региональным заметкам") })
-                    OutlinedTextField(value = seasonQuery, onValueChange = { seasonQuery = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("Сезон / период") }, placeholder = { Text("По сохранённым сезонным заметкам") })
+                Column(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutterCompact), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = regionQuery, onValueChange = { regionQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Регион / территория") }, placeholder = { Text("Региональные поля каталога") })
+                    OutlinedTextField(value = seasonQuery, onValueChange = { seasonQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Сезон / период") }, placeholder = { Text("Сезонные заметки") })
                 }
                 Text("Фильтры региона и сезона ищут только в записанных полях каталога; они не определяют границы или актуальные сроки автоматически.", modifier = Modifier.padding(horizontal = DikoraTokens.pageGutterCompact), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -801,10 +809,12 @@ fun KnowledgeScreen(
                             CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                             Text("Поиск материалов…", style = MaterialTheme.typography.bodyMedium)
                         }
+                    } else if (searchFailed) {
+                        DikoraErrorState("Не удалось выполнить поиск по каталогу.", onRetry = { searchRetry++ })
                     } else {
                         Text("${visibleEntries.size} материалов", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    if (!searchPending && visibleEntries.isEmpty()) {
+                    if (!searchPending && !searchFailed && visibleEntries.isEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             KnowledgeEmptyState(if (favoritesOnly && query.isBlank()) "Избранное пока пусто" else "Материалы не найдены")
                             Text("Проверь формулировку запроса, региональные и сезонные поля или выбранные фильтры. Поиск выполняется только по данным, реально сохранённым в каталоге.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
