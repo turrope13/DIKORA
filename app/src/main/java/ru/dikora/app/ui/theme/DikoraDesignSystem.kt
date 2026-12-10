@@ -381,7 +381,7 @@ fun DikoraIllustratedEmptyState(
 }
 
 @Composable
-fun DikoraLoadingState(label: String = "Загружаем…", modifier: Modifier = Modifier) {
+fun DikoraLoadingState(modifier: Modifier = Modifier, label: String = "Загружаем…") {
     Column(modifier.fillMaxWidth().padding(DikoraTokens.spaceLarge), horizontalAlignment = Alignment.CenterHorizontally) {
         CircularProgressIndicator(modifier = Modifier.size(DikoraTokens.iconMedium), strokeWidth = 2.dp)
         Spacer(Modifier.size(DikoraTokens.spaceSmall))
@@ -390,7 +390,7 @@ fun DikoraLoadingState(label: String = "Загружаем…", modifier: Modifi
 }
 
 @Composable
-fun DikoraErrorState(message: String, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
+fun DikoraErrorState(message: String, modifier: Modifier = Modifier, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null) {
     Card(modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, shape = DikoraTokens.cardRadius,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
         Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -583,7 +583,7 @@ fun SectionHeader(
     ) {
         Text(
             title,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -593,7 +593,8 @@ fun SectionHeader(
                 actionText,
                 modifier = Modifier
                     .clickable(enabled = onActionClick != null) { onActionClick?.invoke() }
-                    .padding(vertical = 4.dp),
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 12.dp),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
@@ -627,12 +628,12 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
     DikoraEmptyState(icon, title, body, modifier)
 
 @Composable
-fun LoadingState(label: String = "Загружаем…", modifier: Modifier = Modifier) =
-    DikoraLoadingState(label, modifier)
+fun LoadingState(modifier: Modifier = Modifier, label: String = "Загружаем…") =
+    DikoraLoadingState(modifier = modifier, label = label)
 
 @Composable
-fun ErrorState(message: String, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) =
-    DikoraErrorState(message, retryLabel, onRetry, modifier)
+fun ErrorState(message: String, modifier: Modifier = Modifier, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null) =
+    DikoraErrorState(message = message, modifier = modifier, retryLabel = retryLabel, onRetry = onRetry)
 
 @Composable
 fun ConfirmationDialog(title: String, message: String, confirmLabel: String, destructive: Boolean = false, onConfirm: () -> Unit, onDismiss: () -> Unit) =

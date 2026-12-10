@@ -734,7 +734,7 @@ fun KnowledgeScreen(
                     onReorder = { ordered -> performCollectionMutation({ collectionsRepository.reorderArticles(selectedCollection.id, ordered) }) }
                 )
                 collections == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    DikoraLoadingState("Открываем подборку")
+                    DikoraLoadingState(label = "Открываем подборку")
                 }
                 else -> CollectionLoadFailure(
                     message = "Подборка больше не найдена.",
@@ -743,7 +743,7 @@ fun KnowledgeScreen(
             }
         } else when {
             entries == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (loadError == null) DikoraLoadingState("Открываем библиотеку")
+                if (loadError == null) DikoraLoadingState(label = "Открываем библиотеку")
                 else DikoraErrorState(loadError.orEmpty(), onRetry = ::reload, modifier = Modifier.padding(DikoraTokens.pageGutter))
             }
             else -> LazyColumn(
@@ -1972,20 +1972,6 @@ private fun KnowledgeArticleBody(body: String, textScalePercent: Int) {
                         color = MaterialTheme.colorScheme.onErrorContainer)
                 }
             else -> Text(block, modifier = Modifier.padding(top = 12.dp), style = bodyStyle)
-        }
-    }
-}
-
-@Composable
-private fun KnowledgeNoImage(message: String, category: KnowledgeCategory? = null, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier.fillMaxWidth().heightIn(min = 132.dp).padding(top = 6.dp),
-        shape = DikoraTokens.cardRadius,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-    ) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(category?.let(::categoryIcon) ?: Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(30.dp))
-            Text(message, modifier = Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
