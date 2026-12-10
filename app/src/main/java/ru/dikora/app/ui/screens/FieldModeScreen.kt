@@ -55,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -178,7 +179,7 @@ fun FieldModeScreen(
 ) {
     val outings by remember(journalRepository) { journalRepository.observeOutings() }.collectAsState(initial = emptyList())
     var data by remember { mutableStateOf<FieldModeData?>(null) }
-    var retry by remember { mutableStateOf(0) }
+    var retry by remember { mutableIntStateOf(0) }
     var preciseCoordinatesVisible by remember(initialPlaceId) { mutableStateOf(false) }
     var busyGearKey by remember { mutableStateOf<PlannerGearPreparationKey?>(null) }
     var checklistBusyId by remember { mutableStateOf<String?>(null) }
