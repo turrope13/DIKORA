@@ -64,6 +64,18 @@ class JournalRepositoryTest {
     }
 
     @Test
+    fun exclusiveAdmissionRejectsJournalMutations() = runBlocking {
+        val existing = repository.startOuting(OutingKind.FISHING, "Выезд", 100, null, null)
+        requireNotNull(ru.dikora.app.data.backup.LocalRestoreWriteBarrier.instance.tryExclusive()).use {
+            assertTrue(runCatching { repository.pauseOuting(existing.id) }.isFailure)
+            assertTrue(runCatching { repository.deleteOuting(existing.id) }.isFailure)
+            assertEquals(existing, repository.observeOuting(existing.id).first())
+        }
+        repository.pauseOuting(existing.id)
+        assertEquals(OutingStatus.PAUSED, repository.observeOuting(existing.id).first()?.status)
+    }
+
+    @Test
     fun retryAfterReopeningKeepsTheOriginalOutingAndPlaceAndCanLinkPlanner() = runBlocking {
         val creationId = UUID.randomUUID()
         val created = repository.startOuting(OutingKind.FISHING, "Выезд", 100, null, null, "lake", creationId)

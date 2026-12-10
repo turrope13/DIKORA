@@ -3,6 +3,7 @@ package ru.dikora.app.data.gear
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import ru.dikora.app.data.backup.withRestoreWriterResult
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -23,7 +24,7 @@ class GearRepository(
         selectedKitIds: Set<String>,
         newPhotoUri: Uri? = null
     ): Result<GearSaveOutcome> = withContext(Dispatchers.IO) {
-        mutationMutex.withLock {
+        mutationMutex.withRestoreWriterResult {
             var copiedPhoto: String? = null
             var metadataUpdateStarted = false
             try {
@@ -102,7 +103,7 @@ class GearRepository(
     }
 
     suspend fun deleteItem(id: String): Result<GearDeleteOutcome> = withContext(Dispatchers.IO) {
-        mutationMutex.withLock {
+        mutationMutex.withRestoreWriterResult {
             captureResult {
                 val before = successfulSnapshot()
                 val matches = before.items.filter { it.id == id }
@@ -135,7 +136,7 @@ class GearRepository(
     }
 
     suspend fun saveKit(draft: GearKitDraft): Result<GearKit> = withContext(Dispatchers.IO) {
-        mutationMutex.withLock {
+        mutationMutex.withRestoreWriterResult {
             captureResult {
                 val cleanName = draft.name.trim()
                 require(cleanName.isNotEmpty()) { "Укажи название комплекта." }
@@ -177,7 +178,7 @@ class GearRepository(
     }
 
     suspend fun deleteKit(id: String): Result<Unit> = withContext(Dispatchers.IO) {
-        mutationMutex.withLock {
+        mutationMutex.withRestoreWriterResult {
             captureResult {
                 val before = successfulSnapshot()
                 val kit = before.kits.singleOrNull { it.id == id } ?: error("Комплект не найден.")

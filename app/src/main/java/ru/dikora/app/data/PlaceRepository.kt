@@ -5,6 +5,7 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import ru.dikora.app.data.backup.withRestoreWriterResult
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,7 +54,7 @@ class LocalPlaceRepository(
 
     override suspend fun savePlace(draft: PlaceDraft, newPhotoUris: List<Uri>): Result<PlaceSaveOutcome> =
         withContext(Dispatchers.IO) {
-            mutationMutex.withLock {
+            mutationMutex.withRestoreWriterResult {
                 captureResult {
                     val cleanName = draft.name.trim()
                     require(cleanName.isNotEmpty()) { "Укажи название места." }
@@ -155,7 +156,7 @@ class LocalPlaceRepository(
         }
 
     override suspend fun deletePlace(id: String): Result<PlaceDeleteOutcome> = withContext(Dispatchers.IO) {
-        mutationMutex.withLock {
+        mutationMutex.withRestoreWriterResult {
             captureResult {
                 var target: PlaceEntry? = null
                 when (val update = storage.updatePlaces { current ->
@@ -180,7 +181,7 @@ class LocalPlaceRepository(
     }
 
     override suspend fun setFavorite(id: String, favorite: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
-        mutationMutex.withLock {
+        mutationMutex.withRestoreWriterResult {
             captureResult {
                 when (val update = storage.updatePlaces { current ->
                     val matches = current.count { it.id == id }
