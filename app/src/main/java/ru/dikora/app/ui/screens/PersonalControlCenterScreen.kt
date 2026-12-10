@@ -213,6 +213,27 @@ internal fun PersonalControlCenterScreen(
                 CenterRow("Недоступные или пустые фотофайлы", journalData.missingPhotoFiles.toString(), null)
                 CenterRow("Фотографии в журнале", journalData.photos.toString(), null)
             }
+            var safetyReport by remember { mutableStateOf<Result<ru.dikora.app.data.safety.SafetyIntegrityReport>?>(null) }
+            LaunchedEffect(context, refresh) {
+                safetyReport = null
+                safetyReport = withContext(Dispatchers.IO) {
+                    when (val loaded = ru.dikora.app.data.safety.SharedPreferencesSafetyStorage(context).load()) {
+                        is ru.dikora.app.data.safety.SafetyLoadResult.Success -> Result.success(
+                            ru.dikora.app.data.safety.inspectSafetyIntegrity(loaded.snapshot, System.currentTimeMillis()))
+                        is ru.dikora.app.data.safety.SafetyLoadResult.Failure -> Result.failure(IllegalStateException(loaded.message))
+                    }
+                }
+            }
+            val safetyData = safetyReport?.getOrNull()
+            CenterRow("Безопасность", if (safetyReport == null) "Проверка" else if (safetyData == null) "Ошибка чтения" else "Чтение успешно", null)
+            if (safetyData != null) {
+                CenterRow("Активные планы безопасности", safetyData.activePlans.toString(), null)
+                CenterRow("Без контрольного времени", safetyData.missingDeadlines.toString(), null)
+                CenterRow("Срок приближается", safetyData.approachingDeadlines.toString(), null)
+                CenterRow("Срок наступил", safetyData.dueDeadlines.toString(), null)
+                CenterRow("Неотмеченные пункты", safetyData.uncheckedItems.toString(), null)
+                CenterParagraph("Состояние на момент проверки. Не подтверждает безопасность людей или доставку напоминаний.")
+            }
             CenterParagraph("Проверка только для чтения. Планы и маршруты читаются последовательно; состояние резервных копий здесь не проверяется.")
             OutlinedButton(onClick = { refresh++ }, enabled = current != null, modifier = Modifier.fillMaxWidth()) { Text("Повторить диагностику") }
         }
