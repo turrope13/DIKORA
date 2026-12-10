@@ -132,6 +132,7 @@ import ru.dikora.app.data.map.OfflineMapVerificationResult
 import ru.dikora.app.data.map.MapViewportStore
 import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.ui.map.MapBasemapAvailability
+import ru.dikora.app.ui.map.selectMapBasemapProvider
 import ru.dikora.app.ui.map.MapBasemapProvider
 import ru.dikora.app.ui.map.MapPlacePoint
 import ru.dikora.app.ui.map.MapViewRequest
@@ -164,7 +165,9 @@ fun PlacesScreen(
     basemapProvider: MapBasemapProvider? = null,
     onOpenWeather: (String) -> Unit = {},
     onOpenFieldMode: (String, String) -> Unit = { _, _ -> },
-    onInitialPlaceBack: () -> Unit = {}
+    onInitialPlaceBack: () -> Unit = {},
+    onlineBasemapProvider: MapBasemapProvider? = null,
+    networkMapsEnabled: Boolean = false
 ) {
     val outings by remember(historySource) { historySource.observeOutings() }.collectAsState(initial = emptyList())
     var visitLinks by remember(placeVisitStore) { mutableStateOf<PlaceVisitLoadResult?>(null) }
@@ -258,8 +261,8 @@ fun PlacesScreen(
         kotlinx.coroutines.delay(600L)
         withContext(Dispatchers.IO) { mapViewportStore.save(activeId, currentViewport) }
     }
-    val mapProvider = remember(basemapProvider, mapCatalog.activeMap, activeMapFile) {
-        basemapProvider ?: MapsforgeBasemapProvider(mapCatalog.activeMap, activeMapFile)
+    val mapProvider = remember(basemapProvider, mapCatalog.activeMap, activeMapFile, onlineBasemapProvider, networkMapsEnabled) {
+        basemapProvider ?: selectMapBasemapProvider(MapsforgeBasemapProvider(mapCatalog.activeMap, activeMapFile), onlineBasemapProvider, networkMapsEnabled)
     }
     val mapGpsProvider = remember(context) { GpsLocationProvider(context) }
     fun requestMapGps() {
@@ -645,9 +648,9 @@ fun PlacesScreen(
                         color = if (mapGpsMessage != null && mapUserPosition == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     (mapProvider.availability as? MapBasemapAvailability.Available)?.let { available ->
-                        Text("Офлайн · Mapsforge 0.25 · ${available.attribution}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${if (available.offlineCapable) "Офлайн" else "Онлайн"} · ${available.attribution}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    if (mapCatalog.activeMap == null) {
+                    if (mapProvider.availability is MapBasemapAvailability.Unavailable) {
                         Text("Подложка пока недоступна. GPS и сохранённые места работают без неё.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     mapRendererMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
