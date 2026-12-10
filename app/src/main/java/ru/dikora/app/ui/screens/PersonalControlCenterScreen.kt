@@ -88,7 +88,8 @@ internal fun PersonalControlCenterScreen(
         Spacer(Modifier.height(20.dp))
         CenterSection("Личный обзор") {
             if (journalRepository != null) {
-                val outings by journalRepository.observeOutings().collectAsState(initial = null)
+                val outingFlow = remember(journalRepository) { journalRepository.observeOutings() }
+                val outings by outingFlow.collectAsState(initial = null)
                 val snapshot = outings
                 if (snapshot == null) CenterRow("Выезды", "Загрузка", null)
                 else {
@@ -97,6 +98,24 @@ internal fun PersonalControlCenterScreen(
                     CenterRow("Завершённые выезды", stats.completedOutings.toString(), null)
                     stats.outingsByKind.forEach { (kind, count) -> CenterRow(kind.label, count.toString(), null) }
                     CenterRow("Месяцев с выездами", stats.outingsByMonth.size.toString(), "По локальному календарю")
+                    val unfinished = snapshot.count { it.status == ru.dikora.app.data.journal.OutingStatus.ACTIVE || it.status == ru.dikora.app.data.journal.OutingStatus.PAUSED }
+                    if (unfinished > 0) {
+                        CenterRow("Незавершённые выезды", unfinished.toString(), "Проверь журнал перед началом новой поездки")
+                        OutlinedButton(onClick = { onOpenModule(ControlCenterModule.JOURNAL) }, modifier = Modifier.fillMaxWidth()) { Text("Проверить выезды") }
+                    }
+                    var events by remember(snapshot) { mutableStateOf<Result<List<ru.dikora.app.data.journal.JournalEventEntity>>?>(null) }
+                    LaunchedEffect(journalRepository, snapshot) {
+                        events = try {
+                            Result.success(withContext(Dispatchers.IO) { journalRepository.loadAllEventsForAnalytics() })
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { Result.failure(e) }
+                    }
+                    val eventSnapshot = events?.getOrNull()
+                    if (eventSnapshot != null) {
+                        val fishing = remember(snapshot, eventSnapshot) { ru.dikora.app.data.journal.calculateJournalStatistics(snapshot, eventSnapshot, java.time.ZoneId.systemDefault()) }
+                        CenterRow("Записанный улов", fishing.recordedFishCount.toString(), "Сумма указанных количеств")
+                        if (fishing.fishingResultsWithoutValidCount > 0) CenterRow("Записи без корректного количества", fishing.fishingResultsWithoutValidCount.toString(), "Не считаются подтверждённым нулевым уловом")
+                    } else CenterRow("Статистика улова", if (events == null) "Загрузка" else "Недоступно", null)
                 }
             }
             val context = LocalContext.current
