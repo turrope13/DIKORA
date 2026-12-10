@@ -783,7 +783,12 @@ class BackupArchiveManager(private val context: Context) {
                     }
                     output?.write(buffer, 0, count)
                 }
-                if (isJson) jsonEntries[name] = checkNotNull(output).toString(Charsets.UTF_8.name())
+                if (isJson) {
+                    val decoder = Charsets.UTF_8.newDecoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    jsonEntries[name] = decoder.decode(java.nio.ByteBuffer.wrap(checkNotNull(output).toByteArray())).toString()
+                }
                 if (isMedia) mediaFiles.add(name to checkNotNull(output).toByteArray())
                 zip.closeEntry()
             }
