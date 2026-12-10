@@ -479,6 +479,11 @@ fun FieldModeScreen(
                     }
                 }
             }
+            item(key = "field-calculators") {
+                FieldCard(title = "Полевые калькуляторы", icon = Icons.Rounded.Explore) {
+                    FieldCalculatorsPanel()
+                }
+            }
             if (plan != null) item(key = "field-route") { FieldCard { PlanRoutePanel(plan.id) } }
             item {
                 FieldCard(title = "План и подготовка", icon = Icons.Rounded.CheckCircle) {
