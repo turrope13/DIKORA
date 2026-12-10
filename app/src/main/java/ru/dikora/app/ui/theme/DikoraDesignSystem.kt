@@ -1281,7 +1281,7 @@ fun DikoraBottomNavigation(
         ) {
             val tabs = if (onOpenAi != null) listOf(ru.dikora.app.AppTab.HOME, ru.dikora.app.AppTab.PLACES, ru.dikora.app.AppTab.PROFILE) else listOf(ru.dikora.app.AppTab.HOME, ru.dikora.app.AppTab.PLACES, ru.dikora.app.AppTab.DIARY, ru.dikora.app.AppTab.PROFILE)
             tabs.forEach { tab ->
-                val selected = !knowledgeSelected && !aiSelected && selectedTab == tab
+                val selected = !knowledgeSelected && !aiSelected && (selectedTab == tab || (onOpenAi != null && selectedTab == ru.dikora.app.AppTab.DIARY && tab == ru.dikora.app.AppTab.HOME))
                 NavigationBarItem(
                     selected = selected,
                     alwaysShowLabel = !compactLabels,
