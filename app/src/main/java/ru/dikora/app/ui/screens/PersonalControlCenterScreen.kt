@@ -154,6 +154,35 @@ internal fun PersonalControlCenterScreen(
                             Text("Все годы истории, календарные сезоны Северного полушария.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    val today = java.time.LocalDate.now()
+                    val activityDays = remember(snapshot, today) {
+                        val zone = java.time.ZoneId.systemDefault()
+                        snapshot.distinctBy { it.id }.groupingBy {
+                            java.time.Instant.ofEpochMilli(it.startedAt).atZone(zone).toLocalDate()
+                        }.eachCount()
+                    }
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Календарь активности · 28 дней", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        val days = (27 downTo 0).map { today.minusDays(it.toLong()) }
+                        days.chunked(7).forEach { week ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                week.forEach { day ->
+                                    val count = activityDays[day] ?: 0
+                                    androidx.compose.material3.Surface(
+                                        modifier = Modifier.weight(1f),
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                                        color = if (count > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+                                    ) {
+                                        Column(Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(day.dayOfMonth.toString(), style = MaterialTheme.typography.labelMedium)
+                                            Text(count.toString(), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text("С ${days.first()} по $today · верхнее число — день месяца, нижнее — число начатых выездов.", style = MaterialTheme.typography.bodySmall)
+                    }
                     val unfinished = snapshot.count { it.status == ru.dikora.app.data.journal.OutingStatus.ACTIVE || it.status == ru.dikora.app.data.journal.OutingStatus.PAUSED }
                     if (unfinished > 0) {
                         CenterRow("Незавершённые выезды", unfinished.toString(), "Проверь журнал перед началом новой поездки")
