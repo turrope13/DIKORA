@@ -48,7 +48,7 @@ fun resolveJournalDateRange(
     }
 }
 
-fun normalizeJournalSearchQuery(query: String): String = query.trim().lowercase(Locale.ROOT).replace('ё', 'е').replace(Regex("\\s+"), " ")
+fun normalizeJournalSearchQuery(query: String): String = query.lowercase(Locale.ROOT).replace('ё', 'е').replace(Regex("[\\s\\p{Z}]+"), " ").trim()
 
 /** Searches persisted outing text and, when supplied by the app boundary, the real linked MAP place name. */
 fun matchesJournalOutingSearch(outing: OutingEntity, query: String, relatedPlaceName: String? = null): Boolean {

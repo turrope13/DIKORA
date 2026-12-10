@@ -1,6 +1,5 @@
 package ru.dikora.app.data.journal
 
-import java.util.Locale
 
 data class FishingLureStat(
     val lure: String,
@@ -22,17 +21,18 @@ fun calculateFishingAnalytics(
     outings: List<OutingEntity>,
     events: List<JournalEventEntity>
 ): FishingAnalytics {
-    val completed = outings.filter { it.kind == OutingKind.FISHING && it.status == OutingStatus.COMPLETED }
+    val completed = unambiguousJournalOutings(outings).filter { it.kind == OutingKind.FISHING && it.status == OutingStatus.COMPLETED }
         .map { it.id }.toSet()
-    val results = selectedFishingResults(events, completed)
+    val selection = selectJournalEvents(events, completed)
+    val results = selection.events.filter { it.type == JournalEventType.FISHING_RESULT }
     val byOuting = results.groupBy { it.outingId }
     val positive = completed.count { id -> byOuting[id].orEmpty().any { (it.fishCount ?: 0) > 0 } }
     val zero = completed.count { id ->
         val entries = byOuting[id].orEmpty()
-        entries.isNotEmpty() && entries.all { it.fishCount == 0 }
+        id !in selection.affectedOutingIds && entries.isNotEmpty() && entries.all { it.fishCount == 0 }
     }
     val lures = results.filter { !it.lure.isNullOrBlank() && it.fishCount != null && it.fishCount >= 0 }
-        .groupBy { it.lure.orEmpty().trim().lowercase(Locale.ROOT).replace('ё', 'е').replace(Regex("\\s+"), " ") }
+        .groupBy { normalizeJournalSearchQuery(it.lure.orEmpty()) }
         .map { (_, entries) ->
             FishingLureStat(entries.first().lure.orEmpty().trim(),
                 entries.sumOf { (it.fishCount ?: 0).toLong() },
