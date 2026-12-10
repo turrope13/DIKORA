@@ -229,7 +229,7 @@ fun DikoraApp() {
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var welcomeDone by remember { mutableStateOf(store.hasCompletedWelcome) }
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
-    var tabHistory by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var tabHistory by rememberSaveable(stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it.toList() })) { mutableStateOf(emptyList<String>()) }
     var collectionCreateRetry by remember { mutableStateOf<KnowledgeCollectionCreateRetry?>(null) }
 
     LaunchedEffect(showSplash) {
@@ -290,13 +290,13 @@ fun DikoraApp() {
                 selectedTab = selectedTab,
                 onSelectTab = { next ->
                     if (next != selectedTab) {
-                        tabHistory = ArrayList(tabHistory.filterNot { it == next.name } + selectedTab.name)
+                        tabHistory = tabHistory.filterNot { it == next.name } + selectedTab.name
                         selectedTab = next
                     }
                 },
                 onBackTab = {
                     val previous = tabHistory.lastOrNull()?.let { name -> AppTab.entries.firstOrNull { it.name == name } }
-                    tabHistory = ArrayList(tabHistory.dropLast(1))
+                    tabHistory = tabHistory.dropLast(1)
                     selectedTab = previous ?: AppTab.HOME
                 },
                 hasTabHistory = tabHistory.isNotEmpty(),
