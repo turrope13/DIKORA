@@ -102,7 +102,9 @@ sealed interface KnowledgeLoadResult {
         val entries: List<KnowledgeEntry>,
         val catalogRevision: Int,
         val personalWarning: String? = null,
-        val catalogWarning: String? = null
+        val catalogWarning: String? = null,
+        /** Raw personal rows from the same read as entries, including retired article IDs. */
+        val personalRecords: List<KnowledgePersonalRecord> = emptyList()
     ) : KnowledgeLoadResult
     data class Failure(val message: String) : KnowledgeLoadResult
 }

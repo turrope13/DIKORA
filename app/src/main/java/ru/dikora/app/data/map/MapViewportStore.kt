@@ -3,7 +3,6 @@ package ru.dikora.app.data.map
 import android.content.Context
 import ru.dikora.app.data.CoordinateValidator
 import ru.dikora.app.data.PlaceCoordinates
-import ru.dikora.app.ui.map.MapViewport
 
 /** Small private viewport record. This uses a new preference file and leaves all existing keys untouched. */
 class MapViewportStore(context: Context) {

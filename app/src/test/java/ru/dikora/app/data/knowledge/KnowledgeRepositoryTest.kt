@@ -203,6 +203,7 @@ class KnowledgeRepositoryTest {
         val loaded = repository.load() as KnowledgeLoadResult.Success
         assertTrue(loaded.entries.isNotEmpty()) // Bundled catalogue remains readable without repairing the damaged snapshot.
         assertTrue(loaded.personalWarning != null)
+        assertTrue(loaded.personalRecords.isEmpty())
         assertTrue(repository.setFavorite("fish-perch-eu", true).isFailure)
         assertEquals(damagedCatalog, catalogPreferences.getString("catalog_v1", null))
         assertEquals(damagedPersonal, personalPreferences.getString("personal_v1", null))
@@ -253,6 +254,28 @@ class KnowledgeRepositoryTest {
         assertEquals("{broken", catalogPreferences.getString("catalog_v1", null))
         assertTrue(catalogPreferences.edit().remove("catalog_v1").commit())
         assertEquals(null, (storage.load() as KnowledgeCatalogLoadResult.Success).catalog)
+    }
+
+    @Test
+    fun catalogAndRetiredPersonalRecordsUseOnePersonalRead() {
+        val known = KnowledgePersonalRecord("fish-perch-eu", isFavorite = true)
+        val retired = KnowledgePersonalRecord("retired-material", note = "Keep this note")
+        var reads = 0
+        val personal = object : KnowledgePersonalStorage {
+            override fun load(): KnowledgePersonalLoadResult {
+                reads++
+                return KnowledgePersonalLoadResult.Success(if (reads == 1) listOf(known, retired) else emptyList())
+            }
+            override fun update(transform: (List<KnowledgePersonalRecord>) -> List<KnowledgePersonalRecord>): KnowledgeWriteResult =
+                error("Read must not change personal data")
+        }
+        val repo = KnowledgeRepository(SharedPreferencesKnowledgeCatalogStorage(context), personal,
+            KnowledgeCatalogProvider { Result.success(catalog) })
+        val result = repo.load() as KnowledgeLoadResult.Success
+        assertEquals(1, reads)
+        assertEquals(listOf(known, retired), result.personalRecords)
+        assertEquals(known, result.entries.single { it.article.id == known.articleId }.personal)
+        assertFalse(result.entries.any { it.article.id == retired.articleId })
     }
 
     @Test
