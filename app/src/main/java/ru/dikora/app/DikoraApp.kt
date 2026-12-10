@@ -912,15 +912,28 @@ private fun MainShell(
             }
         },
         bottomBar = {
-            if (!showGear && !showPlanner && !showKnowledge && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showAi && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter) {
+            val contextualKnowledge = returnToPlannerAfterKnowledge || returnToFieldAfterModule ||
+                returnToControlCenter || returnToOfflineCenter || showGlobalSearch ||
+                returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
+            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showAi && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter && (!showKnowledge || !contextualKnowledge)) {
                 ru.dikora.app.ui.theme.DikoraBottomNavigation(
                     selectedTab = selectedTab,
-                    onSelectTab = selectTabFromShell,
+                    knowledgeSelected = showKnowledge,
+                    onSelectTab = { tab ->
+                        if (showKnowledge) {
+                            showKnowledge = false
+                            pendingSearchKnowledgeArticleId = null
+                            pendingAiKnowledgeArticleId = null
+                        }
+                        selectTabFromShell(tab)
+                    },
                     onOpenKnowledge = {
-                        returnToPlannerAfterKnowledge = false
-                        pendingSearchKnowledgeArticleId = null
-                        pendingAiKnowledgeArticleId = null
-                        showKnowledge = true
+                        if (!showKnowledge) {
+                            returnToPlannerAfterKnowledge = false
+                            pendingSearchKnowledgeArticleId = null
+                            pendingAiKnowledgeArticleId = null
+                            showKnowledge = true
+                        }
                     }
                 )
             }
