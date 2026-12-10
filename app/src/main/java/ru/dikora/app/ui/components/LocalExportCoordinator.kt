@@ -398,7 +398,7 @@ internal fun privacySummaryLines(record: DikoraExportRecord): List<String> {
     }
 }
 
-private fun deleteCurrentDocument(context: Context, uri: Uri): Boolean = try {
+internal fun deleteCurrentDocument(context: Context, uri: Uri): Boolean = try {
     DocumentsContract.deleteDocument(context.contentResolver, uri)
 } catch (_: Exception) {
     false
