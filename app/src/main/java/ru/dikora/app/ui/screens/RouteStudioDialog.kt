@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.dikora.app.data.PlaceEntry
 import ru.dikora.app.data.PlaceCoordinates
+import ru.dikora.app.data.CoordinateValidator
+import ru.dikora.app.data.CoordinateInputResult
 import ru.dikora.app.data.map.*
 import java.util.UUID
 import java.util.Locale
@@ -110,6 +112,8 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                 val geometry = current.geometry()
                 Text(geometry.completeMeters?.let { String.format(Locale.ROOT, "%.2f км по прямой", it / 1000) } ?: "Полная длина пока неизвестна")
                 RoutePreview(current)
+                RouteLegDetails(current)
+                TextButton(enabled = !busy && current.stops.size >= 2, onClick = { draft = reverseRoute(current) }) { Text("Развернуть маршрут") }
                 current.stops.forEachIndexed { index, stop ->
                     Text("${index + 1}. ${stop.title}")
                     Row {
@@ -117,6 +121,11 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                         TextButton(enabled = !busy && index < current.stops.lastIndex, onClick = { draft = current.copy(stops = current.stops.toMutableList().apply { add(index+1, removeAt(index)) }) }) { Text("Ниже") }
                         TextButton(enabled = !busy, onClick = { draft = current.copy(stops = current.stops.filterNot { it.id == stop.id }) }) { Text("Убрать") }
                     }
+                }
+                HorizontalDivider()
+                Text("Добавить точку вручную", style = MaterialTheme.typography.titleSmall)
+                ManualRouteStopEditor(enabled = !busy && current.stops.size < 500) { title, coordinates ->
+                    draft = current.copy(stops = current.stops + RouteStop(UUID.randomUUID().toString(), title, coordinates))
                 }
                 Text("Добавить сохранённое место")
                 OutlinedTextField(placeQuery, { placeQuery = it }, label = { Text("Поиск места") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -195,5 +204,30 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                 }
             }) { Text("Удалить") } },
             dismissButton = { TextButton(enabled = !busy, onClick = { pendingDelete = null }) { Text("Отмена") } })
+    }
+}
+
+@Composable
+private fun ManualRouteStopEditor(enabled: Boolean, onAdd: (String, PlaceCoordinates) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    var title by remember { mutableStateOf("") }
+    var latitude by remember { mutableStateOf("") }
+    var longitude by remember { mutableStateOf("") }
+    val parsed = remember(latitude, longitude) { CoordinateValidator.parse(latitude, longitude) }
+    val point = (parsed as? CoordinateInputResult.Valid)?.coordinates
+    TextButton(onClick = { expanded = !expanded }, enabled = enabled) {
+        Text(if (expanded) "Скрыть ввод координат" else "Ввести координаты")
+    }
+    if (expanded) {
+        OutlinedTextField(title, { title = it.take(200) }, label = { Text("Название точки") }, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(latitude, { latitude = it.take(40) }, label = { Text("Широта") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(longitude, { longitude = it.take(40) }, label = { Text("Долгота") }, singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
+        if (parsed is CoordinateInputResult.Invalid) Text(parsed.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(enabled = enabled && title.isNotBlank() && point != null, onClick = {
+            if (point != null) {
+                onAdd(title.trim(), point)
+                title = ""; latitude = ""; longitude = ""; expanded = false
+            }
+        }) { Text("Добавить точку") }
     }
 }
