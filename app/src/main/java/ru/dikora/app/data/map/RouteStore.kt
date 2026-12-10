@@ -1,0 +1,73 @@
+package ru.dikora.app.data.map
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import ru.dikora.app.data.PlaceCoordinates
+
+data class SavedRoute(val id: String, val title: String, val stops: List<RouteStop>, val returnToStart: Boolean = false) {
+    fun geometry() = calculateRouteGeometry(stops, returnToStart)
+}
+
+class RouteStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
+
+    fun load(): Result<List<SavedRoute>> = synchronized(lock) { runCatching { read() } }
+
+    fun save(route: SavedRoute): Result<Unit> = synchronized(lock) {
+        runCatching {
+            validate(route)
+            val routes = read().filterNot { it.id == route.id } + route
+            write(routes)
+        }
+    }
+
+    fun delete(id: String): Result<Unit> = synchronized(lock) {
+        runCatching { write(read().filterNot { it.id == id }) }
+    }
+
+    private fun read(): List<SavedRoute> {
+        val raw = prefs.getString("routes", null) ?: return emptyList()
+        val root = JSONObject(raw)
+        require(root.getInt("version") == 1) { "Неизвестная версия маршрутов" }
+        val array = root.getJSONArray("routes")
+        val routes = (0 until array.length()).map { i ->
+            val row = array.getJSONObject(i)
+            val stops = row.getJSONArray("stops")
+            SavedRoute(row.getString("id"), row.getString("title"), (0 until stops.length()).map { j ->
+                val stop = stops.getJSONObject(j)
+                val point = if (stop.isNull("lat") && stop.isNull("lon")) null else
+                    PlaceCoordinates(stop.getDouble("lat"), stop.getDouble("lon"))
+                RouteStop(stop.getString("id"), stop.getString("title"), point)
+            }, row.getBoolean("returnToStart")).also(::validate)
+        }
+        require(routes.map { it.id }.distinct().size == routes.size)
+        return routes
+    }
+
+    private fun validate(route: SavedRoute) {
+        require(route.id.isNotBlank() && route.title.isNotBlank())
+        require(route.stops.size <= 500)
+        require(route.stops.all { it.id.isNotBlank() && it.title.isNotBlank() })
+        require(route.stops.map { it.id }.distinct().size == route.stops.size)
+        require(route.stops.all { stop -> stop.coordinates?.let { OfflineGeodesy.leg(it,it) != null } ?: true })
+    }
+
+    private fun write(routes: List<SavedRoute>) {
+        val array = JSONArray()
+        routes.forEach { route ->
+            val stops = JSONArray()
+            route.stops.forEach { stop ->
+                stops.put(JSONObject().put("id",stop.id).put("title",stop.title)
+                    .put("lat",stop.coordinates?.latitude ?: JSONObject.NULL)
+                    .put("lon",stop.coordinates?.longitude ?: JSONObject.NULL))
+            }
+            array.put(JSONObject().put("id",route.id).put("title",route.title)
+                .put("returnToStart",route.returnToStart).put("stops",stops))
+        }
+        val raw = JSONObject().put("version",1).put("routes",array).toString()
+        check(prefs.edit().putString("routes",raw).commit()) { "Запись маршрутов на диск не подтверждена" }
+    }
+
+    private companion object { val lock = Any() }
+}
