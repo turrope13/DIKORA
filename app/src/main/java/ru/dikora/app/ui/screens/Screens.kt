@@ -427,12 +427,20 @@ fun HomeScreen(
             Card(modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeading("Оперативная сводка")
-                    Text("Локальные источники: ${workspaceHealth.readyCount} из ${WorkspaceModule.entries.size}", style = MaterialTheme.typography.titleSmall)
+                    ru.dikora.app.ui.theme.DikoraStatusPanel(
+                        title = "Локальные источники: ${workspaceHealth.readyCount} из ${WorkspaceModule.entries.size}",
+                        subtitle = when {
+                            workspaceHealth.attentionModules.isNotEmpty() -> "Требуют внимания: " + workspaceHealth.attentionModules.joinToString { it.name }
+                            workspaceHealth.loadingCount > 0 -> "Загрузка: ${workspaceHealth.loadingCount}"
+                            else -> "Все источники доступны для чтения"
+                        },
+                        tone = when {
+                            workspaceHealth.attentionModules.isNotEmpty() -> ru.dikora.app.ui.theme.DikoraStatusTone.ATTENTION
+                            workspaceHealth.loadingCount > 0 -> ru.dikora.app.ui.theme.DikoraStatusTone.NEUTRAL
+                            else -> ru.dikora.app.ui.theme.DikoraStatusTone.POSITIVE
+                        }
+                    )
                     LinearProgressIndicator(progress = { workspaceHealth.readyCount.toFloat() / WorkspaceModule.entries.size }, modifier = Modifier.fillMaxWidth())
-                    if (workspaceHealth.loadingCount > 0) Text("Загрузка: ${workspaceHealth.loadingCount}", style = MaterialTheme.typography.bodySmall)
-                    if (workspaceHealth.attentionModules.isNotEmpty()) {
-                        Text("Требуют внимания: " + workspaceHealth.attentionModules.joinToString { it.name }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    }
                     Text("Статус чтения локальных данных, не проверка целостности или доступности GPS.", style = MaterialTheme.typography.labelSmall)
 
                     SectionHeading("Что сделать сейчас")
