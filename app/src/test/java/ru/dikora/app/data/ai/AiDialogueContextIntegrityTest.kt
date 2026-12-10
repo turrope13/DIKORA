@@ -32,7 +32,7 @@ class AiDialogueContextIntegrityTest {
     }
 
     @Test fun noLocalSourcesDoesNotClaimExpertDatabaseEvidence() {
-        val answer = ResponseComposer.compose(SpecialistEvaluation(domain = AiExpertDomain.FISHING, summary = "Ответ"),
+        val answer = ResponseComposer.compose(SpecialistEvaluation(domain = AiExpertDomain.FISHING, summary = "Ответ", recommendations = emptyList()),
             emptyList(), AiMode.LOCAL)
         assertTrue(answer.evidenceSummary?.contains("не найдены") == true)
     }
