@@ -540,7 +540,7 @@ private fun CenterRow(title: String, value: String, detail: String?) {
 private fun YearReviewExportButton(review: ru.dikora.app.data.journal.YearReview, catchAvailable: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pending by remember { mutableStateOf<String?>(null) }
+    var pending by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
