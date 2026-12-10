@@ -135,12 +135,12 @@ class SharedPreferencesGearStorage(context: Context) : GearStorage {
             ?: throw JSONException("Поле $key имеет неверный формат.")
     }
 
-    private fun JSONObject.requiredLong(key: String): Long = (opt(key) as? Number)?.toLong()
+    private fun JSONObject.requiredLong(key: String): Long = ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key))
         ?: throw JSONException("Поле $key имеет неверный формат.")
 
     private fun JSONObject.optionalLong(key: String): Long? {
         if (!has(key) || isNull(key)) return null
-        return (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
+        return ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
     }
 
     private fun JSONObject.requiredInt(key: String): Int {
