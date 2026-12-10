@@ -20,3 +20,13 @@ Keep production code, resources, migrations, tests, licenses and release evidenc
 
 ## Completed cleanup — cycle 007
 The two historical source transfer manifests were moved from the repository root to `docs/archive/stage-074/`. Both archived blobs were verified against the originals before removal. External references to the former paths have not been verified.
+
+
+## Cycle 007 — CI ownership
+
+- `.github/workflows/ai-validation.yml`: primary unit-test and lint gate; no APK packaging.
+- `.github/workflows/device-test-apk.yml`: separate device-testing APK, tests and lint before packaging, signature and SHA-256 verification.
+- `.gitlab-ci.yml` and `codemagic.yaml`: legacy branch-specific configurations targeting `arena/2eba2d1b-dikora`; archive candidates pending external integration verification.
+- `.circleci/config.yml`: alternative build pipeline; retain until external usage and wrapper requirements are verified.
+
+Do not remove external CI configurations solely because GitHub Actions succeeds. Verify integration ownership and references first. No external CI service was disabled during this audit.
