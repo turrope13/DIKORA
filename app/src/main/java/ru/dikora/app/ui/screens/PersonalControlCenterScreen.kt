@@ -558,8 +558,18 @@ private fun YearReviewExportButton(review: ru.dikora.app.data.journal.YearReview
                         stream.use { it.write(report.toByteArray(Charsets.UTF_8)) }
                     }
                     message = "Отчёт сохранён"
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { message = "Не удалось сохранить отчёт; файл может быть неполным" }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        ru.dikora.app.ui.components.deleteCurrentDocument(context, uri)
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    val deleted = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                        ru.dikora.app.ui.components.deleteCurrentDocument(context, uri)
+                    }
+                    message = if (deleted) "Не удалось сохранить отчёт; неполный файл удалён"
+                    else "Не удалось сохранить отчёт; проверь и удали неполный файл вручную"
+                }
                 finally { busy = false }
             }
         }
