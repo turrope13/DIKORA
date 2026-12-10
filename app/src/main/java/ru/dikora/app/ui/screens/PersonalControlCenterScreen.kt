@@ -1,5 +1,7 @@
 package ru.dikora.app.ui.screens
 
+import androidx.compose.material.icons.rounded.Settings
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,9 +73,12 @@ internal fun PersonalControlCenterScreen(
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack) { Text("← Профиль") }
-        Text("Центр управления DIKORA", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text("Личные настройки, данные и понятное состояние функций", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 5.dp))
+            ru.dikora.app.ui.theme.DikoraModuleHeader(
+                title = "Центр управления",
+                subtitle = "Настройки, данные и состояние функций",
+                icon = androidx.compose.material.icons.Icons.Rounded.Settings,
+                onBack = onBack
+            )
         Spacer(Modifier.height(20.dp))
         CenterSection("Настройки приложения") {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

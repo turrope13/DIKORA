@@ -214,9 +214,12 @@ internal fun OfflineCenterScreen(
         contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp)
     ) {
         item {
-            TextButton(onClick = onBack) { Text("← Назад") }
-            Text("Офлайн-центр", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("Сохранённое на устройстве и доступность модулей", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            ru.dikora.app.ui.theme.DikoraModuleHeader(
+                title = "Офлайн-центр",
+                subtitle = "Данные на устройстве и доступность модулей",
+                icon = androidx.compose.material.icons.Icons.Rounded.CloudOff,
+                onBack = onBack
+            )
             Spacer(Modifier.height(8.dp))
             when {
                 loading -> OfflineOverallCard("Проверяем локальные хранилища…", "Чтение выполняется при открытии; постоянной проверки нет.", OfflineAvailability.NOT_CHECKED)

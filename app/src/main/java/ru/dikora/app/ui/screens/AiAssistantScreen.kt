@@ -278,7 +278,7 @@ fun AiAssistantScreen(
 
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            DikoraModuleHeader("DIKORA INTELLIGENCE", "Ответы, источники и история диалогов", Icons.Rounded.AutoAwesome, onBack)
+            DikoraModuleHeader("ИИ-помощник", "Ответы, источники и история диалогов", Icons.Rounded.AutoAwesome, onBack)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextButton(onClick = { newConversation() }, enabled = !mutationLoading && !processing) { Text("＋ Новый диалог") }
                 TextButton(onClick = { showHistory = true }, enabled = !processing && !mutationLoading) { Text("История (${current?.conversations?.size ?: 0})") }
@@ -481,7 +481,7 @@ fun AiAssistantScreen(
     if (showAiSettings) AiProviderSettingsDialog(current?.preferences, onDismiss = { showAiSettings = false }) { changed ->
         runWrite({ repository.updatePreferences { changed } })
     }
-    if (showInsights) AlertDialog(onDismissRequest = { showInsights = false }, title = { Text("DIKORA INTELLIGENCE") },
+    if (showInsights) AlertDialog(onDismissRequest = { showInsights = false }, title = { Text("Аналитика DIKORA") },
         text = { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Обновляются при открытии или по кнопке. Расчёт: ${insightUpdatedAt?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "не выполнялся"}. Это локальный снимок, который может устареть; проверь исходные записи. Основаны на разрешённых модулях; малую выборку отмечаю отдельно. Выводы отдельно не кэшируются.", style = MaterialTheme.typography.bodySmall)
             Text("Метки различают факты о сохранённых записях, пользовательские наблюдения, вычисленные метрики, проверки ссылок и осторожные рекомендации. Они не подтверждают события независимо; неполный или недоступный источник не считается нулём.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
