@@ -1232,7 +1232,7 @@ private fun PlannerDetailLine(label: String, value: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PlannerPlanEditorDialog(
+private fun PlannerPlanEditorDialog(
     initial: PlannerPlan?,
     places: List<PlaceEntry>,
     kits: List<GearKit>,
@@ -1241,16 +1241,17 @@ internal fun PlannerPlanEditorDialog(
     onDismiss: () -> Unit,
     onSave: (PlannerPlanDraft) -> Unit
 ) {
-    var title by rememberSaveable(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
-    var type by rememberSaveable(initial?.id) { mutableStateOf(initial?.type ?: PlannerTripType.FISHING) }
-    var startsAt by rememberSaveable(initial?.id) { mutableStateOf(initial?.startsAt ?: System.currentTimeMillis()) }
-    var durationMinutes by rememberSaveable(initial?.id) { mutableStateOf((initial?.durationMinutes ?: 240).toString()) }
-    var placeId by rememberSaveable(initial?.id) { mutableStateOf(initial?.placeId) }
-    var notes by rememberSaveable(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
-    var goals by rememberSaveable(initial?.id) { mutableStateOf(initial?.goals.orEmpty()) }
-    var status by rememberSaveable(initial?.id) { mutableStateOf(initialStatus) }
-    var selectedKitIds by rememberSaveable(initial?.id) { mutableStateOf<List<String>>(ArrayList(initial?.gearKitIds.orEmpty())) }
-    var selectedTemplate by rememberSaveable(initial?.id) { mutableStateOf<ExpeditionTemplate?>(null) }
+    val fields = rememberPlannerPlanEditorFields(initial, initialStatus)
+    var title by fields.title
+    var type by fields.type
+    var startsAt by fields.startsAt
+    var durationMinutes by fields.durationMinutes
+    var placeId by fields.placeId
+    var notes by fields.notes
+    var goals by fields.goals
+    var status by fields.status
+    var selectedKitIds by fields.selectedKitIds
+    var selectedTemplate by fields.selectedTemplate
     var showPlaceMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
