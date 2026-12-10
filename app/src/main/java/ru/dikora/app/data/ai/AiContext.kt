@@ -12,6 +12,8 @@ import ru.dikora.app.data.gear.GearRepository
 import ru.dikora.app.data.journal.JournalGearListResult
 import ru.dikora.app.data.journal.JournalGearRepository
 import ru.dikora.app.data.journal.JournalRepository
+import ru.dikora.app.data.journal.unambiguousJournalOutings
+import ru.dikora.app.data.journal.selectJournalEvents
 import ru.dikora.app.data.journal.OutingKind
 import ru.dikora.app.data.journal.OutingStatus
 import ru.dikora.app.data.knowledge.KnowledgeLoadResult
@@ -134,8 +136,13 @@ class AiContextGateway(
 
         var outingRows = emptyList<ru.dikora.app.data.journal.OutingEntity>()
         guarded(AiModule.JOURNAL) {
-            outingRows = journal.observeOutings().first()
-            val events = journal.loadAllEventsForAnalytics()
+            val rawOutings = journal.observeOutings().first()
+            outingRows = unambiguousJournalOutings(rawOutings)
+            val selection = selectJournalEvents(journal.loadAllEventsForAnalytics(), outingRows.mapTo(hashSetOf()) { it.id })
+            val events = selection.events
+            if (selection.ambiguousIds.isNotEmpty() || rawOutings.distinct().size != outingRows.size) {
+                warnings += "JOURNAL: неоднозначные записи исключены из контекста."
+            }
             val eventRows = events.groupBy { it.outingId }
             val gearHistory = when (val result = journalGear.loadAll()) {
                 is JournalGearListResult.Success -> result.records
