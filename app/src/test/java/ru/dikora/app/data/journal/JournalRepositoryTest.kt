@@ -9,6 +9,8 @@ import androidx.test.core.app.ApplicationProvider
 import ru.dikora.app.data.PlaceLinkChange
 import ru.dikora.app.data.PlaceVisitLoadResult
 import ru.dikora.app.data.PlaceVisitStore
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -69,6 +71,29 @@ class JournalRepositoryTest {
         assertEquals(OutingStatus.PAUSED, database.journalDao().getOuting(fishing.id)?.status)
         repository.resumeOuting(fishing.id)
         assertEquals(OutingStatus.ACTIVE, database.journalDao().getOpenOuting()?.status)
+    }
+
+    @Test
+    fun concurrentStartRequestsCreateOnlyOneOutingAndKeepItsPlaceLink() = runBlocking {
+        val results = (1..2).map { request ->
+            async {
+                runCatching {
+                    repository.startOuting(
+                        OutingKind.FISHING, "Выезд $request", 1_700_000_000_000,
+                        null, null, "place-$request"
+                    )
+                }
+            }
+        }.awaitAll()
+
+        assertEquals(1, results.count { it.isSuccess })
+        assertEquals(1, results.count { it.isFailure })
+        val winner = results.single { it.isSuccess }.getOrThrow()
+        assertEquals(winner.id, database.journalDao().getOpenOuting()?.id)
+        assertEquals(listOf(winner.id), repository.observeOutings().first().map { it.id })
+        val links = (placeVisitStore.load() as PlaceVisitLoadResult.Success).links
+        val expectedPlace = "place-${winner.title.substringAfterLast(' ')}"
+        assertEquals(expectedPlace, placeVisitStore.effectivePlaceId(links, winner.id, winner.updatedAt))
     }
 
     @Test
