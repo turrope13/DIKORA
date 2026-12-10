@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -29,7 +30,11 @@ class GpsLocationProvider(context: Context) {
     private val appContext = context.applicationContext
     private val locationManager = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
 
-    suspend fun requestSingleFix(): Location = withContext(Dispatchers.Main.immediate) {
+    suspend fun requestSingleFix(): Location = withTimeoutOrNull(30_000L) {
+        requestFixInternal()
+    } ?: error("Не удалось получить координаты GPS за 30 секунд. Повтори попытку на открытом месте.")
+
+    private suspend fun requestFixInternal(): Location = withContext(Dispatchers.Main.immediate) {
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             throw SecurityException("Нет разрешения на точную геолокацию.")
         }
@@ -54,7 +59,11 @@ class GpsLocationProvider(context: Context) {
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
                 override fun onProviderEnabled(provider: String) = Unit
-                override fun onProviderDisabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) {
+                    if (provider != LocationManager.GPS_PROVIDER || !continuation.isActive) return
+                    runCatching { manager.removeUpdates(this) }
+                    continuation.resumeWithException(IllegalStateException("GPS отключён во время определения координат."))
+                }
             }
             continuation.invokeOnCancellation { runCatching { manager.removeUpdates(listener) } }
             try {
@@ -68,7 +77,7 @@ class GpsLocationProvider(context: Context) {
             } catch (error: SecurityException) {
                 runCatching { manager.removeUpdates(listener) }
                 if (continuation.isActive) continuation.resumeWithException(error)
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 runCatching { manager.removeUpdates(listener) }
                 if (continuation.isActive) continuation.resumeWithException(error)
             }
