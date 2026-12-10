@@ -172,6 +172,29 @@ internal fun PersonalControlCenterScreen(
                 CenterRow("Связи без маршрута", data.danglingRouteLinks.toString(), null)
                 CenterRow("Связи без экспедиции", data.missingPlanLinks?.toString() ?: "Не проверено", "При ошибке чтения PLANNER результат неизвестен")
             }
+            var gearReport by remember { mutableStateOf<Result<ru.dikora.app.data.core.GearPlanIntegrity>?>(null) }
+            LaunchedEffect(context, refresh) {
+                gearReport = null
+                gearReport = withContext(Dispatchers.IO) {
+                    val gear = ru.dikora.app.data.gear.SharedPreferencesGearStorage(context).load()
+                    val plans = ru.dikora.app.data.planner.SharedPreferencesPlannerStorage(context).load()
+                    if (gear is ru.dikora.app.data.gear.GearLoadResult.Success) {
+                        Result.success(ru.dikora.app.data.core.inspectGearPlanIntegrity(
+                            gear.snapshot.items.mapTo(hashSetOf()) { it.id },
+                            gear.snapshot.kits.associate { it.id to it.itemIds.toSet() },
+                            (plans as? ru.dikora.app.data.planner.PlannerLoadResult.Success)?.plans?.associate { it.id to it.gearKitIds.toSet() }
+                        ))
+                    } else Result.failure(IllegalStateException("GEAR недоступен"))
+                }
+            }
+            val gearData = gearReport?.getOrNull()
+            CenterRow("Хранилище снаряжения", if (gearReport == null) "Проверка" else if (gearData == null) "Ошибка чтения" else "Чтение успешно", null)
+            if (gearData != null) {
+                CenterRow("Отсутствующие предметы в комплектах", gearData.missingItemReferences.toString(), "Количество ссылок")
+                CenterRow("Пустые комплекты", gearData.emptyKits.toString(), null)
+                CenterRow("Отсутствующие комплекты в планах", gearData.missingKitReferences?.toString() ?: "Не проверено", null)
+                CenterRow("Затронутые планы", gearData.affectedPlans?.toString() ?: "Не проверено", null)
+            }
             CenterParagraph("Проверка только для чтения. Планы и маршруты читаются последовательно; состояние резервных копий здесь не проверяется.")
             OutlinedButton(onClick = { refresh++ }, enabled = current != null, modifier = Modifier.fillMaxWidth()) { Text("Повторить диагностику") }
         }
