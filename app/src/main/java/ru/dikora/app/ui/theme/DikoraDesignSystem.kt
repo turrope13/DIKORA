@@ -1259,102 +1259,69 @@ fun PhotoCard(
 }
 
 @Composable
-fun DikoraBottomNavigation(
+internal fun DikoraBottomNavigation(
     selectedTab: ru.dikora.app.AppTab,
     onSelectTab: (ru.dikora.app.AppTab) -> Unit,
-    modifier: Modifier = Modifier,
-    onOpenKnowledge: (() -> Unit)? = null,
-    knowledgeSelected: Boolean = false,
-    onOpenAi: (() -> Unit)? = null,
-    aiSelected: Boolean = false
+    onOpenKnowledge: () -> Unit,
+    knowledgeSelected: Boolean,
+    onOpenAi: () -> Unit,
+    aiSelected: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val forest = DikoraPalette.ForestGreen
     val active = Color(0xFFE1EED7)
     val inactive = Color(0xFFC0D2C2)
-    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    val narrowScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
-    val compactLabels = largeText || narrowScreen
-    Surface(
-        color = forest,
-        tonalElevation = 0.dp,
-        shadowElevation = 2.dp,
-        modifier = modifier
-    ) {
-        NavigationBar(
-            containerColor = forest,
-            tonalElevation = 0.dp
-        ) {
-            val tabs = if (onOpenAi != null) listOf(ru.dikora.app.AppTab.HOME, ru.dikora.app.AppTab.PLACES, ru.dikora.app.AppTab.PROFILE) else listOf(ru.dikora.app.AppTab.HOME, ru.dikora.app.AppTab.PLACES, ru.dikora.app.AppTab.DIARY, ru.dikora.app.AppTab.PROFILE)
-            tabs.forEach { tab ->
-                val selected = !knowledgeSelected && !aiSelected && (selectedTab == tab || (onOpenAi != null && selectedTab == ru.dikora.app.AppTab.DIARY && tab == ru.dikora.app.AppTab.HOME))
+    val compactLabels = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f ||
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
+    val labelStyle = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+    val itemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = forest,
+        selectedTextColor = active,
+        indicatorColor = active,
+        unselectedIconColor = inactive,
+        unselectedTextColor = inactive
+    )
+    val rootSelected = !knowledgeSelected && !aiSelected
+    val items = listOf(
+        NavigationDestination("Главная", Icons.Rounded.Home,
+            rootSelected && selectedTab == ru.dikora.app.AppTab.HOME) { onSelectTab(ru.dikora.app.AppTab.HOME) },
+        NavigationDestination("Знания", Icons.AutoMirrored.Rounded.MenuBook, knowledgeSelected, onOpenKnowledge),
+        NavigationDestination("Карты", Icons.Rounded.Place,
+            rootSelected && selectedTab == ru.dikora.app.AppTab.PLACES) { onSelectTab(ru.dikora.app.AppTab.PLACES) },
+        NavigationDestination("ИИ", Icons.Rounded.AutoAwesome, aiSelected, onOpenAi),
+        NavigationDestination("Профиль", Icons.Rounded.Person,
+            rootSelected && selectedTab == ru.dikora.app.AppTab.PROFILE) { onSelectTab(ru.dikora.app.AppTab.PROFILE) }
+    )
+    Surface(color = forest, tonalElevation = 0.dp, shadowElevation = 2.dp, modifier = modifier) {
+        NavigationBar(containerColor = forest, tonalElevation = 0.dp) {
+            items.forEach { item ->
                 NavigationBarItem(
-                    selected = selected,
-                    alwaysShowLabel = true,
-                    onClick = { onSelectTab(tab) },
-                    icon = { Icon(tab.icon, contentDescription = if (compactLabels && !selected) when (tab) {
-                        ru.dikora.app.AppTab.PLACES -> "Карты"
-                        ru.dikora.app.AppTab.PROFILE -> "Профиль"
-                        else -> tab.title
-                    } else null) },
+                    selected = item.selected,
+                    onClick = item.open,
+                    icon = { Icon(item.icon, contentDescription = null) },
                     label = {
                         Text(
-                            when (tab) {
-                                ru.dikora.app.AppTab.PLACES -> "Карты"
-                                ru.dikora.app.AppTab.PROFILE -> "Профиль"
-                                else -> tab.title
-                            },
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            style = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
+                            item.title,
+                            fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
+                            style = labelStyle,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = TextAlign.Center
                         )
                     },
-                    colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = forest,
-                        selectedTextColor = active,
-                        indicatorColor = active,
-                        unselectedIconColor = inactive,
-                        unselectedTextColor = inactive
-                    )
+                    colors = itemColors
                 )
-                if (tab == ru.dikora.app.AppTab.PLACES && onOpenAi != null) {
-                    NavigationBarItem(
-                        selected = aiSelected,
-                        alwaysShowLabel = true,
-                        onClick = onOpenAi,
-                        icon = { Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, contentDescription = "ИИ") },
-                        label = { Text("ИИ", style = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = forest, selectedTextColor = active, indicatorColor = active,
-                            unselectedIconColor = inactive, unselectedTextColor = inactive
-                        )
-                    )
-                }
-                if (tab == ru.dikora.app.AppTab.HOME && onOpenKnowledge != null) {
-                    NavigationBarItem(
-                        selected = knowledgeSelected,
-                        alwaysShowLabel = true,
-                        onClick = onOpenKnowledge,
-                        icon = { Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = if (compactLabels && !knowledgeSelected) "Знания" else null) },
-                        label = { Text("Знания", style = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium, fontWeight = if (knowledgeSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = forest, selectedTextColor = active, indicatorColor = active,
-                            unselectedIconColor = inactive, unselectedTextColor = inactive
-                        )
-                    )
-                }
             }
         }
     }
 }
 
-@Composable
-fun BottomNavigation(
-    selectedTab: ru.dikora.app.AppTab,
-    onSelectTab: (ru.dikora.app.AppTab) -> Unit,
-    modifier: Modifier = Modifier
-) = DikoraBottomNavigation(selectedTab = selectedTab, onSelectTab = onSelectTab, modifier = modifier)
+private data class NavigationDestination(
+    val title: String,
+    val icon: ImageVector,
+    val selected: Boolean,
+    val open: () -> Unit
+)
 
 @Composable
 fun DikoraFilterChip(

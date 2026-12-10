@@ -1638,9 +1638,5 @@ private fun MainShell(
 }
 
 @Composable
-private fun DikoraBottomNavigation(selectedTab: AppTab, onSelectTab: (AppTab) -> Unit) =
-    ru.dikora.app.ui.theme.DikoraBottomNavigation(selectedTab = selectedTab, onSelectTab = onSelectTab)
-
-@Composable
 fun LogoMark(size: androidx.compose.ui.unit.Dp, inverse: Boolean = false) =
     ru.dikora.app.ui.theme.LogoMark(size = size, inverse = inverse)
