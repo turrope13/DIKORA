@@ -183,6 +183,7 @@ fun PlacesScreen(
     var showMapOverview by rememberSaveable { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
+    var showRoutes by remember { mutableStateOf(false) }
     var editingPlace by remember { mutableStateOf<PlaceEntry?>(null) }
     var selectedPlaceId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedPlace = selectedPlaceId?.let { id ->
@@ -427,6 +428,7 @@ fun PlacesScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilterChip(selected = !showMapOverview, onClick = { showMapOverview = false }, label = { Text("Список мест") })
                 FilterChip(selected = showMapOverview, onClick = { showMapOverview = true }, label = { Text("Карта") })
+                TextButton(onClick = { showRoutes = true }, enabled = loadResult is PlaceLoadResult.Success) { Text("Маршруты") }
             }
         }
 
@@ -822,6 +824,7 @@ fun PlacesScreen(
         item { Spacer(Modifier.height(DikoraTokens.pageGutter)) }
     }
 
+    if (showRoutes) RouteStudioDialog((loadResult as? PlaceLoadResult.Success)?.places.orEmpty()) { showRoutes = false }
     if (showEditor) {
         PlaceEditorDialog(
             repository = repository,
