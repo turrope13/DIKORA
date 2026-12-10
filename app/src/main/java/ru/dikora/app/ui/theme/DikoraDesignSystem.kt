@@ -1201,9 +1201,10 @@ fun DikoraBottomNavigation(
     onOpenKnowledge: (() -> Unit)? = null,
     knowledgeSelected: Boolean = false
 ) {
-    val forest = Color(0xFF173B2A)
+    val forest = DikoraPalette.ForestGreen
     val active = Color(0xFFE1EED7)
     val inactive = Color(0xFFC0D2C2)
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     Surface(
         color = forest,
         tonalElevation = 0.dp,
@@ -1219,8 +1220,13 @@ fun DikoraBottomNavigation(
                 val selected = !knowledgeSelected && selectedTab == tab
                 NavigationBarItem(
                     selected = selected,
+                    alwaysShowLabel = !largeText,
                     onClick = { onSelectTab(tab) },
-                    icon = { Icon(tab.icon, contentDescription = null) },
+                    icon = { Icon(tab.icon, contentDescription = if (largeText && !selected) when (tab) {
+                        ru.dikora.app.AppTab.PLACES -> "Карты"
+                        ru.dikora.app.AppTab.PROFILE -> "Ещё"
+                        else -> tab.title
+                    } else null) },
                     label = {
                         Text(
                             when (tab) {
@@ -1246,9 +1252,10 @@ fun DikoraBottomNavigation(
                 if (tab == ru.dikora.app.AppTab.HOME && onOpenKnowledge != null) {
                     NavigationBarItem(
                         selected = knowledgeSelected,
+                        alwaysShowLabel = !largeText,
                         onClick = onOpenKnowledge,
-                        icon = { Icon(Icons.Rounded.MenuBook, contentDescription = null) },
-                        label = { Text("Знания", style = MaterialTheme.typography.labelMedium, maxLines = 2) },
+                        icon = { Icon(Icons.Rounded.MenuBook, contentDescription = if (largeText && !knowledgeSelected) "Знания" else null) },
+                        label = { Text("Знания", style = MaterialTheme.typography.labelMedium, fontWeight = if (knowledgeSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = forest, selectedTextColor = active, indicatorColor = active,
                             unselectedIconColor = inactive, unselectedTextColor = inactive
