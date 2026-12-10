@@ -117,7 +117,7 @@ class CrossDomainAnalyticsEngine {
     }
 
     fun analyzeWeatherCorrelation(outings: List<OutingSummary>): WeatherCorrelationStat {
-        val withWeather = outings.filter { it.weatherPressure?.isFinite() == true || it.weatherTemp?.isFinite() == true }
+        val withWeather = outings.filter { it.hasRecordedCatch && (it.weatherPressure?.isFinite() == true || it.weatherTemp?.isFinite() == true) }
         val sampleSize = withWeather.size
         val isSufficient = sampleSize >= 5
         val warnings = mutableListOf<String>()
@@ -134,7 +134,7 @@ class CrossDomainAnalyticsEngine {
         }
 
         if (withWeather.isEmpty()) {
-            insights += "В привязанных выездах нет замеров давления или температуры. Добавляйте погодные наблюдения к выездам для корреляционного анализа."
+            insights += "Нет выездов с одновременно указанным количеством улова и замерами давления или температуры. Добавляйте погодные наблюдения к выездам для корреляционного анализа."
         } else {
             val successful = withWeather.filter { it.catchCount > 0 }
             if (successful.isNotEmpty()) {
