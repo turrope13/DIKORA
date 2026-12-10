@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import ru.dikora.app.data.safety.SafetyChecklistGroup
 import ru.dikora.app.data.safety.SafetyChecklistItem
@@ -94,6 +95,8 @@ import ru.dikora.app.data.safety.SafetyRepository
 import ru.dikora.app.data.export.safetyPlanExportRecord
 import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.data.safety.SafetySnapshot
+import ru.dikora.app.data.safety.SafetyDeadlineStatus
+import ru.dikora.app.data.safety.classifySafetyDeadline
 import ru.dikora.app.data.safety.SafetyTripType
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -312,13 +315,20 @@ private fun ColumnScope.PlansSection(
     onCancel: (SafetyPlan) -> Unit, onDelete: (SafetyPlan) -> Unit, onExtend: (SafetyPlan) -> Unit
 ) {
     var deleteTarget by remember { mutableStateOf<SafetyPlan?>(null) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(15_000L)
+        }
+    }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
         Button(onClick = onAdd, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(7.dp)); Text("Создать план безопасности")
         }
         Spacer(Modifier.height(12.dp))
         if (plans.isEmpty()) SafetyEmpty("Планов пока нет", "Сохрани место и контрольное время возвращения перед поездкой.")
-        plans.forEach { plan ->
+        plans.sortedBy { if (classifySafetyDeadline(it, now) == SafetyDeadlineStatus.DUE_OR_OVERDUE) 0 else 1 }.forEach { plan ->
             Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(15.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -328,6 +338,11 @@ private fun ColumnScope.PlansSection(
                         }
                         IconButton(enabled = !busy, onClick = { onEdit(plan) }) { Icon(Icons.Rounded.Edit, "Изменить план") }
                         IconButton(enabled = !busy, onClick = { deleteTarget = plan }) { Icon(Icons.Rounded.Delete, "Удалить план", tint = MaterialTheme.colorScheme.error) }
+                    }
+                    when (classifySafetyDeadline(plan, now)) {
+                        SafetyDeadlineStatus.DUE_OR_OVERDUE -> Text("Контрольное время наступило. Проверь состояние плана.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        SafetyDeadlineStatus.APPROACHING -> Text("До контрольного времени не более 30 минут.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                        else -> Unit
                     }
                     if (plan.place.isNotBlank()) Text("Место: ${plan.place}", modifier = Modifier.padding(top = 7.dp), style = MaterialTheme.typography.bodyMedium)
                     Text(plan.returnAt?.let { "Контроль возвращения: ${formatSafetyDate(it)}" } ?: "Контрольное время не задано", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
