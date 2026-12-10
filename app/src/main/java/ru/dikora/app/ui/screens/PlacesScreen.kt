@@ -77,6 +77,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -213,10 +215,10 @@ fun PlacesScreen(
     var mapUserPosition by remember { mutableStateOf<MapUserPosition?>(null) }
     var mapGpsMessage by remember { mutableStateOf<String?>(null) }
     var mapRendererMessage by remember { mutableStateOf<String?>(null) }
-    var mapCameraCommandId by remember { mutableStateOf(0L) }
+    var mapCameraCommandId by remember { mutableLongStateOf(0L) }
     var mapCameraCommand by remember { mutableStateOf<MapCameraCommand?>(null) }
     var mapGpsBusy by remember { mutableStateOf(false) }
-    var mapSelectedClusterIndex by remember { mutableStateOf(0) }
+    var mapSelectedClusterIndex by remember { mutableIntStateOf(0) }
     var editingInitialCoordinates by remember { mutableStateOf<PlaceCoordinates?>(null) }
     var showPlaceDetail by rememberSaveable { mutableStateOf(false) }
     val mapFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
