@@ -590,6 +590,7 @@ class BackupArchiveManager(private val context: Context) {
         val digests = mutableListOf<BackupEntryDigest>()
         var totalWritten = 0L
         var totalJsonWritten = 0L
+        val buffer = ByteArray(COPY_BUFFER_SIZE)
         ZipOutputStream(output, Charsets.UTF_8).use { zip ->
             plan.sources.forEach { source ->
                 checkCancellation()
@@ -599,7 +600,6 @@ class BackupArchiveManager(private val context: Context) {
                 var copied = 0L
                 val prefix = ByteArrayOutputStream(16)
                 source.open().buffered().use { input ->
-                    val buffer = ByteArray(COPY_BUFFER_SIZE)
                     while (true) {
                         checkCancellation()
                         val count = input.read(buffer)
@@ -3254,5 +3254,14 @@ internal object ZipSecurityAuditor {
 private data class ObservedEntry(val path: String, val size: Long, val sha256: String, val mimeType: String?, val jsonBytes: ByteArray?)
 private fun stableSegment(value: String): String = java.util.Base64.getUrlEncoder().withoutPadding()
     .encodeToString(value.toByteArray(Charsets.UTF_8))
-private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
+private fun ByteArray.toHex(): String {
+    val digits = "0123456789abcdef"
+    return buildString(size * 2) {
+        for (byte in this@toHex) {
+            val value = byte.toInt() and 0xff
+            append(digits[value ushr 4])
+            append(digits[value and 0x0f])
+        }
+    }
+}
 
