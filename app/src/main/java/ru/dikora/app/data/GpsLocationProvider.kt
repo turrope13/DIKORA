@@ -67,6 +67,7 @@ class GpsLocationProvider(context: Context) {
             }
             continuation.invokeOnCancellation { runCatching { manager.removeUpdates(listener) } }
             try {
+                if (!continuation.isActive) return@suspendCancellableCoroutine
                 manager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
                     0L,
@@ -74,6 +75,8 @@ class GpsLocationProvider(context: Context) {
                     listener,
                     Looper.getMainLooper()
                 )
+                // Cancellation can race with registration; remove again after registration.
+                if (!continuation.isActive) runCatching { manager.removeUpdates(listener) }
             } catch (error: SecurityException) {
                 runCatching { manager.removeUpdates(listener) }
                 if (continuation.isActive) continuation.resumeWithException(error)
