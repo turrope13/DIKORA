@@ -344,16 +344,18 @@ fun DikoraLoadingState(label: String = "Загружаем…", modifier: Modifi
     Column(modifier.fillMaxWidth().padding(DikoraTokens.spaceLarge), horizontalAlignment = Alignment.CenterHorizontally) {
         CircularProgressIndicator(modifier = Modifier.size(DikoraTokens.iconMedium), strokeWidth = 2.dp)
         Spacer(Modifier.size(DikoraTokens.spaceSmall))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 fun DikoraErrorState(message: String, retryLabel: String = "Повторить", onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    DikoraCard(modifier) {
-        Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium)) {
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-            if (onRetry != null) TextButton(onClick = onRetry) { Text(retryLabel) }
+    Card(modifier = modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+        Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Не удалось выполнить действие", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+            if (onRetry != null) OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)) { Text(retryLabel, color = MaterialTheme.colorScheme.onErrorContainer) }
         }
     }
 }
@@ -712,8 +714,15 @@ fun DikoraAssetImage(
         }
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
-                context.assets.open(assetPath).use { stream ->
-                    BitmapFactory.decodeStream(stream)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
+                else {
+                    val options = BitmapFactory.Options().apply {
+                        inSampleSize = dikoraImageSampleSize(bounds.outWidth, bounds.outHeight)
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, options) }
                 }
             }.getOrNull()
         }
