@@ -28,6 +28,38 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SavedRoute?>(null) }
     var placeQuery by remember { mutableStateOf("") }
+    var importPreview by remember { mutableStateOf<RouteImportPreview?>(null) }
+    val importPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                try {
+                    val snapshot = withContext(Dispatchers.IO) {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                require(out.size() + n <= 4 * 1024 * 1024) { "Файл слишком большой" }
+                                out.write(buffer, 0, n)
+                            }
+                            out.toByteArray()
+                        } ?: throw IllegalStateException("Не удалось открыть файл")
+                        val decoded = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+                        val root = org.json.JSONObject(decoded)
+                        root.optJSONObject("routeStudioSnapshot") ?: root
+                    }
+                    importPreview = withContext(Dispatchers.IO) { store.previewImport(snapshot).getOrThrow() }
+                    error = null
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { error = e.message ?: "Ошибка импорта" }
+                finally { busy = false }
+            }
+        }
+    }
     LaunchedEffect(store) {
         withContext(Dispatchers.IO) { store.load() }.fold({ routes = it }, { error = it.message ?: "Ошибка чтения" })
     }
@@ -43,6 +75,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                         TextButton(onClick = { pendingDelete = route }, enabled = !busy) { Text("Удалить") }
                     }
                 }
+                OutlinedButton(onClick = { importPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !busy && routes != null) { Text("Проверить JSON маршрутов") }
                 Button(onClick = { draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList()) }, enabled = routes != null && !busy) { Text("Новый маршрут") }
             } else {
                 OutlinedTextField(current.title, { draft = current.copy(title = it) }, label = { Text("Название") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
@@ -84,6 +117,19 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
             }
         }) { Text("Сохранить") }
     }, dismissButton = { TextButton(enabled = !busy, onClick = { if (draft != null) draft = null else onDismiss() }) { Text(if (draft != null) "Отмена" else "Закрыть") } })
+    importPreview?.let { preview ->
+        AlertDialog(onDismissRequest = { importPreview = null },
+            title = { Text("Предварительный анализ") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Новые: ${preview.newRoutes}")
+                Text("Идентичные: ${preview.identicalRoutes}")
+                Text("Конфликты маршрутов: ${preview.conflictingRouteIds.size}")
+                Text("Отсутствующие маршруты связей: ${preview.danglingPlanIds.size}")
+                Text("Конфликты связей: ${preview.conflictingPlanIds.size}")
+                Text("Только проверка. Локальные данные не изменены.")
+            } },
+            confirmButton = { TextButton(onClick = { importPreview = null }) { Text("Закрыть") } })
+    }
     pendingDelete?.let { route ->
         AlertDialog(onDismissRequest = { if (!busy) pendingDelete = null }, title = { Text("Удалить маршрут?") },
             text = { Text(route.title + " · сохранённые места MAP не удаляются.") },
