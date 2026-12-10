@@ -1135,39 +1135,51 @@ fun PhotoCard(
                         modifier = Modifier.matchParentSize(),
                         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
                     )
-                } else if (photoFile != null && photoFile.exists()) {
-                    val bitmap = remember(photoFile.absolutePath) {
-                        runCatching {
-                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            BitmapFactory.decodeFile(photoFile.absolutePath, bounds)
-                            var sample = 1
-                            while (bounds.outWidth / (sample * 2) >= 600 && bounds.outHeight / (sample * 2) >= 600) {
-                                sample *= 2
+                } else {
+                    val bitmap by androidx.compose.runtime.key(photoFile?.absolutePath) {
+                        produceState<Bitmap?>(initialValue = null, photoFile) {
+                            value = withContext(Dispatchers.IO) {
+                                photoFile?.let { file ->
+                                    try {
+                                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        BitmapFactory.decodeFile(file.absolutePath, bounds)
+                                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
+                                        else {
+                                            var sample = 1
+                                            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
+                                                sample *= 2
+                                            }
+                                            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                                        }
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                }
                             }
-                            BitmapFactory.decodeFile(photoFile.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-                        }.getOrNull()
+                        }
                     }
-                    if (bitmap != null) {
+                    val decoded = bitmap
+                    if (decoded != null) {
                         Image(
-                            bitmap = bitmap.asImageBitmap(),
+                            bitmap = decoded.asImageBitmap(),
                             contentDescription = title,
                             modifier = Modifier.matchParentSize(),
                             contentScale = ContentScale.Crop
                         )
-                    }
-                } else {
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.PhotoCamera,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(32.dp)
-                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.PhotoCamera,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        }
                     }
                 }
             }
