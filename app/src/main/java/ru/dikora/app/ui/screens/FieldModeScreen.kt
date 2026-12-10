@@ -314,7 +314,13 @@ fun FieldModeScreen(
     val danglingExtraCount = if (plan != null && prepStates != null) prepStates.keys.count { it.planId == plan.id && it.gearItemId !in (gearSnapshot?.items.orEmpty().map { item -> item.id }.toSet()) } else 0
     val gearIdsUnique = gearSnapshot != null && gearSnapshot.items.map(GearItem::id).distinct().size == gearSnapshot.items.size
     val gearReady = gearSnapshot != null && prepStates != null && gearIdsUnique
-    val progressParts = if (plan != null && gearReady && missingKits == 0 && missingKitItems == 0 && danglingExtraCount == 0) {
+    val referencesReady = gearSnapshot?.let { snapshot ->
+        ru.dikora.app.data.core.reviewEquipmentReferences(
+            selectedKitIds, snapshot.kits.map { it.id },
+            expectedKitItemIds + extraSelectedIds, snapshot.items.map { it.id }, true
+        )
+    } == true
+    val progressParts = if (plan != null && gearReady && referencesReady && danglingExtraCount == 0) {
         val progress = plannerPreparationProgress(plan, gearSnapshot!!.kits, gearSnapshot.items, prepStates!!)
         if (progress.totalWork > 0) progress.completedWork to progress.totalWork else null
     } else null
