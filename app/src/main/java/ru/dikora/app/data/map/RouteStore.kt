@@ -55,13 +55,7 @@ class RouteStore(context: Context) {
     fun exportSnapshot(): Result<JSONObject> = synchronized(lock) {
         runCatching {
             read()
-            val links = JSONObject()
-            prefs.all.filterKeys { it.startsWith("plan_route:") }.toSortedMap().forEach { (key, value) ->
-                val planId = key.removePrefix("plan_route:")
-                require(planId.isNotBlank())
-                require(value is String && value.isNotBlank())
-                links.put(planId, value)
-            }
+            val links = readLinks()
             val routes = prefs.getString("routes", null)?.let(::JSONObject)
                 ?: JSONObject().put("version", 1).put("routes", JSONArray())
             JSONObject().put("schemaVersion", 1).put("library", routes).put("planLinks", links)
@@ -73,7 +67,7 @@ class RouteStore(context: Context) {
         runCatching {
             val routes = read()
             val ids = routes.mapTo(hashSetOf()) { it.id }
-            val links = exportSnapshot().getOrThrow().getJSONObject("planLinks")
+            val links = readLinks()
             RouteIntegrityReport(routes.size, routes.count { it.geometry().completeMeters == null },
                 links.length(), links.keys().asSequence().count { links.getString(it) !in ids },
                 existingPlanIds?.let { plans -> links.keys().asSequence().count { it !in plans } })
@@ -82,10 +76,13 @@ class RouteStore(context: Context) {
 
     /** Read-only import preview; never changes local preferences. */
     fun previewImport(snapshot: JSONObject): Result<RouteImportPreview> = synchronized(lock) {
+        runCatching { previewImport(snapshot, read(), decodeLibrary(snapshot.getJSONObject("library"))).getOrThrow() }
+    }
+
+    private fun previewImport(snapshot: JSONObject, localRoutes: List<SavedRoute>, incoming: List<SavedRoute>): Result<RouteImportPreview> =
         runCatching {
             require(ru.dikora.app.data.core.StoredNumbers.exactInt(snapshot.get("schemaVersion")) == 1)
-            val incoming = decodeLibrary(snapshot.getJSONObject("library"))
-            val local = read().associateBy { it.id }
+            val local = localRoutes.associateBy { it.id }
             val links = snapshot.getJSONObject("planLinks")
             val incomingIds = incoming.mapTo(hashSetOf()) { it.id }
             val dangling = mutableListOf<String>()
@@ -105,25 +102,35 @@ class RouteStore(context: Context) {
                 dangling.sorted(), conflictingLinks.sorted()
             )
         }
-    }
 
     /** Additive import only. Rechecks conflicts under the same lock as the write. */
     fun mergeImport(snapshot: JSONObject, existingPlanIds: Set<String>): Result<RouteImportPreview> = synchronized(lock) {
         runCatching {
             val stable = JSONObject(snapshot.toString())
-            val preview = previewImport(stable).getOrThrow()
+            val local = read()
+            val incoming = decodeLibrary(stable.getJSONObject("library"))
+            val preview = previewImport(stable, local, incoming).getOrThrow()
             require(preview.conflictingRouteIds.isEmpty() && preview.danglingPlanIds.isEmpty() &&
                 preview.conflictingPlanIds.isEmpty()) { "Импорт содержит конфликты" }
             val links = stable.getJSONObject("planLinks")
             require(links.keys().asSequence().all { it in existingPlanIds }) { "Экспедиция не найдена" }
-            val local = read()
             val ids = local.mapTo(hashSetOf()) { it.id }
-            val incoming = decodeLibrary(stable.getJSONObject("library"))
             val editor = prefs.edit().putString("routes", encodeLibrary(local + incoming.filter { it.id !in ids }))
             links.keys().forEach { planId -> editor.putString("plan_route:" + planId, links.get(planId) as String) }
             check(editor.commit()) { "Запись импорта на диск не подтверждена" }
             preview
         }
+    }
+
+    private fun readLinks(): JSONObject {
+        val links = JSONObject()
+        prefs.all.entries.filter { it.key.startsWith("plan_route:") }.sortedBy { it.key }.forEach { (key, value) ->
+            val planId = key.removePrefix("plan_route:")
+            require(planId.isNotBlank())
+            require(value is String && value.isNotBlank())
+            links.put(planId, value)
+        }
+        return links
     }
 
     private fun read(): List<SavedRoute> {
