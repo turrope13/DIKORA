@@ -933,6 +933,11 @@ private fun CommunityReferencePicker(label: String, kind: CommunityReferenceKind
 
 @Composable
 private fun CommunityPreviewDialog(draft: CommunityDraft, references: List<CommunityReference>, onDismiss: () -> Unit, onEdit: () -> Unit) {
+    var shareTextOpen by remember(draft) { mutableStateOf(false) }
+    if (shareTextOpen) {
+        CommunityTextShareDialog(draft, onDismiss = { shareTextOpen = false })
+        return
+    }
     val refMap = references.associateBy { it.kind to it.id }
     val selectedLinks = listOfNotNull(
         draft.outingId?.let { CommunityReferenceKind.OUTING to it }, draft.mapPlaceId?.let { CommunityReferenceKind.MAP_PLACE to it },
@@ -966,6 +971,7 @@ private fun CommunityPreviewDialog(draft: CommunityDraft, references: List<Commu
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { draft.photoFileNames.forEach { CommunityPhotoThumbnail(it, Modifier.size(88.dp), "Фото предварительного просмотра") } }
                     CommunityNotice("Фото может содержать EXIF и геометки. COMMUNITY не обещает их удаление.", warning = true)
                 }
+                OutlinedButton(onClick = { shareTextOpen = true }, enabled = draft.title.isNotBlank() && draft.body.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("Поделиться только текстом") }
                 Text("Гостевой профиль не является сетевой учётной записью.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
