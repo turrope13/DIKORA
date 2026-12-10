@@ -46,6 +46,7 @@ class PlannerRepository(private val storage: PlannerStorage) {
     suspend fun setStatus(planId: String, status: PlannerStatus): Result<PlannerPlan> = mutatePlan(planId) { it.copy(status = status) }
 
     suspend fun setGearKits(planId: String, kitIds: Set<String>): Result<PlannerPlan> = mutatePlan(planId) {
+        require(kitIds.none(String::isBlank)) { "ID комплекта указан неверно." }
         it.copy(gearKitIds = kitIds.toList())
     }
 
@@ -124,6 +125,8 @@ class PlannerRepository(private val storage: PlannerStorage) {
         require(draft.durationMinutes in 1..525_600) { "Длительность должна быть от 1 минуты до года." }
         require(draft.gearKitIds.none(String::isBlank)) { "ID комплекта указан неверно." }
         require(draft.checklist.all { it.id.isNotBlank() && it.title.isNotBlank() }) { "Пункты чек-листа должны иметь ID и название." }
+        require(draft.checklist.map { it.id }.distinct().size == draft.checklist.size) { "ID пунктов чек-листа не должны повторяться." }
+        require(draft.startsAt <= Long.MAX_VALUE - draft.durationMinutes * 60_000L) { "Дата окончания выезда выходит за допустимый диапазон." }
     }
 
     private inline fun <T> capture(block: () -> T): Result<T> = try {
