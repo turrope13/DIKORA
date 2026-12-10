@@ -57,7 +57,8 @@ data class PlannerPlanDraft(
     val goals: String,
     val status: PlannerStatus,
     val gearKitIds: Set<String>,
-    val checklist: List<PlannerChecklistEntry> = emptyList()
+    val checklist: List<PlannerChecklistEntry> = emptyList(),
+    val expectedUpdatedAt: Long? = null
 )
 
 data class PlannerJournalLaunch(
@@ -126,5 +127,10 @@ internal fun PlannerPlanDraft.toPlan(existing: PlannerPlan?, now: Long = System.
     checklist = checklist.toList(),
     linkedOutingIds = existing?.linkedOutingIds.orEmpty(),
     createdAt = existing?.createdAt ?: now,
-    updatedAt = maxOf(now, existing?.updatedAt?.plus(1L) ?: now)
+    updatedAt = nextPlannerVersion(existing?.updatedAt, now)
 )
+
+internal fun nextPlannerVersion(previous: Long?, now: Long = System.currentTimeMillis()): Long {
+    require(previous != Long.MAX_VALUE) { "Версия плана исчерпана." }
+    return maxOf(now, previous?.plus(1L) ?: now)
+}

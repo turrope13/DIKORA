@@ -602,13 +602,23 @@ fun PlannerScreen(
             onToggleEntry = { entry, checked -> mutate({ repository.setChecklistCompleted(plan.id, entry.id, checked).getOrThrow() }) },
             onEditEntry = { checklistEditor = it },
             onDeleteEntry = { deletingChecklistEntry = it },
-            onGearPreparation = { item, updatedState ->
-                scope.launch {
-                    runCatching {
-                        withContext(Dispatchers.IO) { gearPreparationStore.setState(plan.id, item.id, updatedState).getOrThrow() }
-                    }.onSuccess { gearPreparation = it; gearPreparationError = null }
-                        .onFailure { gearPreparationError = it.message ?: "Не удалось сохранить отметку подготовки." }
-                }
+            onGearPreparation = { item, expectedState, updatedState ->
+                mutate({
+                    try {
+                        gearPreparation = withContext(Dispatchers.IO) {
+                            gearPreparationStore.setState(plan.id, item.id, updatedState, expectedState).getOrThrow()
+                        }
+                        gearPreparationError = null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        when (val fresh = withContext(Dispatchers.IO) { gearPreparationStore.load() }) {
+                            is PlannerGearPreparationLoadResult.Success -> gearPreparation = fresh.states
+                            is PlannerGearPreparationLoadResult.Failure -> gearPreparationError = fresh.message
+                        }
+                        throw failure
+                    }
+                })
             }
         )
     }
@@ -619,7 +629,7 @@ fun PlannerScreen(
     }
     checklistEditor?.let { entry ->
         ChecklistEntryDialog(entry, entry.kind, onDismiss = { checklistEditor = null }) { title ->
-            mutate({ repository.updateChecklistEntry(selectedPlanId ?: error("План не выбран."), entry.id, title, entry.isCompleted).getOrThrow() }) { checklistEditor = null }
+            mutate({ repository.renameChecklistEntry(selectedPlanId ?: error("План не выбран."), entry.id, title).getOrThrow() }) { checklistEditor = null }
         }
     }
     deletingChecklistEntry?.let { entry ->
@@ -779,7 +789,7 @@ private fun PlannerPlanDetailsDialog(
     onToggleEntry: (PlannerChecklistEntry, Boolean) -> Unit,
     onEditEntry: (PlannerChecklistEntry) -> Unit,
     onDeleteEntry: (PlannerChecklistEntry) -> Unit,
-    onGearPreparation: (ru.dikora.app.data.gear.GearItem, PlannerGearPreparationState) -> Unit
+    onGearPreparation: (ru.dikora.app.data.gear.GearItem, PlannerGearPreparationState, PlannerGearPreparationState) -> Unit
 ) {
     var showStatusMenu by remember { mutableStateOf(false) }
     var onlyUnfinishedChecklist by remember(plan.id) { mutableStateOf(false) }
@@ -960,9 +970,9 @@ private fun PlannerPlanDetailsDialog(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(
                                     checked = included,
-                                    enabled = !inSelectedKit,
+                                    enabled = !inSelectedKit && !mutationInProgress && preparationError == null,
                                     onCheckedChange = { selected ->
-                                        onGearPreparation(item, state.copy(isSelected = selected, isPacked = if (selected) state.isPacked else false, isChecked = if (selected) state.isChecked else false))
+                                        onGearPreparation(item, state, state.copy(isSelected = selected, isPacked = if (selected) state.isPacked else false, isChecked = if (selected) state.isChecked else false))
                                     }
                                 )
                                 Column {
@@ -973,11 +983,11 @@ private fun PlannerPlanDetailsDialog(
                             if (included) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(checked = state.isPacked, onCheckedChange = { onGearPreparation(item, state.copy(isSelected = state.isSelected || !inSelectedKit, isPacked = it)) })
+                                        Checkbox(checked = state.isPacked, enabled = !mutationInProgress && preparationError == null, onCheckedChange = { onGearPreparation(item, state, state.copy(isSelected = state.isSelected || !inSelectedKit, isPacked = it)) })
                                         Text("Взято", style = MaterialTheme.typography.labelSmall)
                                     }
                                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(checked = state.isChecked, onCheckedChange = { onGearPreparation(item, state.copy(isSelected = state.isSelected || !inSelectedKit, isChecked = it)) })
+                                        Checkbox(checked = state.isChecked, enabled = !mutationInProgress && preparationError == null, onCheckedChange = { onGearPreparation(item, state, state.copy(isSelected = state.isSelected || !inSelectedKit, isChecked = it)) })
                                         Text("Проверено", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -1243,6 +1253,7 @@ private fun PlannerPlanEditorDialog(
     onDismiss: () -> Unit,
     onSave: (PlannerPlanDraft) -> Unit
 ) {
+    val expectedUpdatedAt = rememberSaveable(initial?.id) { initial?.updatedAt ?: 0L }.takeIf { it > 0L }
     val fields = rememberPlannerPlanEditorFields(initial, initialStatus)
     var title by fields.title
     var type by fields.type
@@ -1355,7 +1366,8 @@ private fun PlannerPlanEditorDialog(
                     id = initial?.id, title = title, type = type, startsAt = startsAt,
                     durationMinutes = minutes, placeId = placeId,
                     notes = notes, goals = goals, status = status, gearKitIds = selectedKitIds.toSet(),
-                    checklist = initial?.checklist ?: selectedTemplate?.newChecklist().orEmpty()
+                    checklist = initial?.checklist ?: selectedTemplate?.newChecklist().orEmpty(),
+                    expectedUpdatedAt = expectedUpdatedAt
                 ))
             }) { Text("Сохранить") }
         },

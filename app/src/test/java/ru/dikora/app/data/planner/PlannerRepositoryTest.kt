@@ -53,6 +53,28 @@ class PlannerRepositoryTest {
     }
 
     @Test
+    fun stalePlanDraftCannotOverwriteNewChecklistOrStatus() = runBlocking {
+        val original = repository.save(draft("Поход")).getOrThrow()
+        val withTask = repository.addChecklistEntry(original.id, "Аптечка", PlannerChecklistKind.REQUIRED_ITEM).getOrThrow()
+        val latest = repository.setStatus(withTask.id, PlannerStatus.PREPARING).getOrThrow()
+        val stale = draft("Старое название", id = original.id).copy(expectedUpdatedAt = original.updatedAt)
+        assertTrue(repository.save(stale).isFailure)
+        assertEquals(latest, (repository.load() as PlannerLoadResult.Success).plans.single())
+    }
+
+    @Test
+    fun checklistRenameKeepsCurrentCompletionAndNoOpKeepsVersion() = runBlocking {
+        val original = repository.save(draft("Поход")).getOrThrow()
+        val withTask = repository.addChecklistEntry(original.id, "Аптечка", PlannerChecklistKind.REQUIRED_ITEM).getOrThrow()
+        val task = withTask.checklist.single()
+        repository.setChecklistCompleted(original.id, task.id, true).getOrThrow()
+        val renamed = repository.renameChecklistEntry(original.id, task.id, "Аптечка проверена").getOrThrow()
+        assertTrue(renamed.checklist.single().isCompleted)
+        assertEquals("Аптечка проверена", renamed.checklist.single().title)
+        assertEquals(renamed, repository.setChecklistCompleted(original.id, task.id, true).getOrThrow())
+    }
+
+    @Test
     fun planCrudKeepsStableIdAndCreationTime_andSurvivesStorageReopen() = runBlocking {
         val created = repository.save(draft("На озеро")).getOrThrow()
         val reopened = PlannerRepository(SharedPreferencesPlannerStorage(context))
