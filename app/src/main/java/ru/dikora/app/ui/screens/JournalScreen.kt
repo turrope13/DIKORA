@@ -278,6 +278,7 @@ fun JournalScreen(
     var customStartDate by remember { mutableStateOf<LocalDate?>(null) }
     var customEndDate by remember { mutableStateOf<LocalDate?>(null) }
     var plannerLaunchForForm by rememberSaveable(stateSaver = PlannerJournalLaunchSaver) { mutableStateOf<PlannerJournalLaunch?>(null) }
+    var startOutingSaving by remember { mutableStateOf(false) }
     var showStartForm by remember { mutableStateOf(plannerLaunchForForm != null) }
     var showKnowledgeReference by remember { mutableStateOf(false) }
     var startPlaceForForm by remember { mutableStateOf<PlaceEntry?>(null) }
@@ -426,15 +427,31 @@ fun JournalScreen(
             knowledgeReferenceOpen = showKnowledgeReference,
             onOpenKnowledge = { showKnowledgeReference = true },
             onDismiss = { showStartForm = false; plannerLaunchForForm = null; startPlaceForForm = null },
+            saving = startOutingSaving,
             onSave = { values ->
-                perform({
-                    val outing = repository.startOuting(values.kind, values.title, values.startedAt, values.place, values.note, values.savedPlaceId)
-                    plannerLaunchForForm?.let { launch ->
-                        val linked = onPlannerOutingCreated(launch.planId, outing.id)
-                        if (linked.isFailure) snackbar.showSnackbar("Выезд создан, но связь с планом не сохранилась: ${linked.exceptionOrNull()?.message ?: "ошибка записи"}")
+                if (!startOutingSaving) {
+                    startOutingSaving = true
+                    val launch = plannerLaunchForForm
+                    scope.launch {
+                        try {
+                            val outing = repository.startOuting(values.kind, values.title, values.startedAt, values.place, values.note, values.savedPlaceId)
+                            selectedOutingId = outing.id
+                            showStartForm = false
+                            plannerLaunchForForm = null
+                            startPlaceForForm = null
+                            launch?.let {
+                                val linked = onPlannerOutingCreated(it.planId, outing.id)
+                                if (linked.isFailure) snackbar.showSnackbar("Выезд создан, но связь с планом не сохранилась: ${linked.exceptionOrNull()?.message ?: "ошибка записи"}")
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            snackbar.showSnackbar(error.message ?: "Не удалось сохранить изменения.")
+                        } finally {
+                            startOutingSaving = false
+                        }
                     }
-                    selectedOutingId = outing.id
-                }) { showStartForm = false; plannerLaunchForForm = null; startPlaceForForm = null }
+                }
             }
         )
     }
@@ -1730,6 +1747,7 @@ private fun OutingFormDialog(
     onDismiss: () -> Unit,
     onSave: (OutingFormValues) -> Unit,
     onAutoSave: ((OutingFormValues) -> Unit)? = null,
+    saving: Boolean = false,
     knowledgeAvailable: Boolean = false,
     knowledgeReferenceOpen: Boolean = false,
     onOpenKnowledge: () -> Unit = {}
@@ -1763,7 +1781,7 @@ private fun OutingFormDialog(
     }
 
     if (!knowledgeReferenceOpen) AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(if (initial == null) "Начать выезд" else "Редактировать выезд", fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1824,8 +1842,8 @@ private fun OutingFormDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { if (title.isNotBlank()) onSave(currentValues()) }, enabled = title.isNotBlank()) { Text("Сохранить") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        confirmButton = { TextButton(onClick = { if (!saving && title.isNotBlank()) onSave(currentValues()) }, enabled = !saving && title.isNotBlank()) { Text(if (saving) "Сохранение…" else "Сохранить") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Отмена") } }
     )
 
     if (showDatePicker) {
