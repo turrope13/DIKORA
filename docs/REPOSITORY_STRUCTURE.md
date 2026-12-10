@@ -17,3 +17,6 @@ At commit 8a9f48d: 501 tracked files, including 271 under app and 195 under docs
 
 ## Cleanup policy
 Keep production code, resources, migrations, tests, licenses and release evidence. Before deleting or moving files, verify references, build inputs and external CI usage. Preserve historical evidence in Git history or an explicitly labelled archive. Do not delete backup implementation merely because its name contains backup. GitHub Actions is the primary validation path for cycle 007. No external CI service is disabled by this document.
+
+## Completed cleanup — cycle 007
+The two historical source transfer manifests were moved from the repository root to `docs/archive/stage-074/`. Both archived blobs were verified against the originals before removal. External references to the former paths have not been verified.
