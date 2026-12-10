@@ -522,9 +522,11 @@ fun HomeScreen(
                     incompletePreparationPlans.size.takeIf { plannerResult is PlannerLoadResult.Success && preparationStates != null && gear != null },
                     inventory?.repairItems?.size, inventory?.wornItems?.size
                 )
+                var showAllTasks by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 SectionHeading("Список действий", "Автоматически по локальным записям")
+                val visibleTasks = if (showAllTasks) tasks else tasks.take(3)
                 if (tasks.isEmpty()) Text("По проверенным показателям задач нет.")
-                tasks.forEach { task ->
+                visibleTasks.forEach { task ->
                     val (label, action) = when (task.kind) {
                         SmartTaskKind.RETURN_CHECK -> "Проверить возвращение" to onOpenSafety
                         SmartTaskKind.SAFETY_UNAVAILABLE -> "Проверить доступность SAFETY" to onOpenSafety
@@ -540,6 +542,12 @@ fun HomeScreen(
                         Text(label + (task.count?.let { " · $it" } ?: ""))
                     }
                 }
+                if (tasks.size > 3) {
+                    TextButton(onClick = { showAllTasks = !showAllTasks }) {
+                        Text(if (showAllTasks) "Свернуть список" else "Все действия (${tasks.size})")
+                    }
+                }
+                var showRecommendations by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 SectionHeading("Рекомендации по ситуации")
                 Text(when (contextTools.mode) {
                     ru.dikora.app.data.core.WorkspaceMode.SAFETY_REVIEW -> "Проверь контрольные сроки и доступность SAFETY"
@@ -549,7 +557,13 @@ fun HomeScreen(
                     ru.dikora.app.data.core.WorkspaceMode.EXPLORE -> "Исследуй места и материалы"
                     ru.dikora.app.data.core.WorkspaceMode.UNKNOWN -> "Недостаточно данных для рекомендаций"
                 }, style = MaterialTheme.typography.bodyMedium)
-                contextTools.shortcuts.forEach { shortcut ->
+                val urgentContext = contextTools.mode == ru.dikora.app.data.core.WorkspaceMode.SAFETY_REVIEW
+                if (!urgentContext && contextTools.shortcuts.isNotEmpty()) {
+                    TextButton(onClick = { showRecommendations = !showRecommendations }) {
+                        Text(if (showRecommendations) "Скрыть инструменты" else "Показать инструменты")
+                    }
+                }
+                if (showRecommendations || urgentContext) contextTools.shortcuts.forEach { shortcut ->
                     OutlinedButton(onClick = {
                         when (shortcut) {
                             WorkspaceShortcut.SAFETY -> onOpenSafety()
