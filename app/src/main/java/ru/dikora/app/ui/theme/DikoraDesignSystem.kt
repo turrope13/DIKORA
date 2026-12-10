@@ -222,7 +222,7 @@ fun DikoraInputField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().heightIn(min = DikoraTokens.controlHeight),
         enabled = enabled,
         singleLine = singleLine,
         minLines = minLines,
@@ -230,7 +230,11 @@ fun DikoraInputField(
         keyboardOptions = keyboardOptions,
         leadingIcon = leadingIcon,
         label = { Text(label) },
-        shape = DikoraTokens.controlRadius
+        shape = DikoraTokens.controlRadius,
+        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+        )
     )
 }
 
