@@ -26,6 +26,8 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf<SavedRoute?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<SavedRoute?>(null) }
+    var placeQuery by remember { mutableStateOf("") }
     LaunchedEffect(store) {
         withContext(Dispatchers.IO) { store.load() }.fold({ routes = it }, { error = it.message ?: "Ошибка чтения" })
     }
@@ -36,7 +38,10 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
             if (current == null) {
                 if (routes == null && error == null) CircularProgressIndicator()
                 routes.orEmpty().forEach { route ->
-                    TextButton(onClick = { draft = route; error = null }, enabled = !busy) { Text(route.title) }
+                    Row {
+                        TextButton(onClick = { draft = route; error = null }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(route.title) }
+                        TextButton(onClick = { pendingDelete = route }, enabled = !busy) { Text("Удалить") }
+                    }
                 }
                 Button(onClick = { draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList()) }, enabled = routes != null && !busy) { Text("Новый маршрут") }
             } else {
@@ -44,6 +49,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                 Row { Checkbox(current.returnToStart, { draft = current.copy(returnToStart = it) }, enabled = !busy); Text("Вернуться к старту", Modifier.padding(top = 12.dp)) }
                 val geometry = current.geometry()
                 Text(geometry.completeMeters?.let { String.format(Locale.ROOT, "%.2f км по прямой", it / 1000) } ?: "Полная длина пока неизвестна")
+                RoutePreview(current)
                 current.stops.forEachIndexed { index, stop ->
                     Text("${index + 1}. ${stop.title}")
                     Row {
@@ -53,7 +59,8 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                     }
                 }
                 Text("Добавить сохранённое место")
-                places.forEach { place ->
+                OutlinedTextField(placeQuery, { placeQuery = it }, label = { Text("Поиск места") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                places.filter { it.name.contains(placeQuery.trim(), ignoreCase = true) }.take(50).forEach { place ->
                     TextButton(enabled = !busy && current.stops.size < 500, onClick = {
                         val lat = place.latitude
                         val lon = place.longitude
@@ -77,4 +84,20 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
             }
         }) { Text("Сохранить") }
     }, dismissButton = { TextButton(enabled = !busy, onClick = { if (draft != null) draft = null else onDismiss() }) { Text(if (draft != null) "Отмена" else "Закрыть") } })
+    pendingDelete?.let { route ->
+        AlertDialog(onDismissRequest = { if (!busy) pendingDelete = null }, title = { Text("Удалить маршрут?") },
+            text = { Text(route.title + " · сохранённые места MAP не удаляются.") },
+            confirmButton = { TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        routes = withContext(Dispatchers.IO) { store.delete(route.id).getOrThrow(); store.load().getOrThrow() }
+                        pendingDelete = null; error = null
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { error = e.message ?: "Ошибка удаления"; pendingDelete = null }
+                    finally { busy = false }
+                }
+            }) { Text("Удалить") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { pendingDelete = null }) { Text("Отмена") } })
+    }
 }
