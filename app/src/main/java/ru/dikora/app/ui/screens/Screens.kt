@@ -6,6 +6,7 @@ import ru.dikora.app.ui.theme.DikoraPalette
 import ru.dikora.app.ui.theme.DikoraPrimaryButton
 import ru.dikora.app.ui.theme.DikoraCard
 import ru.dikora.app.ui.theme.DikoraClickableCard
+import ru.dikora.app.data.core.SmartTaskKind
 import ru.dikora.app.data.core.WorkspaceShortcut
 import ru.dikora.app.ui.theme.DikoraSectionHeading
 import ru.dikora.app.ui.theme.DikoraEmptyState
@@ -514,6 +515,31 @@ fun HomeScreen(
                     plannerResult is PlannerLoadResult.Success, upcomingPlan != null || todayPlans.isNotEmpty(),
                     incompletePreparationPlans.isNotEmpty()
                 )
+                val inventory = remember(gear) { gear?.let { ru.dikora.app.data.gear.analyzeGearInventory(it) } }
+                val tasks = ru.dikora.app.data.core.smartTasks(
+                    overduePlans?.size,
+                    activeOutingIds.size.takeIf { journalFlowLoaded && journalFlowError == null },
+                    incompletePreparationPlans.size.takeIf { plannerResult is PlannerLoadResult.Success && preparationStates != null && gear != null },
+                    inventory?.repairItems?.size, inventory?.wornItems?.size
+                )
+                SectionHeading("Список действий", "Автоматически по локальным записям")
+                if (tasks.isEmpty()) Text("По проверенным показателям задач нет.")
+                tasks.forEach { task ->
+                    val (label, action) = when (task.kind) {
+                        SmartTaskKind.RETURN_CHECK -> "Проверить возвращение" to onOpenSafety
+                        SmartTaskKind.SAFETY_UNAVAILABLE -> "Проверить доступность SAFETY" to onOpenSafety
+                        SmartTaskKind.JOURNAL_UNAVAILABLE -> "Проверить дневник" to { onNavigate(AppTab.DIARY) }
+                        SmartTaskKind.ACTIVE_OUTINGS -> "Незавершённые выезды" to { onNavigate(AppTab.DIARY) }
+                        SmartTaskKind.PREPARATION -> "Завершить подготовку" to { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }
+                        SmartTaskKind.PREPARATION_UNAVAILABLE -> "Проверить данные подготовки" to { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }
+                        SmartTaskKind.GEAR_REPAIR -> "Снаряжение требует ремонта" to onOpenGear
+                        SmartTaskKind.GEAR_WORN -> "Проверить изношенное снаряжение" to onOpenGear
+                        SmartTaskKind.GEAR_UNAVAILABLE -> "Проверить доступность GEAR" to onOpenGear
+                    }
+                    OutlinedButton(onClick = action, modifier = Modifier.fillMaxWidth()) {
+                        Text(label + (task.count?.let { " · $it" } ?: ""))
+                    }
+                }
                 SectionHeading("Рекомендации по ситуации")
                 Text(when (contextTools.mode) {
                     ru.dikora.app.data.core.WorkspaceMode.SAFETY_REVIEW -> "Проверь контрольные сроки и доступность SAFETY"
