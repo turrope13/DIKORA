@@ -177,6 +177,7 @@ jobs:
           fi
 
       - name: Parse and Report Android Lint Results
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -229,6 +230,7 @@ jobs:
           PY
 
       - name: Confirm ZERO APK or AAB files created
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           echo "=== Verifying that NO APK or AAB was packaged ==="
