@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.size
@@ -96,8 +97,9 @@ fun AiAssistantScreen(
     val conversationListState = rememberLazyListState()
     var snapshot by remember { mutableStateOf<ru.dikora.app.data.ai.AiSnapshot?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var selectedConversationId by remember { mutableStateOf<String?>(null) }
-    var question by remember { mutableStateOf("") }
+    var selectedConversationId by rememberSaveable(launchContext) { mutableStateOf<String?>(null) }
+    var conversationSelectionInitialized by rememberSaveable(launchContext) { mutableStateOf(false) }
+    var question by rememberSaveable(launchContext) { mutableStateOf("") }
     var selectedMode by remember { mutableStateOf(AiMode.LOCAL) }
     var processing by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
@@ -124,10 +126,11 @@ fun AiAssistantScreen(
         }
     }
 
-    LaunchedEffect(launchContext) {
-        if (launchContext.module != null || launchContext.recordId != null) {
+    LaunchedEffect(launchContext, initialQuestion) {
+        if (initialQuestion != null) {
             selectedConversationId = null
-            question = initialQuestion.orEmpty()
+            conversationSelectionInitialized = true
+            question = initialQuestion.take(AiRepository.MAX_USER_MESSAGE_LENGTH)
             showHistory = false
             onInitialQuestionConsumed()
         }
@@ -137,7 +140,14 @@ fun AiAssistantScreen(
             is AiLoadResult.Success -> {
                 snapshot = result.snapshot
                 selectedMode = result.snapshot.preferences.mode
-                selectedConversationId = if (launchContext.module != null || launchContext.recordId != null) null else result.snapshot.conversations.firstOrNull()?.id
+                if (!conversationSelectionInitialized) {
+                    if (launchContext.module == null && launchContext.recordId == null) {
+                        selectedConversationId = result.snapshot.conversations.firstOrNull()?.id
+                    }
+                    conversationSelectionInitialized = true
+                } else if (result.snapshot.conversations.none { it.id == selectedConversationId }) {
+                    selectedConversationId = null
+                }
                 val insightResult = withContext(Dispatchers.IO) { repository.loadInsights() }
                 insights = insightResult.first
                 insightWarnings = insightResult.second
