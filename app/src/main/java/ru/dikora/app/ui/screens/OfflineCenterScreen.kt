@@ -19,7 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
@@ -323,7 +323,7 @@ internal fun OfflineCenterScreen(
                     Text(if (data.activeOutingId != null) "  Продолжить сохранённый выезд" else "  Открыть JOURNAL")
                 }
                 OutlinedButton(onClick = { onOpenModule(ControlCenterModule.KNOWLEDGE, null) }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.MenuBook, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null)
                     Text("  Открыть офлайн-библиотеку")
                 }
             }
