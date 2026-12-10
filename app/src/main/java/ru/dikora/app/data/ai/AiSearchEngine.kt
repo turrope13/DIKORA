@@ -56,21 +56,21 @@ object AiSynonymDict {
  */
 object AiFuzzyMatcher {
     fun distance(s1: String, s2: String): Int {
-        val dp = Array(s1.length + 1) { IntArray(s2.length + 1) }
-        for (i in 0..s1.length) dp[i][0] = i
-        for (j in 0..s2.length) dp[0][j] = j
-
-        for (i in 1..s1.length) {
-            for (j in 1..s2.length) {
-                val cost = if (s1[i - 1] == s2[j - 1]) 0 else 1
-                dp[i][j] = minOf(
-                    dp[i - 1][j] + 1,        // deletion
-                    dp[i][j - 1] + 1,        // insertion
-                    dp[i - 1][j - 1] + cost  // substitution
-                )
+        val shorter = if (s1.length <= s2.length) s1 else s2
+        val longer = if (s1.length <= s2.length) s2 else s1
+        var previous = IntArray(shorter.length + 1) { it }
+        var current = IntArray(shorter.length + 1)
+        for (i in 1..longer.length) {
+            current[0] = i
+            for (j in 1..shorter.length) {
+                val cost = if (longer[i - 1] == shorter[j - 1]) 0 else 1
+                current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
             }
+            val swap = previous
+            previous = current
+            current = swap
         }
-        return dp[s1.length][s2.length]
+        return previous[shorter.length]
     }
 
     /**
@@ -189,6 +189,9 @@ class MultiDomainSearchEngine {
                     }
                 }
             }
+
+            // Ranking boosts must not introduce records without a query match.
+            if (score <= 0f) continue
 
             // 6. Seasonality Boost
             if (seasonConstraint != null) {
