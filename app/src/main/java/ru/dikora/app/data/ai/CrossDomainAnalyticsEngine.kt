@@ -17,7 +17,8 @@ data class OutingSummary(
     val weatherPressure: Float?,
     val weatherTemp: Float?,
     val weatherWind: Float?,
-    val placeId: String?
+    val placeId: String?,
+    val hasRecordedCatch: Boolean = catchCount > 0
 )
 
 data class SpeciesStat(
@@ -81,13 +82,15 @@ class CrossDomainAnalyticsEngine {
 
             val speciesList = mutableListOf<String>()
             var catchCount = 0
+            var hasRecordedCatch = false
             relEvents.forEach { ev ->
                 val sp = ev.fields["fishSpecies"].orEmpty().ifBlank { ev.fields["animalSpecies"].orEmpty() }
-                val cnt = recordedFishCount(ev.fields)
-                if (sp.isNotBlank()) {
-                    speciesList += sp
-                    catchCount += cnt
+                val cnt = explicitFishCount(ev.fields)
+                if (cnt != null) {
+                    hasRecordedCatch = true
+                    catchCount = (catchCount.toLong() + cnt).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 }
+                if (sp.isNotBlank()) speciesList += sp
             }
 
             val gearStr = out.fields["gear"].orEmpty()
@@ -107,7 +110,8 @@ class CrossDomainAnalyticsEngine {
                 weatherPressure = relWeather?.fields["pressureHpa"]?.toFloatOrNull()?.takeIf { it.isFinite() },
                 weatherTemp = relWeather?.fields["temperatureC"]?.toFloatOrNull()?.takeIf { it.isFinite() },
                 weatherWind = relWeather?.fields["windMps"]?.toFloatOrNull()?.takeIf { it.isFinite() },
-                placeId = out.fields["mapPlaceId"]
+                placeId = out.fields["mapPlaceId"],
+                hasRecordedCatch = hasRecordedCatch
             )
         }
     }
@@ -184,7 +188,8 @@ class CrossDomainAnalyticsEngine {
         val date2 = if (out2.startedAt > 0) df.format(Date(out2.startedAt)) else "не указана"
 
         points += "Дата: '${out1.title}' ($date1) vs '${out2.title}' ($date2)"
-        points += "Результат: ${out1.catchCount} экз. (${out1.species.joinToString().ifBlank { "нет улова" }}) vs ${out2.catchCount} экз. (${out2.species.joinToString().ifBlank { "нет улова" }})"
+        fun resultLabel(out: OutingSummary): String = if (out.hasRecordedCatch) "${out.catchCount} экз." else "количество не указано"
+        points += "Результат: ${resultLabel(out1)} vs ${resultLabel(out2)}"
 
         if (out1.weatherPressure != null && out2.weatherPressure != null) {
             val diff = out1.weatherPressure - out2.weatherPressure
@@ -209,7 +214,7 @@ class CrossDomainAnalyticsEngine {
             points += "Отличия по снаряжению: [${out1.title}: ${unique1.joinToString().ifBlank { "—" }}] vs [${out2.title}: ${unique2.joinToString().ifBlank { "—" }}]"
         }
 
-        if (out1.catchCount != out2.catchCount) {
+        if (out1.hasRecordedCatch && out2.hasRecordedCatch && out1.catchCount != out2.catchCount) {
             val moreSuccessful = if (out1.catchCount > out2.catchCount) out1 else out2
             hypotheses += "В более результативном выезде '${moreSuccessful.title}' зафиксирован улов ${moreSuccessful.catchCount} экз. Обратите внимание на выбранную тактику и снасти."
         }
@@ -263,16 +268,18 @@ class CrossDomainAnalyticsEngine {
 
         val speciesMap = mutableMapOf<String, Pair<Int, MutableSet<String>>>() // species -> (count, outingIds)
         var totalCatches = 0
+        val outingIds = outings.mapTo(hashSetOf()) { it.id }
 
         eventRecords.forEach { ev ->
             val sp = ev.fields["fishSpecies"].orEmpty().ifBlank { ev.fields["animalSpecies"].orEmpty() }
             val cnt = recordedFishCount(ev.fields)
             val outingId = ev.fields["outingId"].orEmpty().ifBlank { ev.id }
+            if (outingId !in outingIds) return@forEach
+            totalCatches = (totalCatches.toLong() + cnt).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
             if (sp.isNotBlank()) {
                 val current = speciesMap.getOrPut(sp) { 0 to mutableSetOf() }
                 current.second.add(outingId)
-                speciesMap[sp] = (current.first + cnt) to current.second
-                totalCatches += cnt
+                speciesMap[sp] = (current.first.toLong() + cnt).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() to current.second
             }
         }
 
@@ -340,4 +347,7 @@ class CrossDomainAnalyticsEngine {
 }
 
 internal fun recordedFishCount(fields: Map<String, String>): Int =
-    if (fields["eventType"] == "FISHING_RESULT") fields["fishCount"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0 else 0
+    explicitFishCount(fields) ?: 0
+
+internal fun explicitFishCount(fields: Map<String, String>): Int? =
+    if (fields["eventType"] == "FISHING_RESULT") fields["fishCount"]?.toIntOrNull()?.takeIf { it >= 0 } else null
