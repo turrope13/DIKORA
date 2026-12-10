@@ -183,6 +183,15 @@ internal fun PersonalControlCenterScreen(
                         }
                         Text("С ${days.first()} по $today · верхнее число — день месяца, нижнее — число начатых выездов.", style = MaterialTheme.typography.bodySmall)
                     }
+                    val milestones = remember(stats) { ru.dikora.app.data.journal.journalMilestones(stats) }
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Личные достижения · ${milestones.count { it.achieved }} из ${milestones.size}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        milestones.forEach { entry ->
+                            Text("${entry.milestone.label} · ${entry.count.coerceAtMost(entry.milestone.target)}/${entry.milestone.target}", style = MaterialTheme.typography.bodyMedium)
+                            androidx.compose.material3.LinearProgressIndicator(progress = { entry.fraction }, modifier = Modifier.fillMaxWidth())
+                        }
+                        Text("По текущей истории дневника; удаление записей меняет показатели.", style = MaterialTheme.typography.bodySmall)
+                    }
                     val unfinished = snapshot.count { it.status == ru.dikora.app.data.journal.OutingStatus.ACTIVE || it.status == ru.dikora.app.data.journal.OutingStatus.PAUSED }
                     if (unfinished > 0) {
                         CenterRow("Незавершённые выезды", unfinished.toString(), "Проверь журнал перед началом новой поездки")
