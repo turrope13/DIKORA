@@ -35,16 +35,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Place
-import androidx.compose.material.icons.rounded.EventNote
+import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Inventory2
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 
 internal enum class ControlCenterModule(val title: String, val description: String, val icon: ImageVector) {
-    JOURNAL("JOURNAL", "Личный дневник выездов и событий", Icons.Rounded.EventNote),
+    JOURNAL("JOURNAL", "Личный дневник выездов и событий", Icons.AutoMirrored.Rounded.EventNote),
     MAP("MAP", "Сохранённые места и их личные заметки", Icons.Rounded.Place),
     GEAR("GEAR", "Снаряжение и комплекты", Icons.Rounded.Inventory2),
     PLANNER("PLANNER", "Планы поездок и подготовка", Icons.Rounded.Timeline),
-    KNOWLEDGE("KNOWLEDGE", "Материалы и личные отметки", Icons.Rounded.MenuBook),
+    KNOWLEDGE("KNOWLEDGE", "Материалы и личные отметки", Icons.AutoMirrored.Rounded.MenuBook),
     WEATHER("WEATHER", "Личные наблюдения и прогнозы", Icons.Rounded.WbSunny),
     SAFETY("SAFETY", "Планы безопасности и чек-листы", Icons.Rounded.Shield),
     COMMUNITY("COMMUNITY", "Локальные черновики и подготовка публикаций", Icons.Rounded.Favorite),
