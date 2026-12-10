@@ -461,7 +461,7 @@ fun KnowledgeScreen(
         materialTypeFilter != null || sourceStatusFilter != null || selectedRegion != null || withPhoto || showArchive || regionQuery.isNotBlank() || seasonQuery.isNotBlank()
     val sectionEntries = remember(allEntries, selectedSection, query.isNotBlank(), showArchive, favoritesOnly, recentOnly, offlineOnly) {
         val scope = if (query.isNotBlank()) allEntries else selectedSection?.let { allEntries.forBrowseSection(it) } ?: allEntries
-        scope.filter { if (showArchive) it.article.isArchived || it.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN else favoritesOnly || recentOnly || offlineOnly || (!it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN) }
+        scope.filter { if (showArchive) it.article.isArchived || it.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN else favoritesOnly || recentOnly || (!it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN) }
     }
     val searchKey = remember(sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter, selectedRegion, withPhoto) { Any() }
     val searchResult by produceState<Pair<Any, List<KnowledgeEntry>>?>(null, searchKey) {
@@ -838,6 +838,18 @@ fun KnowledgeScreen(
                         }
                     }
                     TextButton(onClick = { identifierOpen = true }) { Text("Определитель по признакам") }
+                    Text("ПОДГОТОВКА К ВЫЕЗДУ", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    val fieldSections = listOf(KnowledgeBrowseSection.FISHING_PRACTICE, KnowledgeBrowseSection.HUNTING_PRACTICE, KnowledgeBrowseSection.SAFETY, KnowledgeBrowseSection.GEAR, KnowledgeBrowseSection.SEASONAL)
+                    fieldSections.forEach { section ->
+                        val count = allEntries.forBrowseSection(section).count { !it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN && it.article.isOfflineAvailable }
+                        Card(onClick = { selectedSection = section; offlineOnly = true }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(section.title, fontWeight = FontWeight.SemiBold)
+                                Text("Доступно офлайн: $count", style = MaterialTheme.typography.bodySmall)
+                                Text(section.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
                     Text("РАЗДЕЛЫ", modifier = Modifier.padding(top = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     Text(
                         "Подборки могут пересекаться: статья может встретиться в нескольких разделах, но остаётся одной записью.",
@@ -851,7 +863,7 @@ fun KnowledgeScreen(
                         KnowledgeBrowseSection.entries.chunked(columns).forEach { sections ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 sections.forEach { section ->
-                                    val activeEntries = allEntries.forBrowseSection(section).filterNot { it.article.isArchived }
+                                    val activeEntries = allEntries.forBrowseSection(section).filterNot { it.article.isArchived || it.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN }
                                     val cover = activeEntries.firstOrNull { !it.article.imageAssetPath.isNullOrBlank() }?.article
                                     Card(
                                         onClick = { selectedSection = section },
