@@ -53,7 +53,9 @@ object PlaceOverlayProvider {
         require(thresholdDegrees.isFinite() && thresholdDegrees in 0.0..180.0)
         if (points.isEmpty()) return emptyList()
         val clusters = mutableListOf<MapPlaceCluster>()
-        val unassigned = java.util.LinkedList(points)
+        val unassigned = java.util.LinkedList(points.filter {
+            CoordinateValidator.isValid(it.coordinates.latitude, it.coordinates.longitude)
+        })
 
         while (unassigned.isNotEmpty()) {
             val leader = unassigned.removeFirst()
@@ -110,7 +112,7 @@ object PlaceOverlayProvider {
             !CoordinateValidator.isValid(to.latitude, to.longitude)) return Double.NaN
         val r = 6371000.0 // Earth mean radius in meters
         val dLat = Math.toRadians(to.latitude - from.latitude)
-        val dLon = Math.toRadians(to.longitude - from.longitude)
+        val dLon = Math.toRadians(wrappedLongitudeDelta(to.longitude - from.longitude))
         val lat1 = Math.toRadians(from.latitude)
         val lat2 = Math.toRadians(to.latitude)
         val a = sin(dLat / 2).pow(2) + cos(lat1) * cos(lat2) * sin(dLon / 2).pow(2)
