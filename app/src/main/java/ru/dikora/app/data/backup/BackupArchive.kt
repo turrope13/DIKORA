@@ -980,7 +980,7 @@ class BackupArchiveManager(private val context: Context) {
                             }
                         }
                     }
-                    vpEditor.commit()
+                    vpEditor.commitRestoreSetting(warnings, "режим карты")
                 }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления мест: ${e.message}")
@@ -1072,7 +1072,7 @@ class BackupArchiveManager(private val context: Context) {
                             }
                             mEditor.putString("events_v1", existing.toString())
                         }
-                        mEditor.commit()
+                        mEditor.commitRestoreSetting(warnings, "история обслуживания")
                     }
                 }
 
@@ -1089,7 +1089,7 @@ class BackupArchiveManager(private val context: Context) {
                         for (i in 0 until incomingFavs.length()) existingSet.add(incomingFavs.optString(i))
                         gEditor.putString("favorite_item_ids_v1", JSONArray(existingSet.toList()).toString())
                     }
-                    gEditor.commit()
+                    gEditor.commitRestoreSetting(warnings, "избранное снаряжение")
                 }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления снаряжения: ${e.message}")
@@ -1168,7 +1168,7 @@ class BackupArchiveManager(private val context: Context) {
                         for (i in 0 until incomingFavs.length()) existingSet.add(incomingFavs.optString(i))
                         pfEditor.putString("favorite_plan_ids_v1", JSONArray(existingSet.toList()).toString())
                     }
-                    pfEditor.commit()
+                    pfEditor.commitRestoreSetting(warnings, "избранные планы")
                 }
 
                 val prepVal = planObj.optJSONObject("stores")?.optJSONObject("dikora_planner_gear_prep")?.optJSONObject("item_states_v1")?.optString("value")
@@ -1187,7 +1187,7 @@ class BackupArchiveManager(private val context: Context) {
                         }
                         prepEditor.putString("item_states_v1", existingPrep.toString())
                     }
-                    prepEditor.commit()
+                    prepEditor.commitRestoreSetting(warnings, "подготовка планов")
                 }
 
                 val tripLinksVal = planObj.optJSONObject("stores")?.optJSONObject("dikora_planner_trip_links")?.optJSONObject("trip_links_v1")?.optString("value")
@@ -1209,7 +1209,7 @@ class BackupArchiveManager(private val context: Context) {
                         existingObj.put("links", existingArr)
                         tlEditor.putString("trip_links_v1", existingObj.toString())
                     }
-                    tlEditor.commit()
+                    tlEditor.commitRestoreSetting(warnings, "связи планов")
                 }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления планов: ${e.message}")
@@ -1301,7 +1301,7 @@ class BackupArchiveManager(private val context: Context) {
                         existingObj.put("outings", existingArr)
                         jgEditor.putString("outing_gear_v1", existingObj.toString())
                     }
-                    jgEditor.commit()
+                    jgEditor.commitRestoreSetting(warnings, "снаряжение выездов")
                 }
 
                 val favOutingVal = sidecars?.optJSONObject("dikora_journal_preferences")?.optJSONObject("favorite_outing_ids_v1")?.optString("value")
@@ -1317,7 +1317,7 @@ class BackupArchiveManager(private val context: Context) {
                         for (i in 0 until incomingFavs.length()) existingSet.add(incomingFavs.optString(i))
                         jpEditor.putString("favorite_outing_ids_v1", JSONArray(existingSet.toList()).toString())
                     }
-                    jpEditor.commit()
+                    jpEditor.commitRestoreSetting(warnings, "избранные выезды")
                 }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления дневника: ${e.message}")
@@ -1629,19 +1629,19 @@ class BackupArchiveManager(private val context: Context) {
                 val colVal = kObj.optJSONObject("stores")?.optJSONObject("dikora_knowledge_collections")?.optJSONObject("collections_v1")?.optString("value")
                 if (colVal != null && colVal.isNotBlank() && colVal != "null") {
                     val colPrefs = context.applicationContext.getSharedPreferences("dikora_knowledge_collections", Context.MODE_PRIVATE)
-                    colPrefs.edit().putString("collections_v1", colVal).commit()
+                    colPrefs.edit().putString("collections_v1", colVal).commitRestoreSetting(warnings, "коллекции знаний")
                 }
 
                 val searchVal = kObj.optJSONObject("stores")?.optJSONObject("dikora_knowledge_search")?.optJSONObject("queries_v1")?.optString("value")
                 if (searchVal != null && searchVal.isNotBlank() && searchVal != "null") {
                     val searchPrefs = context.applicationContext.getSharedPreferences("dikora_knowledge_search", Context.MODE_PRIVATE)
-                    searchPrefs.edit().putString("queries_v1", searchVal).commit()
+                    searchPrefs.edit().putString("queries_v1", searchVal).commitRestoreSetting(warnings, "история поиска знаний")
                 }
 
                 val readerScaleVal = kObj.optJSONObject("stores")?.optJSONObject("dikora_knowledge_preferences")?.optJSONObject("reader_text_scale_percent")?.optString("value")
                 if (readerScaleVal != null && readerScaleVal.isNotBlank() && readerScaleVal != "null") {
                     val kpPrefs = context.applicationContext.getSharedPreferences("dikora_knowledge_preferences", Context.MODE_PRIVATE)
-                    readerScaleVal.toIntOrNull()?.let { kpPrefs.edit().putInt("reader_text_scale_percent", it).commit() }
+                    readerScaleVal.toIntOrNull()?.let { kpPrefs.edit().putInt("reader_text_scale_percent", it).commitRestoreSetting(warnings, "масштаб текста") }
                 }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления знаний: ${e.message}")
@@ -1687,7 +1687,7 @@ class BackupArchiveManager(private val context: Context) {
                             link.placeId?.let { editor.putString("link_v1:${link.outingId}:pendingPlace", it) }
                         }
                     }
-                    editor.commit()
+                    editor.commitRestoreSetting(warnings, "связи выездов и мест")
                 }
             } catch (e: Exception) {
                 warnings.add("Ошибка восстановления связей: ${e.message}")
@@ -3278,3 +3278,10 @@ private fun ByteArray.toHex(): String {
     }
 }
 
+
+internal fun android.content.SharedPreferences.Editor.commitRestoreSetting(
+    warnings: MutableList<String>,
+    setting: String
+) {
+    if (!commit()) warnings += "Не удалось подтвердить восстановление: $setting."
+}
