@@ -439,6 +439,20 @@ fun FieldModeScreen(
                 }
             }
 
+            item(key = "field-quick-actions") {
+                FieldCard(title = "Быстрые действия", icon = Icons.Rounded.Explore) {
+                    OutlinedButton(onClick = { onOpenSafety(linkedSafety?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Безопасность и контрольное время") }
+                    OutlinedButton(onClick = { onOpenJournal(chosenOuting?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Журнал выезда") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onOpenPlace(selectedPlace?.id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Места") }
+                        OutlinedButton(onClick = { onOpenGear(null) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Снаряжение") }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onOpenWeather(chosenOuting?.id, selectedPlace?.id, plan?.id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Погода") }
+                        OutlinedButton(onClick = { onOpenKnowledge(null) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Справочник") }
+                    }
+                }
+            }
             if (plan != null) item(key = "field-route") { FieldCard { PlanRoutePanel(plan.id) } }
             item {
                 FieldCard(title = "План и подготовка", icon = Icons.Rounded.CheckCircle) {
