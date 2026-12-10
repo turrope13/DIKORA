@@ -50,30 +50,32 @@ class PlannerTripLinksStore(context: Context) {
         else PlannerTripLinksWriteResult.Failure("Не удалось подтвердить сохранение связи поездки. Перечитай список перед повтором.")
     }
 
-    private fun readUnsafe(): PlannerTripLinksLoadResult = try {
-        val raw = preferences.getString(KEY_LINKS, null) ?: return PlannerTripLinksLoadResult.Success(emptyList())
-        val root = JSONObject(raw)
-        if (root.optInt("schemaVersion", -1) != SCHEMA_VERSION) throw JSONException("Неизвестная версия связей поездок.")
-        val array = root.optJSONArray("links") ?: throw JSONException("Список связей поездок повреждён.")
-        if (array.length() > MAX_LINKS) throw JSONException("Список связей поездок превышает лимит.")
-        val links = buildList {
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: throw JSONException("Связь №${index + 1} имеет неверный формат.")
-                val planId = item.requiredString("planId")
-                val targetId = item.requiredString("targetId")
-                if (planId.length > 120 || targetId.length > 120) throw JSONException("ID связи поездки превышает лимит.")
-                val type = PlannerTripLinkType.entries.singleOrNull { it.name == item.requiredString("type") }
-                    ?: throw JSONException("Неизвестный тип связи поездки.")
-                add(PlannerTripLink(planId, type, targetId))
+    private fun readUnsafe(): PlannerTripLinksLoadResult {
+        return try {
+            val raw = preferences.getString(KEY_LINKS, null) ?: return PlannerTripLinksLoadResult.Success(emptyList())
+            val root = JSONObject(raw)
+            if (root.optInt("schemaVersion", -1) != SCHEMA_VERSION) throw JSONException("Неизвестная версия связей поездок.")
+            val array = root.optJSONArray("links") ?: throw JSONException("Список связей поездок повреждён.")
+            if (array.length() > MAX_LINKS) throw JSONException("Список связей поездок превышает лимит.")
+            val links = buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: throw JSONException("Связь №${index + 1} имеет неверный формат.")
+                    val planId = item.requiredString("planId")
+                    val targetId = item.requiredString("targetId")
+                    if (planId.length > 120 || targetId.length > 120) throw JSONException("ID связи поездки превышает лимит.")
+                    val type = PlannerTripLinkType.entries.singleOrNull { it.name == item.requiredString("type") }
+                        ?: throw JSONException("Неизвестный тип связи поездки.")
+                    add(PlannerTripLink(planId, type, targetId))
+                }
             }
+            if (links.distinct().size != links.size) throw JSONException("Список связей поездок содержит повторы.")
+            if (links.filter { it.type == PlannerTripLinkType.SAFETY_PLAN }.groupBy(PlannerTripLink::planId).any { it.value.size > 1 }) {
+                throw JSONException("Для поездки указано несколько SAFETY-планов; требуется ручная проверка.")
+            }
+            PlannerTripLinksLoadResult.Success(links)
+        } catch (error: Exception) {
+            PlannerTripLinksLoadResult.Failure("Не удалось прочитать связи PLANNER. Исходные записи не изменены. ${error.message ?: "Хранилище повреждено."}")
         }
-        if (links.distinct().size != links.size) throw JSONException("Список связей поездок содержит повторы.")
-        if (links.filter { it.type == PlannerTripLinkType.SAFETY_PLAN }.groupBy(PlannerTripLink::planId).any { it.value.size > 1 }) {
-            throw JSONException("Для поездки указано несколько SAFETY-планов; требуется ручная проверка.")
-        }
-        PlannerTripLinksLoadResult.Success(links)
-    } catch (error: Exception) {
-        PlannerTripLinksLoadResult.Failure("Не удалось прочитать связи PLANNER. Исходные записи не изменены. ${error.message ?: "Хранилище повреждено."}")
     }
 
     private fun JSONObject.requiredString(key: String): String {
