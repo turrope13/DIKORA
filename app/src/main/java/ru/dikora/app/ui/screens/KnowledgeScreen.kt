@@ -1741,19 +1741,31 @@ private fun KnowledgeReader(
     val readerScroll = androidx.compose.runtime.key(article.id) { rememberScrollState() }
     Column(Modifier.fillMaxSize().verticalScroll(readerScroll).padding(horizontal = DikoraTokens.pageGutter)) {
         article.imageAssetPath?.let { path -> KnowledgeGallery(article.id, article.title, path) }
-        Surface(
-            modifier = Modifier.padding(top = 12.dp),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer
-        ) {
-            Text(article.category.materialType().label + " · " + article.category.label,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                fontWeight = FontWeight.SemiBold)
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(article.title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            article.scientificName?.let {
+                Text(it, style = MaterialTheme.typography.titleMedium, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                Text(article.category.materialType().label + " · " + article.category.label,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.SemiBold)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { onFavorite(!entry.personal.isFavorite) },
+                    enabled = !busy && personalWarning == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text(if (entry.personal.isFavorite) "★ В избранном" else "☆ В избранное") }
+                androidx.compose.material3.OutlinedButton(
+                    onClick = { onOffline(!entry.personal.isSavedOffline) },
+                    enabled = !busy && personalWarning == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text(if (entry.personal.isSavedOffline) "В офлайн-коллекции" else "В офлайн-коллекцию") }
+            }
         }
-        Text(article.title, modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        article.scientificName?.let { Text(it, modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Surface(
             modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             shape = RoundedCornerShape(20.dp),
@@ -1794,10 +1806,6 @@ private fun KnowledgeReader(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            TextButton(enabled = !busy && personalWarning == null, onClick = { onFavorite(!entry.personal.isFavorite) }) { Text(if (entry.personal.isFavorite) "★ В избранном" else "☆ В избранное") }
-            TextButton(enabled = !busy && personalWarning == null, onClick = { onOffline(!entry.personal.isSavedOffline) }) { Text(if (entry.personal.isSavedOffline) "В офлайн-коллекции" else "В офлайн-коллекцию") }
-        }
         TextButton(
             onClick = onAddToCollection,
             enabled = collectionsEnabled && !busy,
