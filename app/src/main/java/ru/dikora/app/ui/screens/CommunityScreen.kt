@@ -224,7 +224,6 @@ fun CommunityScreen(
                         if (editorOpen && editorPhotos.size < CommunityPhotoStore.MAX_PHOTOS_PER_DRAFT) editorPhotos = (editorPhotos + fileName).distinct()
                         else withContext(Dispatchers.IO) { repository.discardUnreferencedPhoto(fileName) }
                     }
-                    null -> withContext(Dispatchers.IO) { repository.discardUnreferencedPhoto(fileName) }
                 }
             }
         }
