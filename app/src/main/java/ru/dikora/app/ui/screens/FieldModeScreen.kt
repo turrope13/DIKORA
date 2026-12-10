@@ -321,6 +321,7 @@ fun FieldModeScreen(
         plan == null -> "Нет связанного PLANNER-плана"
         data?.planner is PlannerLoadResult.Failure -> "PLANNER не загружен"
         gearSnapshot == null || prepStates == null || !gearIdsUnique -> "Сводка подготовки частично недоступна"
+        missingKits > 0 || missingKitItems > 0 || danglingExtraCount > 0 -> "Подготовка не подтверждена: есть отсутствующие связи"
         progressParts == null -> "Нет задач или предметов подготовки"
         else -> "Подготовлено ${progressParts.first}/${progressParts.second} отметок · ${progressParts.first * 100 / progressParts.second}%"
     }
@@ -348,8 +349,8 @@ fun FieldModeScreen(
     }
     val relevantKnowledge = knowledgeEntries.filter { entry ->
         !entry.article.isArchived && (entry.article.id in linkedKnowledgeIds || entry.article.category in knowledgeCategories)
-    }.distinctBy { it.article.id }.take(8)
-    val missingLinkedKnowledgeCount = linkedKnowledgeIds.count { id -> relevantKnowledge.none { it.article.id == id } }
+    }.distinctBy { it.article.id }.sortedByDescending { it.article.id in linkedKnowledgeIds }.take(8)
+    val missingLinkedKnowledgeCount = linkedKnowledgeIds.count { id -> knowledgeEntries.none { it.article.id == id && !it.article.isArchived } }
 
     Column(Modifier.fillMaxSize()) {
         ru.dikora.app.ui.theme.DikoraExpeditionHeader(
@@ -384,6 +385,9 @@ fun FieldModeScreen(
                     if (plan != null) FieldInfoLine("PLANNER", "${plan.status.label} · ${fieldDateTime(plan.startsAt)}")
                     selectedPlace?.let { FieldInfoLine("МЕСТО", "${it.name} · ${it.category.label}") }
                     if (plan != null && plan.goals.isNotBlank()) FieldInfoLine("ЦЕЛЬ", plan.goals)
+                    if (safetyLinksForPlan.size > 1 || (safetyLinksForPlan.size == 1 && linkedSafety == null)) {
+                        FieldNotice("Связь с планом безопасности не подтверждена. Проверь SAFETY.", error = true)
+                    }
                     if (data?.safety is SafetyLoadResult.Failure) {
                         FieldNotice("Не удалось проверить контрольное время SAFETY.", error = true)
                     }
