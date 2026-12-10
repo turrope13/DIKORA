@@ -510,7 +510,7 @@ private fun JournalListScreen(
         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
     ) {
         item(key = "journal-heading") {
-            DikoraPageHeading("Мои выезды", "Локальный дневник реальных выездов", modifier = Modifier.padding(top = DikoraTokens.spaceTight))
+            DikoraPageHeading("Дневник", "Выезды, наблюдения и воспоминания", modifier = Modifier.padding(top = DikoraTokens.spaceTight))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = true, onClick = {}, label = { Text("История") })
                 FilterChip(selected = false, onClick = onShowAnalytics, label = { Text("Аналитика") })
@@ -770,7 +770,7 @@ private fun JournalAnalyticsScreen(
     }.toSortedMap(compareByDescending<YearMonth> { it })
 
     Column(Modifier.fillMaxSize()) {
-        DikoraPageHeading("Аналитика JOURNAL", "Локальная статистика по сохранённым записям", modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter))
+        DikoraPageHeading("Статистика выездов", "Локальная статистика по сохранённым записям", modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter))
         Row(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = false, onClick = onBackToHistory, label = { Text("История") })
             FilterChip(selected = true, onClick = {}, label = { Text("Аналитика") })

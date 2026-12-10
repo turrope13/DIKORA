@@ -1840,13 +1840,13 @@ private fun KnowledgeReader(
                 Text("ПЕРЕХОДЫ DIKORA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("Это тематические переходы к модулям, а не сохранённые связи пользовательских данных.", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (article.category == KnowledgeCategory.GEAR) {
-                    TextButton(onClick = onOpenGear, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть каталог GEAR · тематическая рекомендация") }
+                    TextButton(onClick = onOpenGear, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть снаряжение") }
                 }
                 if (article.category == KnowledgeCategory.SAFETY) {
-                    TextButton(onClick = onOpenSafety, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть модуль SAFETY") }
+                    TextButton(onClick = onOpenSafety, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть безопасность") }
                 }
-                TextButton(onClick = onOpenPlanner, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть подготовку PLANNER · без привязки материала к плану") }
-                TextButton(onClick = onOpenJournal, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть JOURNAL") }
+                TextButton(onClick = onOpenPlanner, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть планировщик") }
+                TextButton(onClick = onOpenJournal, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть дневник") }
                 Text("В этой версии статей нет стабильных ID мест MAP или предметов GEAR; персональные связи с ними не приписываются.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

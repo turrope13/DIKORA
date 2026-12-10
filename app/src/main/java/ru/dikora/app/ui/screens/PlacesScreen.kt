@@ -423,7 +423,7 @@ fun PlacesScreen(
         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
     ) {
         item {
-            ScreenHeading("Мои места", "Личная география · сохраняется на устройстве")
+            ScreenHeading("Карты и места", "Маршруты, точки и личная география")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilterChip(selected = !showMapOverview, onClick = { showMapOverview = false }, label = { Text("Библиотека") })
                 FilterChip(selected = showMapOverview, onClick = { showMapOverview = true }, label = { Text("Геопредставление") })

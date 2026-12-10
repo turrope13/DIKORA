@@ -343,8 +343,8 @@ fun FieldModeScreen(
 
     Column(Modifier.fillMaxSize()) {
         DikoraModuleHeader(
-            title = "FIELD MODE",
-            subtitle = "Единое пространство поездки · данные остаются локальными",
+            title = "Полевой режим",
+            subtitle = "Маршрут, задачи и безопасность в пути",
             icon = Icons.Rounded.Explore,
             onBack = onBack
         )
