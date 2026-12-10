@@ -15,7 +15,7 @@ robolectric = "4.14.1"
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
 mapsforge-core = { module = "org.mapsforge:mapsforge-core", version.ref = "mapsforge" }
-mapsforge-map = { module = "org.mapsforge:mapsforge-map", version.ref = "mapsforge" }
+mapsforge-engine = { module = "org.mapsforge:mapsforge-map", version.ref = "mapsforge" }
 mapsforge-reader = { module = "org.mapsforge:mapsforge-map-reader", version.ref = "mapsforge" }
 mapsforge-themes = { module = "org.mapsforge:mapsforge-themes", version.ref = "mapsforge" }
 mapsforge-android = { module = "org.mapsforge:mapsforge-map-android", version.ref = "mapsforge" }
