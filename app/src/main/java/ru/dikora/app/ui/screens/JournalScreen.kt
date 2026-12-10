@@ -738,12 +738,15 @@ private fun JournalAnalyticsScreen(
 ) {
     val completed = outings.filter { it.status == OutingStatus.COMPLETED && it.completedAt != null && it.completedAt >= it.startedAt }
     val elapsedMillis = completed.mapNotNull { it.completedAt?.minus(it.startedAt) }
-    val loadedEvents = analyticsEvents.orEmpty()
+    val loadedEvents = remember(outings, analyticsEvents) {
+        val selectedIds = outings.mapTo(hashSetOf()) { it.id }
+        analyticsEvents.orEmpty().filter { it.outingId in selectedIds }.distinctBy { it.id }
+    }
     val journalStats = remember(outings, analyticsEvents) { calculateJournalStatistics(outings, loadedEvents, ZoneId.systemDefault()) }
     val fishingStats = remember(outings, analyticsEvents) { calculateFishingAnalytics(outings, loadedEvents) }
     val fishingEvents = loadedEvents.filter { it.type == JournalEventType.FISHING_RESULT }
-    val recordedFishCounts = fishingEvents.mapNotNull(JournalEventEntity::fishCount)
-    val recordedFishWeights = fishingEvents.mapNotNull(JournalEventEntity::fishWeight)
+    val recordedFishCounts = fishingEvents.mapNotNull { it.fishCount?.takeIf { count -> count >= 0 }?.toLong() }
+    val recordedFishWeights = fishingEvents.mapNotNull { it.fishWeight?.takeIf { weight -> weight.isFinite() && weight >= 0.0 } }
     val fishSpeciesUsage = fishingEvents.mapNotNull { it.fishSpecies?.trim()?.takeIf(String::isNotEmpty) }
         .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5)
     val huntingEvents = loadedEvents.filter { it.type == JournalEventType.HUNT_OBSERVATION }
@@ -842,8 +845,8 @@ private fun JournalAnalyticsScreen(
                     if (monthsWithResults.isNotEmpty()) {
                         Text("Динамика по месяцам", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         monthsWithResults.forEach { (month, monthEvents) ->
-                            val count = monthEvents.mapNotNull(JournalEventEntity::fishCount).takeIf { it.isNotEmpty() }?.sum()
-                            val weight = monthEvents.mapNotNull(JournalEventEntity::fishWeight).takeIf { it.isNotEmpty() }?.sum()
+                            val count = monthEvents.mapNotNull { it.fishCount?.takeIf { count -> count >= 0 }?.toLong() }.takeIf { it.isNotEmpty() }?.sum()
+                            val weight = monthEvents.mapNotNull { it.fishWeight?.takeIf { weight -> weight.isFinite() && weight >= 0.0 } }.takeIf { it.isNotEmpty() }?.sum()
                             Text(buildList {
                                 add(formatJournalMonth(month))
                                 count?.let { add("$it шт.") }
