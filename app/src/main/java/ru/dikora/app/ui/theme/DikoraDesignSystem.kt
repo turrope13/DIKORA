@@ -934,6 +934,7 @@ fun InformationBanner(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
     Card(
         onClick = { onClick?.invoke() },
         enabled = onClick != null,
@@ -943,7 +944,7 @@ fun InformationBanner(
         ),
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp)
+            .height((68f * fontScale).dp)
     ) {
         Box(Modifier.fillMaxSize()) {
             Box(
@@ -998,7 +999,7 @@ fun InformationBanner(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
+                        maxLines = if (fontScale >= 1.3f) 2 else 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (subtitle.isNotBlank()) {
@@ -1008,7 +1009,7 @@ fun InformationBanner(
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp,
                             color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
+                            maxLines = if (fontScale >= 1.3f) 2 else 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
