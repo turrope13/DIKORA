@@ -880,7 +880,7 @@ fun KnowledgeScreen(
                                             Box(Modifier.fillMaxWidth().heightIn(min = 176.dp)) {
                                                 DikoraAssetImage(assetPath = coverPath, contentDescription = null,
                                                     modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop,
-                                                    shape = RoundedCornerShape(22.dp), fallbackIcon = categoryIcon(section.categories.first()))
+                                                    shape = RoundedCornerShape(22.dp), fallbackIcon = categoryIcon(section.categories.first()), maxEdge = 512)
                                                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33102216), Color(0xF5102B1C)))))
                                                 Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                                     Icon(categoryIcon(section.categories.first()), null, tint = Color.White, modifier = Modifier.size(26.dp))
