@@ -44,17 +44,18 @@ class RouteStore(context: Context) {
     private fun read(): List<SavedRoute> {
         val raw = prefs.getString("routes", null) ?: return emptyList()
         val root = JSONObject(raw)
-        require(root.getInt("version") == 1) { "Неизвестная версия маршрутов" }
+        require(ru.dikora.app.data.core.exactInt(root.get("version")) == 1) { "Неизвестная версия маршрутов" }
         val array = root.getJSONArray("routes")
         val routes = (0 until array.length()).map { i ->
             val row = array.getJSONObject(i)
             val stops = row.getJSONArray("stops")
-            SavedRoute(row.getString("id"), row.getString("title"), (0 until stops.length()).map { j ->
+            SavedRoute(row.get("id") as String, row.get("title") as String, (0 until stops.length()).map { j ->
                 val stop = stops.getJSONObject(j)
+                require(stop.has("lat") && stop.has("lon")) { "Координаты отсутствуют в записи" }
                 val point = if (stop.isNull("lat") && stop.isNull("lon")) null else
-                    PlaceCoordinates(stop.getDouble("lat"), stop.getDouble("lon"))
-                RouteStop(stop.getString("id"), stop.getString("title"), point)
-            }, row.getBoolean("returnToStart")).also(::validate)
+                    PlaceCoordinates((stop.get("lat") as Number).toDouble(), (stop.get("lon") as Number).toDouble())
+                RouteStop(stop.get("id") as String, stop.get("title") as String, point)
+            }, row.get("returnToStart") as Boolean).also(::validate)
         }
         require(routes.map { it.id }.distinct().size == routes.size)
         return routes
