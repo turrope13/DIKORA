@@ -4,11 +4,7 @@ import ru.dikora.app.data.CoordinateValidator
 import ru.dikora.app.data.PlaceCategory
 import ru.dikora.app.data.PlaceCoordinates
 import ru.dikora.app.data.PlaceEntry
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.math.sqrt
+import ru.dikora.app.data.map.OfflineGeodesy
 
 /** Represents a cluster of one or more points to be rendered on the map overlay. */
 data class MapPlaceCluster(
@@ -133,19 +129,8 @@ object PlaceOverlayProvider {
      * Pure Kotlin Haversine distance calculation in meters between two coordinates.
      * Works offline on all platforms without Android Location service dependency.
      */
-    fun distanceMeters(from: PlaceCoordinates, to: PlaceCoordinates): Double {
-        if (!CoordinateValidator.isValid(from.latitude, from.longitude) ||
-            !CoordinateValidator.isValid(to.latitude, to.longitude)) return Double.NaN
-        val r = 6371000.0 // Earth mean radius in meters
-        val dLat = Math.toRadians(to.latitude - from.latitude)
-        val dLon = Math.toRadians(wrappedLongitudeDelta(to.longitude - from.longitude))
-        val lat1 = Math.toRadians(from.latitude)
-        val lat2 = Math.toRadians(to.latitude)
-        val a = sin(dLat / 2).pow(2) + cos(lat1) * cos(lat2) * sin(dLon / 2).pow(2)
-        val bounded = a.coerceIn(0.0, 1.0)
-        val c = 2 * atan2(sqrt(bounded), sqrt(1 - bounded))
-        return r * c
-    }
+    fun distanceMeters(from: PlaceCoordinates, to: PlaceCoordinates): Double =
+        OfflineGeodesy.leg(from, to)?.meters ?: Double.NaN
 
     /** Formats distance into localized string (e.g. "450 м" or "3.4 км"). */
     fun formatDistance(meters: Double): String = when {
