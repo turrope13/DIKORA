@@ -844,11 +844,11 @@ private fun PlannerPlanDetailsDialog(
                         checklistTotal = plan.checklist.size,
                         checklistDone = plan.checklist.count { it.isCompleted },
                         equipmentConfigured = plan.gearKitIds.isNotEmpty() || selectedGearIdsForProgress.isNotEmpty(),
-                        equipmentReady = when {
-                            plan.gearKitIds.any { id -> kits.count { it.id == id } != 1 } -> false
-                            selectedGearIdsForProgress.any { id -> items.count { it.id == id } != 1 } -> false
-                            else -> progress?.let { it.selectedGear > 0 && it.packedGear == it.selectedGear && it.checkedGear == it.selectedGear }
-                        },
+                        equipmentReady = ru.dikora.app.data.core.reviewEquipmentReferences(
+                            plan.gearKitIds, kits.map { it.id },
+                            selectedGearIdsForProgress, items.map { it.id },
+                            progress?.let { it.selectedGear > 0 && it.packedGear == it.selectedGear && it.checkedGear == it.selectedGear }
+                        ),
                         safetyLinked = if (safetyLoadError != null) null else linkedSafetyPlans?.isNotEmpty(),
                         weatherRecorded = if (weatherLoading || weatherLoadError != null) null else weatherRows.isNotEmpty()
                     )
