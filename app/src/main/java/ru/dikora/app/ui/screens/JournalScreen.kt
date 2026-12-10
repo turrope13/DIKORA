@@ -1734,14 +1734,14 @@ private fun OutingFormDialog(
     knowledgeReferenceOpen: Boolean = false,
     onOpenKnowledge: () -> Unit = {}
 ) {
-    var kind by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.kind ?: prefill?.type?.toJournalKind() ?: defaultKind) }
-    var title by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.title ?: prefill?.title.orEmpty()) }
-    var place by remember(initial?.id, prefill?.planId, initialPlaceName) { mutableStateOf(initial?.place ?: prefill?.placeName ?: initialPlaceName.orEmpty()) }
-    var note by remember(initial?.id, prefill?.planId) { mutableStateOf(initial?.note ?: prefill?.let(::plannerLaunchJournalNote).orEmpty()) }
-    var finalComment by remember(initial?.id) { mutableStateOf(initial?.finalComment.orEmpty()) }
-    var startedAt by remember(initial?.id) { mutableLongStateOf(initial?.startedAt ?: System.currentTimeMillis()) }
-    var selectedSavedPlaceId by remember(initial?.id, initialPlaceId) { mutableStateOf(initialPlaceId) }
-    var savedPlaceTouched by remember(initial?.id) { mutableStateOf(false) }
+    var kind by rememberSaveable(initial?.id, prefill?.planId) { mutableStateOf(initial?.kind ?: prefill?.type?.toJournalKind() ?: defaultKind) }
+    var title by rememberSaveable(initial?.id, prefill?.planId) { mutableStateOf(initial?.title ?: prefill?.title.orEmpty()) }
+    var place by rememberSaveable(initial?.id, prefill?.planId, initialPlaceName) { mutableStateOf(initial?.place ?: prefill?.placeName ?: initialPlaceName.orEmpty()) }
+    var note by rememberSaveable(initial?.id, prefill?.planId) { mutableStateOf(initial?.note ?: prefill?.let(::plannerLaunchJournalNote).orEmpty()) }
+    var finalComment by rememberSaveable(initial?.id) { mutableStateOf(initial?.finalComment.orEmpty()) }
+    var startedAt by rememberSaveable(initial?.id) { mutableLongStateOf(initial?.startedAt ?: System.currentTimeMillis()) }
+    var selectedSavedPlaceId by rememberSaveable(initial?.id, initialPlaceId) { mutableStateOf(initialPlaceId) }
+    var savedPlaceTouched by rememberSaveable(initial?.id) { mutableStateOf(false) }
     var showSavedPlaceMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
