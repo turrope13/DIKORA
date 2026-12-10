@@ -191,6 +191,39 @@ class JournalRepositoryTest {
     }
 
     @Test
+    fun sharedJournalMediaRemainsUntilLastReferenceIsDeleted() = runBlocking {
+        val first = repository.startOuting(OutingKind.FISHING, "First", 100, null, null)
+        val a = repository.addEvent(first.id, JournalEventDraft(type = JournalEventType.FISHING_RESULT),
+            listOf(Uri.parse("content://test/photo/shared")))
+        val photo = database.journalDao().getEventPhotos(a.id).single()
+        repository.completeOuting(first.id, null)
+        val second = repository.startOuting(OutingKind.FISHING, "Second", 200, null, null)
+        val b = repository.addEvent(second.id, JournalEventDraft(type = JournalEventType.FISHING_RESULT))
+        database.journalDao().insertPhotos(listOf(photo.copy(id = UUID.randomUUID().toString(), outingId = second.id, eventId = b.id)))
+        repository.deleteEvent(a.id)
+        assertFalse(photo.localFileName in photoStore.deleted)
+        assertEquals(photo.localFileName, database.journalDao().getEventPhotos(b.id).single().localFileName)
+        repository.deleteOuting(second.id)
+        assertTrue(photo.localFileName in photoStore.deleted)
+    }
+
+    @Test
+    fun editingEventCannotMoveItToAnotherOutingOrRecreateDeletedEvent() = runBlocking {
+        val first = repository.startOuting(OutingKind.FISHING, "First", 100, null, null)
+        val event = repository.addEvent(first.id, JournalEventDraft(type = JournalEventType.FISHING_RESULT),
+            listOf(Uri.parse("content://test/photo/one")))
+        repository.completeOuting(first.id, null)
+        val second = repository.startOuting(OutingKind.FISHING, "Second", 200, null, null)
+        assertTrue(runCatching { repository.updateEvent(event.copy(outingId = second.id)) }.isFailure)
+        assertEquals(first.id, database.journalDao().getEvents(first.id).single().outingId)
+        assertEquals(first.id, database.journalDao().getEventPhotos(event.id).single().outingId)
+        assertTrue(database.journalDao().getEvents(second.id).isEmpty())
+        repository.deleteEvent(event.id)
+        assertTrue(runCatching { repository.updateEvent(event.copy(title = "stale")) }.isFailure)
+        assertTrue(database.journalDao().getEvents(first.id).isEmpty())
+    }
+
+    @Test
     fun savedPlaceLinksSurviveOutingEditsAndMultipleVisits_butDeletedOutingsLeaveNoHistory() = runBlocking {
         val stablePlaceId = "stable-place-id"
         val first = repository.startOuting(OutingKind.FISHING, "Первый выезд", 1_700_000_000_000, null, null, stablePlaceId)

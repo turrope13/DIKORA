@@ -622,6 +622,7 @@ class BackupArchiveManager(private val context: Context) {
                         checkCancellation()
                         val count = input.read(buffer)
                         if (count < 0) break
+                        if (count == 0) throw IOException("Чтение источника архива остановилось: ${source.path}")
                         copied += count
                         totalWritten += count
                         if (source.path.startsWith("data/") && source.path.endsWith(".json")) totalJsonWritten += count
@@ -684,8 +685,14 @@ class BackupArchiveManager(private val context: Context) {
     suspend fun writeTo(uri: Uri, plan: BackupPlan) = withContext(Dispatchers.IO) {
         globalOperationLock.withLock {
             val operationJob = currentCoroutineContext()[Job]
-            val output = context.contentResolver.openOutputStream(uri, "w") ?: throw IOException("Не удалось открыть выбранное SAF-хранилище для записи.")
+            val output = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Не удалось открыть выбранное SAF-хранилище для записи.")
             write(output, plan) { operationJob?.ensureActive(); Unit }
+            operationJob?.ensureActive()
+            // A successful stream close alone is not proof that the provider retained the archive.
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Провайдер не предоставил архив для контрольного чтения.")
+            val report = input.use { validate(it) { operationJob?.ensureActive(); Unit } }
+            requireVerifiedBackupReadback(plan.backupId, report)
         }
     }
 
@@ -794,6 +801,7 @@ class BackupArchiveManager(private val context: Context) {
                     checkCancellation()
                     val count = zip.read(buffer)
                     if (count < 0) break
+                    if (count == 0) throw IOException("Чтение страховочного архива остановилось.")
                     entryBytes += count
                     totalBytes += count
                     if (entryBytes > entryLimit || totalBytes > MAX_ROLLBACK_MEMORY_BYTES) {
@@ -2417,6 +2425,7 @@ class BackupArchiveManager(private val context: Context) {
                 checkCancellation()
                 val count = input.read(buffer)
                 if (count < 0) break
+                if (count == 0) throw IOException("Чтение файла остановилось.")
                 digest.update(buffer, 0, count)
             }
         }
@@ -2489,12 +2498,14 @@ class BackupArchiveManager(private val context: Context) {
                         checkCancellation?.invoke()
                         val read = input.read(buffer)
                         if (read == -1) break
+                        if (read == 0) throw IOException("Чтение архива остановилось.")
                         totalBytes += read
                         if (totalBytes > maxBytes) {
                             throw IllegalStateException("Размер архива ($totalBytes байт) превышает допустимый лимит ($maxBytes байт).")
                         }
                         out.write(buffer, 0, read)
                     }
+                    checkCancellation?.invoke()
                     out.flush()
                 }
                 return totalBytes
@@ -3294,4 +3305,17 @@ internal fun android.content.SharedPreferences.Editor.commitRestoreSetting(
     setting: String
 ) {
     if (!commit()) warnings += "Не удалось подтвердить восстановление: $setting."
+}
+
+
+/** Readback proves container integrity and identity, not completeness or transactional restore readiness. */
+internal fun requireVerifiedBackupReadback(expectedId: String, report: BackupValidationReport) {
+    if (report.backupId != expectedId ||
+        report.status !in setOf(BackupValidationStatus.VALID, BackupValidationStatus.VALID_WITH_WARNINGS) ||
+        report.archiveStructure != BackupVerificationStatus.VALID ||
+        report.crcIntegrity != BackupVerificationStatus.VALID ||
+        report.sha256Integrity != BackupVerificationStatus.VALID ||
+        report.resourceLimits != BackupVerificationStatus.VALID) {
+        throw IOException("Записанный архив не прошёл контрольное чтение. Не считай его подтверждённой резервной копией.")
+    }
 }

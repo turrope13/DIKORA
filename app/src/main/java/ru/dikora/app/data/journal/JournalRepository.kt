@@ -10,6 +10,9 @@ import ru.dikora.app.data.PlaceLinkChange
 import ru.dikora.app.data.PlaceVisitMutationResult
 import ru.dikora.app.data.PlaceVisitStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
@@ -25,6 +28,11 @@ class JournalRepository(
 ) {
     private val dao = database.journalDao()
 
+    private companion object {
+        // Serialize photo-reference mutations across repository instances in this process.
+        val MEDIA_MUTATION_MUTEX = Mutex()
+    }
+
     fun observeOutings(): Flow<List<OutingEntity>> = dao.observeOutings().distinctUntilChanged()
     fun observeOpenOuting(): Flow<OutingEntity?> = dao.observeOpenOuting().distinctUntilChanged()
     fun observeOuting(id: String): Flow<OutingEntity?> = dao.observeOuting(id).distinctUntilChanged()
@@ -39,15 +47,17 @@ class JournalRepository(
         events: List<JournalEventEntity>,
         photos: List<JournalPhotoEntity>,
         replaceAll: Boolean
-    ) = database.withTransaction {
-        if (replaceAll) {
-            dao.deleteAllPhotos()
-            dao.deleteAllEvents()
-            dao.deleteAllOutings()
+    ) = MEDIA_MUTATION_MUTEX.withLock {
+        database.withTransaction {
+            if (replaceAll) {
+                dao.deleteAllPhotos()
+                dao.deleteAllEvents()
+                dao.deleteAllOutings()
+            }
+            dao.insertOutings(outings)
+            dao.insertEvents(events)
+            dao.insertPhotosOrIgnore(photos)
         }
-        dao.insertOutings(outings)
-        dao.insertEvents(events)
-        dao.insertPhotosOrIgnore(photos)
     }
 
     suspend fun startOuting(
@@ -173,7 +183,7 @@ class JournalRepository(
         staged?.let { (outingId, version) -> placeVisitStore?.finishChange(outingId, version) }
     }
 
-    suspend fun addEvent(outingId: String, draft: JournalEventDraft, photoUris: List<Uri> = emptyList()): JournalEventEntity {
+    suspend fun addEvent(outingId: String, draft: JournalEventDraft, photoUris: List<Uri> = emptyList()): JournalEventEntity = MEDIA_MUTATION_MUTEX.withLock {
         val event = draft.toEntity(outingId)
         val storedPhotos = copyPhotos(photoUris)
         try {
@@ -186,52 +196,63 @@ class JournalRepository(
                 }
             }
         } catch (error: Throwable) {
-            cleanupStagedPhotosOnlyWhenUnreferenced(event.id, storedPhotos)
+            cleanupUnreferencedPhotos(storedPhotos.map { it.localFileName })
             throw error
         }
-        return event
+        event
     }
 
     /** Updates event fields and appends new attachments; existing photo rows/files are untouched. */
-    suspend fun updateEvent(event: JournalEventEntity, photoUris: List<Uri> = emptyList()) {
+    suspend fun updateEvent(event: JournalEventEntity, photoUris: List<Uri> = emptyList()) = MEDIA_MUTATION_MUTEX.withLock {
         val storedPhotos = copyPhotos(photoUris)
         try {
             database.withTransaction {
                 requireNotNull(dao.getOuting(event.outingId)) { "Выезд не найден." }
+                val existing = requireNotNull(dao.getEvent(event.id)) { "Событие больше не существует." }
+                require(existing.outingId == event.outingId) { "Нельзя переместить событие в другой выезд при редактировании." }
                 dao.updateEvent(event)
                 if (storedPhotos.isNotEmpty()) {
                     dao.insertPhotos(storedPhotos.map { it.toEntity(event.outingId, event.id) })
                 }
             }
         } catch (error: Throwable) {
-            cleanupStagedPhotosOnlyWhenUnreferenced(event.id, storedPhotos)
+            cleanupUnreferencedPhotos(storedPhotos.map { it.localFileName })
             throw error
         }
     }
 
-    private suspend fun cleanupStagedPhotosOnlyWhenUnreferenced(eventId: String, staged: List<StoredJournalPhoto>) {
-        if (staged.isEmpty()) return
-        val referencedNames = try {
-            dao.getEventPhotos(eventId).mapTo(mutableSetOf()) { it.localFileName }
-        } catch (_: Exception) {
-            // A failed verification is not proof that Room rolled back. Retain private files rather than risk dangling links.
-            return
+    private suspend fun cleanupUnreferencedPhotos(names: List<String>) {
+        for (name in names.distinct()) {
+            val count = try {
+                dao.countPhotoReferences(name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Unreadable metadata is not evidence that a file is orphaned.
+                continue
+            }
+            if (count == 0) withContext(Dispatchers.IO) { photoStore.delete(name) }
         }
-        staged.filterNot { it.localFileName in referencedNames }.forEach { photoStore.delete(it.localFileName) }
     }
 
-    suspend fun deleteEvent(eventId: String) {
-        val photos = dao.getEventPhotos(eventId)
-        database.withTransaction { dao.deleteEvent(eventId) }
-        photos.forEach { photoStore.delete(it.localFileName) }
+    suspend fun deleteEvent(eventId: String) = MEDIA_MUTATION_MUTEX.withLock {
+        val photos = database.withTransaction {
+            val before = dao.getEventPhotos(eventId)
+            dao.deleteEvent(eventId)
+            before
+        }
+        cleanupUnreferencedPhotos(photos.map { it.localFileName })
     }
 
-    suspend fun deleteOuting(outingId: String) {
-        val photos = dao.getOutingPhotos(outingId)
-        database.withTransaction { dao.deleteOuting(outingId) }
+    suspend fun deleteOuting(outingId: String) = MEDIA_MUTATION_MUTEX.withLock {
+        val photos = database.withTransaction {
+            val before = dao.getOutingPhotos(outingId)
+            dao.deleteOuting(outingId)
+            before
+        }
         // If the isolated link store is damaged, the live-outing join still hides this edge.
         placeVisitStore?.removeOuting(outingId)
-        photos.forEach { photoStore.delete(it.localFileName) }
+        cleanupUnreferencedPhotos(photos.map { it.localFileName })
     }
 
     private fun requireMutation(result: PlaceVisitMutationResult) {

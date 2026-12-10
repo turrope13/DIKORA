@@ -160,18 +160,20 @@ enum class AppTab(val title: String, val icon: ImageVector) {
     PROFILE("Профиль", Icons.Rounded.Person)
 }
 
-private enum class FieldModeOrigin { SHELL, PLANNER, JOURNAL, PLACES }
-private data class FieldModeReturnContext(
+internal enum class FieldModeOrigin { SHELL, PLANNER, JOURNAL, PLACES }
+internal data class FieldModeReturnContext(
     val origin: FieldModeOrigin,
     val planId: String?,
     val outingId: String?,
     val placeId: String?
 )
 
-private val FieldModeContextSaver = listSaver<FieldModeReturnContext?, String>(
+internal val FieldModeContextSaver = listSaver<FieldModeReturnContext?, String>(
     save = { route -> route?.let { listOf(it.origin.name, it.planId.orEmpty(), it.outingId.orEmpty(), it.placeId.orEmpty()) }.orEmpty() },
-    restore = { (origin, planId, outingId, placeId) ->
-        FieldModeReturnContext(FieldModeOrigin.valueOf(origin), planId.ifEmpty { null }, outingId.ifEmpty { null }, placeId.ifEmpty { null })
+    restore = { values ->
+        if (values.size != 4) null else FieldModeOrigin.entries.firstOrNull { it.name == values[0] }?.let { origin ->
+            FieldModeReturnContext(origin, values[1].ifEmpty { null }, values[2].ifEmpty { null }, values[3].ifEmpty { null })
+        }
     }
 )
 
@@ -189,10 +191,15 @@ internal val SafetyPlanDraftSaver = listSaver<SafetyPlanDraft?, String>(
     }
 )
 
-private val AiLaunchContextSaver = listSaver<AiLaunchContext, String>(
+internal val AiLaunchContextSaver = listSaver<AiLaunchContext, String>(
     save = { listOf(it.module?.name.orEmpty(), it.recordId.orEmpty(), it.title.orEmpty()) },
-    restore = { (module, id, title) ->
-        AiLaunchContext(module.takeIf(String::isNotEmpty)?.let(AiModule::valueOf), id.ifEmpty { null }, title.ifEmpty { null })
+    restore = { values ->
+        if (values.size != 3) null else {
+            val name = values[0]
+            val module = AiModule.entries.firstOrNull { it.name == name }
+            if (name.isNotEmpty() && module == null) null
+            else AiLaunchContext(module, values[1].ifEmpty { null }, values[2].ifEmpty { null })
+        }
     }
 )
 

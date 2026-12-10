@@ -209,6 +209,12 @@ interface JournalDao {
     @Query("SELECT * FROM journal_events ORDER BY occurredAt ASC, id ASC")
     suspend fun getAllEventsForAnalytics(): List<JournalEventEntity>
 
+    @Query("SELECT * FROM journal_events WHERE id = :id LIMIT 1")
+    suspend fun getEvent(id: String): JournalEventEntity?
+
+    @Query("SELECT COUNT(*) FROM journal_photos WHERE localFileName = :name")
+    suspend fun countPhotoReferences(name: String): Int
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertEvent(event: JournalEventEntity)
 

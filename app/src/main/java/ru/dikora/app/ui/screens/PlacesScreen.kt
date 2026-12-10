@@ -272,9 +272,10 @@ fun PlacesScreen(
     }
     val mapGpsProvider = remember(context) { GpsLocationProvider(context) }
     fun requestMapGps() {
+        if (mapGpsBusy) return
+        mapGpsBusy = true
         scope.launch {
-            mapGpsBusy = true
-            mapGpsMessage = "Ожидаем свежую позицию GPS…"
+            mapGpsMessage = "Ожидаем свежую позицию GPS с точностью до 100 м…"
             try {
                 val fix = withTimeout(30_000L) { mapGpsProvider.requestSingleFix() }
                 if (!CoordinateValidator.isValid(fix.latitude, fix.longitude)) {
@@ -469,7 +470,7 @@ fun PlacesScreen(
                                             }
                                         },
                                         onViewportChanged = { mapViewport = it },
-                                        onRendererError = { mapRendererMessage = it }
+                                        onRendererError = { mapRendererMessage = it.takeIf(String::isNotBlank) }
                                     )
                                 }
                             }
@@ -657,6 +658,7 @@ fun PlacesScreen(
                         Text("${if (available.offlineCapable) "Офлайн" else "Онлайн"} · ${available.attribution}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     TextButton(onClick = {
+                        mapRendererMessage = null
                         allowOnlineMap = !allowOnlineMap
                         mapNetworkPreferences.edit().putBoolean("enabled", allowOnlineMap).apply()
                     }) { Text(if (allowOnlineMap) "Отключить онлайн-карту" else "Включить онлайн-карту") }
@@ -1416,8 +1418,9 @@ private fun PlaceEditorDialog(
     var loading by remember { mutableStateOf(false) }
 
     fun requestGps() {
+        if (loading) return
+        loading = true
         scope.launch {
-            loading = true
             errorMessage = null
             try {
                 val fix: Location = withTimeout(30_000) { gps.requestSingleFix() }

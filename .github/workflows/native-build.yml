@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6.3.0
@@ -42,28 +44,26 @@ jobs:
           gradle-version: '8.9'
           cache-provider: basic
 
-      - name: Prepare Gradle launcher
+      - name: Verify checked-in Gradle Wrapper
         shell: bash
         run: |
-          printf '%s\n' '#!/usr/bin/env sh' 'exec gradle "$@"' > ./gradlew
-          chmod +x ./gradlew
+          test -x ./gradlew
+          test -s gradle/wrapper/gradle-wrapper.jar
+          grep -Fx 'distributionSha256Sum=d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab' gradle/wrapper/gradle-wrapper.properties
+          ./gradlew --version
+          git diff --exit-code -- gradlew gradle/wrapper
 
       - name: Verify Gradle task graph (ensure no assemble task is invoked)
         shell: bash
         run: |
           echo "=== Verifying Gradle tasks to ensure NO APK is packaged ==="
-          if ./gradlew --dry-run :app:externalNativeBuildDebug | grep -iE '(assemble|package)'; then
-            echo "::error::Assemble or package task detected in task graph!"
-            exit 1
-          else
-            echo "CONFIRMED: Only native CMake compilation task is invoked. Zero APK generation."
-          fi
+          ./gradlew -I gradle/verify-no-packaging.init.gradle --dry-run --console=plain :app:externalNativeBuildDebug
 
       - name: Compile Native Target for arm64-v8a (:app:externalNativeBuildDebug)
         shell: bash
         run: |
           echo "=== Building native shared library libdikora_llama_jni.so ==="
-          ./gradlew --no-daemon :app:externalNativeBuildDebug --stacktrace --console=plain
+          ./gradlew -I gradle/verify-no-packaging.init.gradle --no-daemon :app:externalNativeBuildDebug --stacktrace --console=plain
 
       - name: Verify libdikora_llama_jni.so existence and location
         shell: bash
