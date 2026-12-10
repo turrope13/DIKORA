@@ -227,7 +227,7 @@ fun SafetyScreen(
         }
         when {
             snapshot == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (loadError == null) DikoraLoadingState("Открываем SAFETY")
+                if (loadError == null) DikoraLoadingState(label = "Открываем SAFETY")
                 else DikoraErrorState(loadError.orEmpty(), onRetry = ::launchRefresh, modifier = Modifier.padding(DikoraTokens.pageGutter))
             }
             else -> when (section) {
