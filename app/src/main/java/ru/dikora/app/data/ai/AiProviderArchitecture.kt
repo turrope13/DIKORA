@@ -854,10 +854,10 @@ object LlamaCppRuntime {
     external fun nativeInit(nativeLibDir: String): Boolean
     external fun nativeLoadModel(modelPath: String, nThreads: Int, nCtx: Int): Long
     external fun nativeCreateContext(modelPtr: Long, nCtx: Int, nThreads: Int): Long
-    external fun nativeTokenize(modelPtr: Long, text: String): IntArray
+    external fun nativeTokenize(modelPtr: Long, text: ByteArray): IntArray
     external fun nativeEval(ctxPtr: Long, tokens: IntArray, nTokens: Int): Boolean
     external fun nativeSampleNext(ctxPtr: Long, modelPtr: Long): Int
-    external fun nativeTokenToStr(modelPtr: Long, token: Int): String
+    external fun nativeTokenPiece(modelPtr: Long, token: Int): ByteArray?
     external fun nativeIsEog(modelPtr: Long, token: Int): Boolean
     external fun nativeFreeContext(ctxPtr: Long)
     external fun nativeFreeModel(modelPtr: Long)
@@ -1030,7 +1030,7 @@ class LocalLlmProvider(
                 return Result.failure(NativeRuntimeMissingException("Не удалось создать нативный контекст llama.cpp."))
             }
 
-            val tokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt)
+            val tokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt.encodeToByteArray())
             if (tokens.isEmpty()) {
                 return Result.failure(IllegalStateException("Ошибка токенизации запроса."))
             }
@@ -1045,6 +1045,7 @@ class LocalLlmProvider(
             }
 
             val responseBuilder = StringBuilder()
+            val decoder = Utf8TokenDecoder()
             var currentTokens = 0
             val generationLimit = minOf(session.predictLength, session.maxContextTokens - tokens.size - 1)
             while (currentTokens < generationLimit && !session.isCancelled) {
@@ -1052,8 +1053,8 @@ class LocalLlmProvider(
                 val nextToken = LlamaCppRuntime.nativeSampleNext(ctxPtr, modelPtr)
                 if (nextToken < 0) return Result.failure(IllegalStateException("Ошибка выборки токена."))
                 if (LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) break
-                val piece = LlamaCppRuntime.nativeTokenToStr(modelPtr, nextToken)
-                responseBuilder.append(piece)
+                val bytes = checkNotNull(LlamaCppRuntime.nativeTokenPiece(modelPtr, nextToken)) { "Не удалось прочитать байты токена." }
+                responseBuilder.append(decoder.append(bytes))
 
                 val stepOk = LlamaCppRuntime.nativeEval(ctxPtr, intArrayOf(nextToken), 1)
                 if (!stepOk) return Result.failure(IllegalStateException("Ошибка вычисления следующего токена."))
@@ -1062,7 +1063,7 @@ class LocalLlmProvider(
 
             currentCoroutineContext().ensureActive()
             if (session.isCancelled) throw CancellationException("Генерация остановлена.")
-            return Result.success(responseBuilder.toString().trim())
+            return Result.success(responseBuilder.append(decoder.finish()).toString().trim())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (oom: OutOfMemoryError) {
@@ -1120,7 +1121,7 @@ class LocalLlmProvider(
                 return@withLock Result.failure(NativeRuntimeMissingException("не удалось создать нативный контекст llama.cpp."))
             }
 
-            val tokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt)
+            val tokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt.encodeToByteArray())
             if (tokens.isEmpty()) {
                 return@withLock Result.failure(IllegalStateException("Ошибка токенизации запроса."))
             }
@@ -1134,6 +1135,7 @@ class LocalLlmProvider(
                 return@withLock Result.failure(IllegalStateException("Ошибка вычисления контекста."))
             }
 
+            val decoder = Utf8TokenDecoder()
             var currentTokens = 0
             val generationLimit = minOf(session.predictLength, session.maxContextTokens - tokens.size - 1)
             while (currentTokens < generationLimit && !session.isCancelled) {
@@ -1142,8 +1144,9 @@ class LocalLlmProvider(
                 val nextToken = LlamaCppRuntime.nativeSampleNext(ctxPtr, modelPtr)
                 if (nextToken < 0) return@withLock Result.failure(IllegalStateException("Ошибка выборки токена."))
                 if (LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) break
-                val piece = LlamaCppRuntime.nativeTokenToStr(modelPtr, nextToken)
-                responseStream.emitToken(piece)
+                val bytes = checkNotNull(LlamaCppRuntime.nativeTokenPiece(modelPtr, nextToken)) { "Не удалось прочитать байты токена." }
+                val piece = decoder.append(bytes)
+                if (piece.isNotEmpty()) responseStream.emitToken(piece)
 
                 val stepOk = LlamaCppRuntime.nativeEval(ctxPtr, intArrayOf(nextToken), 1)
                 if (!stepOk) return@withLock Result.failure(IllegalStateException("Ошибка вычисления следующего токена."))
@@ -1151,6 +1154,8 @@ class LocalLlmProvider(
             }
             currentCoroutineContext().ensureActive()
             if (responseStream.isCancelled || session.isCancelled) throw CancellationException("Генерация остановлена.")
+            val tail = decoder.finish()
+            if (tail.isNotEmpty()) responseStream.emitToken(tail)
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
             throw cancelled

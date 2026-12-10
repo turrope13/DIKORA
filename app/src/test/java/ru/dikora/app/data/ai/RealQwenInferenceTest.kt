@@ -134,7 +134,7 @@ class RealQwenInferenceTest {
             // 6.3 ChatML Tokenization
             val systemPrompt = "Ты — русскоязычный бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке и охоте."
             val fullPrompt = QwenTokenizer.buildChatPrompt(systemPrompt, TEST_PROMPT, "")
-            val promptTokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt)
+            val promptTokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt.encodeToByteArray())
             assertTrue("Prompt tokens must not be empty", promptTokens.isNotEmpty())
             assertTrue("Prompt tokens count (${promptTokens.size}) within context budget", promptTokens.size < nCtx - 64)
 
@@ -143,6 +143,7 @@ class RealQwenInferenceTest {
             assertTrue("nativeEval of prompt tokens must succeed", evalOk)
 
             // 6.5 Token-by-Token Generation (Sampling)
+            val decoder = Utf8TokenDecoder()
             val responseBuilder = StringBuilder()
             var tokenCount = 0
             val maxTokens = 256
@@ -152,7 +153,7 @@ class RealQwenInferenceTest {
                 if (nextToken < 0 || LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) {
                     break
                 }
-                val piece = LlamaCppRuntime.nativeTokenToStr(modelPtr, nextToken)
+                val piece = decoder.append(checkNotNull(LlamaCppRuntime.nativeTokenPiece(modelPtr, nextToken)))
                 responseBuilder.append(piece)
 
                 val stepOk = LlamaCppRuntime.nativeEval(ctxPtr, intArrayOf(nextToken), 1)
@@ -160,7 +161,7 @@ class RealQwenInferenceTest {
                 tokenCount++
             }
 
-            val finalOutput = responseBuilder.toString().trim()
+            val finalOutput = responseBuilder.append(decoder.finish()).toString().trim()
             println("Real Qwen Generated Response ($tokenCount tokens):\n$finalOutput")
 
             // 6.6 Verification of Generated Content
@@ -175,7 +176,7 @@ class RealQwenInferenceTest {
 
             // 6.7 Repeated Query Test (Verify context reusability without leak or crash)
             val prompt2 = QwenTokenizer.buildChatPrompt(systemPrompt, "Кратко: что лучше для новичка?", "")
-            val tokens2 = LlamaCppRuntime.nativeTokenize(modelPtr, prompt2)
+            val tokens2 = LlamaCppRuntime.nativeTokenize(modelPtr, prompt2.encodeToByteArray())
             val eval2Ok = LlamaCppRuntime.nativeEval(ctxPtr, tokens2, tokens2.size)
             assertTrue("Repeated nativeEval must succeed", eval2Ok)
 

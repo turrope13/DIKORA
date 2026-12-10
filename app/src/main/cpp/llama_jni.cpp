@@ -301,18 +301,17 @@ Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenize(
     JNIEnv *env,
     jobject /* thiz */,
     jlong modelHandle,
-    jstring text
+    jbyteArray text
 ) {
     try {
         auto modelEntry = get_model(modelHandle);
         if (!modelEntry || !text || modelEntry->is_closing.load()) return env->NewIntArray(0);
 
-        ScopedUtfString prompt(env, text);
-        if (!prompt) return env->NewIntArray(0);
-
-        const auto byte_length = strlen(prompt.c_str());
-        if (byte_length > 262144) return env->NewIntArray(0);
-        int32_t prompt_len = static_cast<int32_t>(byte_length);
+        const jsize prompt_len = env->GetArrayLength(text);
+        if (prompt_len <= 0 || prompt_len > 262144) return env->NewIntArray(0);
+        std::vector<char> prompt(prompt_len);
+        env->GetByteArrayRegion(text, 0, prompt_len, reinterpret_cast<jbyte *>(prompt.data()));
+        if (env->ExceptionCheck()) return nullptr;
         std::vector<llama_token> tokens(prompt_len + 32);
 
         int32_t n_tokens = 0;
@@ -322,11 +321,11 @@ Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenize(
             if (modelEntry->is_closing.load() || !modelEntry->model) {
                 return env->NewIntArray(0);
             }
-            n_tokens = llama_tokenize(modelEntry->model, prompt.c_str(), prompt_len, tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
+            n_tokens = llama_tokenize(modelEntry->model, prompt.data(), prompt_len, tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
             if (n_tokens < 0) {
                 if (n_tokens < -262144) return env->NewIntArray(0);
                 tokens.resize(-n_tokens);
-                n_tokens = llama_tokenize(modelEntry->model, prompt.c_str(), prompt_len, tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
+                n_tokens = llama_tokenize(modelEntry->model, prompt.data(), prompt_len, tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
             }
         }
 
@@ -469,8 +468,8 @@ Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeSampleNext(
     }
 }
 
-JNIEXPORT jstring JNICALL
-Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenToStr(
+JNIEXPORT jbyteArray JNICALL
+Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenPiece(
     JNIEnv *env,
     jobject /* thiz */,
     jlong modelHandle,
@@ -478,48 +477,40 @@ Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenToStr(
 ) {
     try {
         auto modelEntry = get_model(modelHandle);
-        if (!modelEntry || modelEntry->is_closing.load()) return env->NewStringUTF("");
+        if (!modelEntry || modelEntry->is_closing.load()) return nullptr;
 
-        char pieceBuf[256];
-        int32_t written = 0;
+        char local[256];
+        std::vector<char> expanded;
+        char *bytes = local;
+        int32_t capacity = sizeof(local);
+        int32_t written;
         {
             std::lock_guard<std::mutex> lock(g_inference_mutex);
-            // DEF-3 TOCTOU check: verify model pointer and closing state under g_inference_mutex
-            if (modelEntry->is_closing.load() || !modelEntry->model) {
-                LOGW("nativeTokenToStr aborted: model %lld was already freed or closing", (long long)modelHandle);
-                return env->NewStringUTF("");
-            }
-            llama_model* model = modelEntry->model;
-            if (!dikora::valid_token(token, llama_n_vocab(model))) return env->NewStringUTF("");
-            written = llama_token_to_piece(model, static_cast<llama_token>(token), pieceBuf, sizeof(pieceBuf) - 1, 0, true);
-        }
+            auto *model = modelEntry->model;
+            if (modelEntry->is_closing.load() || !model ||
+                !dikora::valid_token(token, llama_n_vocab(model))) return nullptr;
 
-        if (written < 0) {
-            if (written < -65536) return env->NewStringUTF("");
-            int32_t reqLen = -written + 1;
-            std::vector<char> dynBuf(reqLen);
-            {
-                std::lock_guard<std::mutex> lock(g_inference_mutex);
-                if (modelEntry->is_closing.load() || !modelEntry->model) {
-                    return env->NewStringUTF("");
-                }
-                written = llama_token_to_piece(modelEntry->model, static_cast<llama_token>(token), dynBuf.data(), reqLen - 1, 0, true);
+            written = llama_token_to_piece(model, token, bytes, capacity, 0, true);
+            if (written < 0 && written >= -65536) {
+                capacity = -written;
+                expanded.resize(capacity);
+                bytes = expanded.data();
+                written = llama_token_to_piece(model, token, bytes, capacity, 0, true);
             }
-            if (written > 0 && written < reqLen) {
-                dynBuf[written] = '\0';
-                return env->NewStringUTF(dynBuf.data());
-            }
-            return env->NewStringUTF("");
         }
+        if (written < 0 || written > capacity) return nullptr;
 
-        pieceBuf[written < static_cast<int32_t>(sizeof(pieceBuf)) ? written : sizeof(pieceBuf) - 1] = '\0';
-        return env->NewStringUTF(pieceBuf);
+        jbyteArray result = env->NewByteArray(written);
+        if (result && written > 0) {
+            env->SetByteArrayRegion(result, 0, written, reinterpret_cast<const jbyte *>(bytes));
+        }
+        return result;
     } catch (const std::exception& e) {
-        LOGE("Exception in nativeTokenToStr: %s", e.what());
-        return env->NewStringUTF("");
+        LOGE("Exception in nativeTokenPiece: %s", e.what());
+        return nullptr;
     } catch (...) {
-        LOGE("Unknown exception in nativeTokenToStr");
-        return env->NewStringUTF("");
+        LOGE("Unknown exception in nativeTokenPiece");
+        return nullptr;
     }
 }
 
