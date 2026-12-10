@@ -3,6 +3,7 @@ package ru.dikora.app.ui.map
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,6 +33,7 @@ internal fun OnlineRasterSurface(
     points: List<MapPlacePoint> = emptyList(),
     userPosition: MapUserPosition? = null,
     onZoomChanged: (Int) -> Unit = {},
+    onPlaceSelected: (String) -> Unit = {},
     onCenterChanged: (Double, Double) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current.applicationContext
@@ -41,6 +43,8 @@ internal fun OnlineRasterSurface(
         mutableStateOf(OnlineMapProjection.project(latitude, longitude, z))
     }
     val latestCallback by rememberUpdatedState(onCenterChanged)
+    val latestPoints by rememberUpdatedState(points)
+    val latestSelection by rememberUpdatedState(onPlaceSelected)
     var size by remember { mutableStateOf(IntSize.Zero) }
     val tiles = remember(center, z, size) {
         visibleOnlineTiles(center, z, size.width.coerceAtMost(8192), size.height.coerceAtMost(8192))
@@ -75,6 +79,18 @@ internal fun OnlineRasterSurface(
     val userColor = MaterialTheme.colorScheme.tertiary
     Box(modifier.onSizeChanged { size = it }) {
         Canvas(Modifier.fillMaxSize().pointerInput(z) {
+            detectTapGestures { tap ->
+                val radius = 24.dp.toPx()
+                latestPoints.map { point ->
+                    val pixel = OnlineMapProjection.project(point.coordinates.latitude, point.coordinates.longitude, z)
+                    val relative = OnlineMapProjection.relative(pixel, center, z)
+                    val dx = size.width / 2.0 + relative.x - tap.x
+                    val dy = size.height / 2.0 + relative.y - tap.y
+                    point to (dx * dx + dy * dy)
+                }.minByOrNull { it.second }?.takeIf { it.second <= radius * radius }
+                    ?.let { latestSelection(it.first.placeId) }
+            }
+        }.pointerInput(z) {
             detectDragGestures(onDragEnd = {
                 val location = OnlineMapProjection.unproject(center, z)
                 latestCallback(location.latitude, location.longitude)
