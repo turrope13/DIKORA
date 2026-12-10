@@ -6,8 +6,8 @@ data class WorkspaceContext(val mode: WorkspaceMode, val shortcuts: List<Workspa
 
 fun deriveWorkspaceContext(safetyKnown: Boolean, overdue: Int?, journalKnown: Boolean, active: Int, plannerKnown: Boolean, hasPlan: Boolean, incomplete: Boolean): WorkspaceContext {
     val mode = when {
-        !safetyKnown || (overdue ?: 0) > 0 -> WorkspaceMode.SAFETY_REVIEW
-        !journalKnown || active > 1 -> WorkspaceMode.UNKNOWN
+        !safetyKnown || overdue == null || overdue != 0 -> WorkspaceMode.SAFETY_REVIEW
+        !journalKnown || active !in 0..1 -> WorkspaceMode.UNKNOWN
         active == 1 -> WorkspaceMode.ACTIVE_OUTING
         !plannerKnown -> WorkspaceMode.UNKNOWN
         incomplete -> WorkspaceMode.PREPARATION
