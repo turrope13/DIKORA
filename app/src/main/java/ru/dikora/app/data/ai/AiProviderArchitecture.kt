@@ -72,7 +72,7 @@ data class AiProviderCapabilities(
 /**
  * Streaming handle with token delivery and cancellation support.
  */
-class AiResponseStream {
+class AiResponseStream(private val onToken: (suspend (String) -> Unit)? = null) {
     private val _tokens = MutableSharedFlow<String>(replay = 50)
     val tokens: Flow<String> = _tokens.asSharedFlow()
 
@@ -89,9 +89,10 @@ class AiResponseStream {
     }
 
     suspend fun emitToken(token: String) {
-        if (!isCancelled) {
-            _tokens.emit(token)
-        }
+        currentCoroutineContext().ensureActive()
+        if (isCancelled) throw CancellationException("Генерация остановлена.")
+        onToken?.invoke(token)
+        _tokens.emit(token)
     }
 
     fun cancel() {
@@ -1029,20 +1030,25 @@ class LocalLlmProvider(
 
             val responseBuilder = StringBuilder()
             var currentTokens = 0
-            while (currentTokens < session.predictLength && !session.isCancelled) {
+            val generationLimit = minOf(session.predictLength, session.maxContextTokens - tokens.size - 1)
+            while (currentTokens < generationLimit && !session.isCancelled) {
+                currentCoroutineContext().ensureActive()
                 val nextToken = LlamaCppRuntime.nativeSampleNext(ctxPtr, modelPtr)
-                if (nextToken < 0 || LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) {
-                    break
-                }
+                if (nextToken < 0) return Result.failure(IllegalStateException("Ошибка выборки токена."))
+                if (LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) break
                 val piece = LlamaCppRuntime.nativeTokenToStr(modelPtr, nextToken)
                 responseBuilder.append(piece)
 
                 val stepOk = LlamaCppRuntime.nativeEval(ctxPtr, intArrayOf(nextToken), 1)
-                if (!stepOk) break
+                if (!stepOk) return Result.failure(IllegalStateException("Ошибка вычисления следующего токена."))
                 currentTokens++
             }
 
+            currentCoroutineContext().ensureActive()
+            if (session.isCancelled) throw CancellationException("Генерация остановлена.")
             return Result.success(responseBuilder.toString().trim())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (oom: OutOfMemoryError) {
             return Result.failure(InsufficientMemoryException("Недостаточно оперативной памяти для завершения генерации: ${oom.message}"))
         } catch (e: Throwable) {
@@ -1059,11 +1065,10 @@ class LocalLlmProvider(
         context: String,
         responseStream: AiResponseStream,
         conversationTurns: List<QwenChatTurn> = emptyList()
-    ) = inferenceMutex.withLock {
+    ): Result<Unit> = inferenceMutex.withLock {
         val readiness = checkReadiness()
         if (readiness.isFailure) {
-            responseStream.emitToken("Ошибка: ${readiness.exceptionOrNull()?.message}")
-            return
+            return@withLock Result.failure(requireNotNull(readiness.exceptionOrNull()))
         }
 
         val session = LocalLlmSession(activeModel)
@@ -1071,6 +1076,8 @@ class LocalLlmProvider(
         var modelPtr = 0L
         var ctxPtr = 0L
         try {
+            currentCoroutineContext().ensureActive()
+            if (responseStream.isCancelled) throw CancellationException("Генерация остановлена.")
             val fullPrompt = if (conversationTurns.isNotEmpty()) {
                 QwenTokenizer.buildMultiTurnChatPrompt(
                     systemPrompt = QwenTokenizer.DEFAULT_SYSTEM_PROMPT,
@@ -1089,51 +1096,54 @@ class LocalLlmProvider(
             val modelFile = modelManager.getModelFile(activeModel)
             modelPtr = LlamaCppRuntime.nativeLoadModel(modelFile.absolutePath, session.numThreads, session.maxContextTokens)
             if (modelPtr == 0L) {
-                responseStream.emitToken("Ошибка: не удалось загрузить модель GGUF в нативный runtime.")
-                return
+                return@withLock Result.failure(NativeRuntimeMissingException("не удалось загрузить модель GGUF в нативный runtime."))
             }
 
             ctxPtr = LlamaCppRuntime.nativeCreateContext(modelPtr, session.maxContextTokens, session.numThreads)
             if (ctxPtr == 0L) {
-                responseStream.emitToken("Ошибка: не удалось создать нативный контекст llama.cpp.")
-                return
+                return@withLock Result.failure(NativeRuntimeMissingException("не удалось создать нативный контекст llama.cpp."))
             }
 
             val tokens = LlamaCppRuntime.nativeTokenize(modelPtr, fullPrompt)
             if (tokens.isEmpty()) {
-                responseStream.emitToken("Ошибка токенизации запроса.")
-                return
+                return@withLock Result.failure(IllegalStateException("Ошибка токенизации запроса."))
             }
 
             if (tokens.size >= session.maxContextTokens - 16) {
-                responseStream.emitToken("Ошибка: запрос слишком длинный для контекстного окна (${tokens.size} токенов).")
-                return
+                return@withLock Result.failure(IllegalStateException("Ошибка: запрос слишком длинный для контекстного окна (${tokens.size} токенов)."))
             }
 
             val evalOk = LlamaCppRuntime.nativeEval(ctxPtr, tokens, tokens.size)
             if (!evalOk) {
-                responseStream.emitToken("Ошибка вычисления контекста.")
-                return
+                return@withLock Result.failure(IllegalStateException("Ошибка вычисления контекста."))
             }
 
             var currentTokens = 0
-            while (currentTokens < session.predictLength && !session.isCancelled) {
+            val generationLimit = minOf(session.predictLength, session.maxContextTokens - tokens.size - 1)
+            while (currentTokens < generationLimit && !session.isCancelled) {
+                currentCoroutineContext().ensureActive()
+                if (responseStream.isCancelled) throw CancellationException("Генерация остановлена.")
                 val nextToken = LlamaCppRuntime.nativeSampleNext(ctxPtr, modelPtr)
-                if (nextToken < 0 || LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) {
-                    break
-                }
+                if (nextToken < 0) return@withLock Result.failure(IllegalStateException("Ошибка выборки токена."))
+                if (LlamaCppRuntime.nativeIsEog(modelPtr, nextToken)) break
                 val piece = LlamaCppRuntime.nativeTokenToStr(modelPtr, nextToken)
                 responseStream.emitToken(piece)
 
                 val stepOk = LlamaCppRuntime.nativeEval(ctxPtr, intArrayOf(nextToken), 1)
-                if (!stepOk) break
+                if (!stepOk) return@withLock Result.failure(IllegalStateException("Ошибка вычисления следующего токена."))
                 currentTokens++
             }
+            currentCoroutineContext().ensureActive()
+            if (responseStream.isCancelled || session.isCancelled) throw CancellationException("Генерация остановлена.")
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (oom: OutOfMemoryError) {
-            responseStream.emitToken("\n[Ошибка: недостаточно оперативной памяти для завершения ответа]")
+            Result.failure(InsufficientMemoryException("Недостаточно оперативной памяти для завершения генерации."))
         } catch (e: Throwable) {
-            responseStream.emitToken("\n[Ошибка инференса: ${e.message}]")
+            Result.failure(e)
         } finally {
+            responseStream.onCancelListener = null
             if (ctxPtr != 0L) LlamaCppRuntime.nativeFreeContext(ctxPtr)
             if (modelPtr != 0L) LlamaCppRuntime.nativeFreeModel(modelPtr)
             session.release()

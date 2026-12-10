@@ -1,9 +1,10 @@
 package ru.dikora.app.data.ai
 
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Job
 
 /** AI Core: coordinates permission-aware context reads, deterministic local analysis and history writes. */
 class AiRepository(
@@ -185,8 +186,10 @@ class AiRepository(
             ?: return AiWriteResult.Failure("Диалог AI больше не найден. Создай новый диалог.")
         if (conversation.messages.size + 2 > AiStorage.MAX_MESSAGES_PER_CONVERSATION) return AiWriteResult.Failure("Диалог достиг лимита ${AiStorage.MAX_MESSAGES_PER_CONVERSATION} сообщений. Создай новый диалог; история не удалена.")
         val preferences = before.preferences.copy(mode = mode)
+        if (preferences.providerMode == AiProviderMode.DISABLED) return AiWriteResult.Failure("Интеллектуальный ассистент отключён в настройках.")
         val requested = engine.requestedModule(question, mode, conversation.context)
         val context = try { gateway.read(preferences, conversation.context, requested, analyzeAll = mode == AiMode.DATA, relatedModules = relatedModulesFor(requested ?: conversation.context.module)) }
+        catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { AiContextRead(emptyList(), listOf(error.message ?: "Не удалось прочитать разрешённые источники."), emptySet()) }
         val previous = conversation.messages.filter { it.role == AiMessageRole.USER && it.createdAt >= (conversation.contextResetAt ?: 0L) }.takeLast(5).map { it.text }
         val chatTurns = conversation.messages
@@ -249,8 +252,8 @@ class AiRepository(
             if (cloudRes.isSuccess) {
                 AiAnswer(
                     text = cloudRes.getOrThrow(),
-                    sources = context.records.take(4).map(AiLocalRecord::citation),
-                    evidenceSummary = "Ответ предоставлен облачной моделью (OpenRouter BYOK).",
+                    sources = emptyList(),
+                    evidenceSummary = "Ответ облачной модели (OpenRouter BYOK). Локальные записи не передавались; факты не проверены.",
                     nextActions = listOf("Сохранить в заметки", "Собрать план"),
                     mode = mode,
                     providerAttribution = AiProviderType.CLOUD_LLM,
@@ -300,9 +303,12 @@ class AiRepository(
             evidenceSummary = sanitizeAiText(answer.evidenceSummary, 500),
             actionDraft = answer.actionDraft
         )
+        val requestJob = currentCoroutineContext()[Job]
+        requestJob?.ensureActive()
         return storage.update { latest ->
+            requestJob?.ensureActive()
             val current = latest.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог удалён до сохранения ответа.")
-            require(current.messages == conversation.messages) { "Диалог изменился во время поиска. Перечитай его перед следующим запросом." }
+            requireAiRequestUnchanged(before, conversation, latest, current)
             val title = if (current.messages.isEmpty()) question.take(72).ifBlank { "Диалог AI" } else current.title
             val updated = current.copy(title = title, updatedAt = maxOf(now + 1, current.updatedAt + 1L), context = current.context, messages = current.messages + user + response)
             latest.copy(preferences = latest.preferences.copy(mode = mode), conversations = (latest.conversations.map { if (it.id == conversationId) updated else it }).sortedByDescending { it.updatedAt })
@@ -313,7 +319,7 @@ class AiRepository(
         conversationId: String,
         prompt: String,
         mode: AiMode,
-        onToken: (String) -> Unit
+        onToken: suspend (String) -> Unit
     ): AiWriteResult {
         val question = sanitizeAiText(prompt).trim()
         require(question.isNotBlank()) { "Напиши вопрос." }
@@ -325,6 +331,7 @@ class AiRepository(
             return AiWriteResult.Failure("Диалог достиг лимита ${AiStorage.MAX_MESSAGES_PER_CONVERSATION} сообщений. Создай новый диалог; история не удалена.")
         }
         val preferences = before.preferences.copy(mode = mode)
+        if (preferences.providerMode == AiProviderMode.DISABLED) return AiWriteResult.Failure("Интеллектуальный ассистент отключён в настройках.")
         val requested = engine.requestedModule(question, mode, conversation.context)
         val context = try {
             gateway.read(
@@ -334,6 +341,8 @@ class AiRepository(
                 analyzeAll = mode == AiMode.DATA,
                 relatedModules = relatedModulesFor(requested ?: conversation.context.module)
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
             AiContextRead(emptyList(), listOf(error.message ?: "Не удалось прочитать разрешённые источники."), emptySet())
         }
@@ -348,25 +357,26 @@ class AiRepository(
             localLlmProvider.isReady()
 
         if (isLocalLlmReady) {
-            val responseStream = AiResponseStream()
             val streamBuilder = StringBuilder()
-            val streamJob = CoroutineScope(Dispatchers.IO).launch {
-                responseStream.tokens.collect { token ->
-                    streamBuilder.append(token)
-                    onToken(token)
+            // Direct structured delivery: every callback completes before native inference advances.
+            // No detached collector, replay truncation, or shared mutable buffer across threads.
+            val responseStream = AiResponseStream { token ->
+                val accepted = token.take((AiStorage.MAX_MESSAGE_LENGTH - streamBuilder.length).coerceAtLeast(0))
+                if (accepted.isNotEmpty()) {
+                    streamBuilder.append(accepted)
+                    onToken(accepted)
                 }
             }
-            try {
-                localLlmProvider!!.answerStream(
-                    prompt = question,
-                    context = context.records.take(5).joinToString("; ") { it.title },
-                    responseStream = responseStream,
-                    conversationTurns = chatTurns
-                )
-            } finally {
-                streamJob.cancel()
+            val inference = localLlmProvider!!.answerStream(
+                prompt = question,
+                context = context.records.take(5).joinToString("; ") { it.title + ": " + it.body.take(160) },
+                responseStream = responseStream,
+                conversationTurns = chatTurns
+            )
+            currentCoroutineContext().ensureActive()
+            if (inference.isFailure) {
+                return AiWriteResult.Failure("Локальная генерация не завершена. Ответ не сохранён. ${inference.exceptionOrNull()?.message.orEmpty()}")
             }
-
             val answerText = streamBuilder.toString().trim()
             if (answerText.isNotBlank()) {
                 val now = maxOf(System.currentTimeMillis(), conversation.contextResetAt ?: 0L)
@@ -378,8 +388,12 @@ class AiRepository(
                     sources = context.records.take(AiStorage.MAX_SOURCES).map(AiLocalRecord::citation),
                     evidenceSummary = "Ответ сгенерирован локальной нейросетью Qwen2.5 на устройстве (Streaming)."
                 )
+                val requestJob = currentCoroutineContext()[Job]
+                requestJob?.ensureActive()
                 return storage.update { latest ->
+                    requestJob?.ensureActive()
                     val current = latest.conversations.singleOrNull { it.id == conversationId } ?: error("Диалог удалён.")
+                    requireAiRequestUnchanged(before, conversation, latest, current)
                     val title = if (current.messages.isEmpty()) question.take(72).ifBlank { "Диалог AI" } else current.title
                     val updated = current.copy(
                         title = title,
@@ -393,6 +407,7 @@ class AiRepository(
                     )
                 }
             }
+            return AiWriteResult.Failure("Нейросеть вернула пустой ответ. История не изменена.")
         }
 
         val askResult = ask(conversationId, prompt, mode)
@@ -428,5 +443,25 @@ class AiRepository(
     companion object {
         const val MAX_USER_MESSAGE_LENGTH = AiStorage.MAX_MESSAGE_LENGTH
         fun newId(): String = UUID.randomUUID().toString()
+    }
+}
+
+
+/** Reject results produced from a previous conversation or privacy/provider configuration. */
+internal fun requireAiRequestUnchanged(
+    before: AiSnapshot,
+    original: AiConversation,
+    latest: AiSnapshot,
+    current: AiConversation
+) {
+    require(current.messages == original.messages &&
+        current.context == original.context &&
+        current.contextResetAt == original.contextResetAt) {
+        "Диалог или его контекст изменился во время генерации. Ответ не сохранён."
+    }
+    // A changed global selected display mode alone is harmless; permissions, provider, key and
+    // user profile changes must invalidate an answer generated under the former configuration.
+    require(latest.preferences.copy(mode = before.preferences.mode) == before.preferences) {
+        "Настройки AI изменились во время генерации. Ответ не сохранён."
     }
 }

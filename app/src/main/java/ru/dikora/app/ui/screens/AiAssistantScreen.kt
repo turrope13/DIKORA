@@ -241,7 +241,7 @@ fun AiAssistantScreen(
                 val id = targetConversationId ?: return@launch
                 when (val result = withContext(Dispatchers.IO) {
                     repository.askStream(id, value, mode) { token ->
-                        scope.launch(Dispatchers.Main) {
+                        withContext(Dispatchers.Main) {
                             if (activeJob === responseJob && processing) {
                                 streamingOutput = streamingOutput.orEmpty() + token
                             }
