@@ -287,6 +287,7 @@ fun FieldModeScreen(
     } else emptyList()
     val linkedSafety = safetyLinksForPlan.singleOrNull()?.let { link -> safetyPlans.singleOrNull { it.id == link.targetId } }
     var deadlineNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    var largeControls by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
             deadlineNow = System.currentTimeMillis()
@@ -392,6 +393,14 @@ fun FieldModeScreen(
                     if (data?.safety is SafetyLoadResult.Failure) {
                         FieldNotice("Не удалось проверить контрольное время SAFETY.", error = true)
                     }
+                    if (linkedSafety?.status == ru.dikora.app.data.safety.SafetyPlanStatus.ACTIVE) {
+                        val deadline = linkedSafety.returnAt
+                        if (deadline != null && deadline > 0L) {
+                            FieldInfoLine("Контрольное время", fieldDateTime(deadline))
+                            val remaining = if (deadline > deadlineNow) (deadline - deadlineNow - 1L) / 60000L + 1L else 0L
+                            FieldInfoLine("До контрольного времени", if (remaining > 0L) "$remaining мин" else "Время наступило")
+                        } else FieldNotice("Контрольное время не задано.", error = false)
+                    }
                     when (deadlineStatus) {
                         ru.dikora.app.data.safety.SafetyDeadlineStatus.DUE_OR_OVERDUE -> {
                             FieldNotice("Контрольное время наступило. Проверь состояние плана.", error = true)
@@ -441,15 +450,17 @@ fun FieldModeScreen(
 
             item(key = "field-quick-actions") {
                 FieldCard(title = "Быстрые действия", icon = Icons.Rounded.Explore) {
-                    OutlinedButton(onClick = { onOpenSafety(linkedSafety?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Безопасность и контрольное время") }
-                    OutlinedButton(onClick = { onOpenJournal(chosenOuting?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Журнал выезда") }
+                    OutlinedButton(onClick = { largeControls = !largeControls }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(if (largeControls) "Обычные кнопки" else "Увеличенные кнопки") }
+                    val controlHeight = if (largeControls) 76.dp else 56.dp
+                    OutlinedButton(onClick = { onOpenSafety(linkedSafety?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = controlHeight)) { Text("Безопасность и контрольное время") }
+                    OutlinedButton(onClick = { onOpenJournal(chosenOuting?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = controlHeight)) { Text("Журнал выезда") }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onOpenPlace(selectedPlace?.id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Места") }
-                        OutlinedButton(onClick = { onOpenGear(null) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Снаряжение") }
+                        OutlinedButton(onClick = { onOpenPlace(selectedPlace?.id) }, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text("Места") }
+                        OutlinedButton(onClick = { onOpenGear(null) }, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text("Снаряжение") }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onOpenWeather(chosenOuting?.id, selectedPlace?.id, plan?.id) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Погода") }
-                        OutlinedButton(onClick = { onOpenKnowledge(null) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Справочник") }
+                        OutlinedButton(onClick = { onOpenWeather(chosenOuting?.id, selectedPlace?.id, plan?.id) }, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text("Погода") }
+                        OutlinedButton(onClick = { onOpenKnowledge(null) }, modifier = Modifier.weight(1f).heightIn(min = controlHeight)) { Text("Справочник") }
                     }
                 }
             }
