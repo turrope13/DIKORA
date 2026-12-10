@@ -302,7 +302,7 @@ fun WeatherScreen(
                 modifier = Modifier.padding(DikoraTokens.pageGutter)
             )
         } else if (snapshot == null) {
-            DikoraLoadingState("Читаем сохранённые погодные данные…")
+            DikoraLoadingState(label = "Читаем сохранённые погодные данные…")
         }
         if (snapshot != null) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
             when (selectedSection) {
