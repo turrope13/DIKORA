@@ -49,7 +49,12 @@ object PlaceOverlayProvider {
     fun clusterPoints(
         points: List<MapPlacePoint>,
         thresholdDegrees: Double = 0.0004
-    ): List<MapPlaceCluster> {
+    ): List<MapPlaceCluster> =
+        ru.dikora.app.data.core.PerformanceMonitor.session.measure("Кластеризация карты") {
+            clusterInternal(points, thresholdDegrees)
+        }
+
+    private fun clusterInternal(points: List<MapPlacePoint>, thresholdDegrees: Double): List<MapPlaceCluster> {
         require(thresholdDegrees.isFinite() && thresholdDegrees in 0.0..180.0)
         if (points.isEmpty()) return emptyList()
         val clusters = mutableListOf<MapPlaceCluster>()
