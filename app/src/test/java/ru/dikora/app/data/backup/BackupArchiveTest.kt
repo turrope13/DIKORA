@@ -547,7 +547,7 @@ class BackupArchiveTest {
             MergeRecord("JOURNAL", "outing-1", "{\"id\":\"outing-1\"}"),
             MergeRecord("JOURNAL", "outing-1", "{\"id\":\"outing-1\",\"title\":\"other\"}")
         ))
-        assertEquals(MergeDecision.ADD, results[0].decision)
+        assertEquals(MergeDecision.CONFLICT, results[0].decision)
         assertEquals(MergeDecision.CONFLICT, results[1].decision)
     }
 
