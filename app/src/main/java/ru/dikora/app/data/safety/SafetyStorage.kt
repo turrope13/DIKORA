@@ -29,9 +29,7 @@ class SharedPreferencesSafetyStorage(context: Context) : SafetyStorage {
         try {
             val encoded = changed.toJson().toString()
             if (preferences.edit().putString(SNAPSHOT_KEY, encoded).commit()) return@synchronized SafetyWriteResult.Success(changed)
-            val observed = readUnsafe()
-            if (observed is SafetyLoadResult.Success && observed.snapshot == changed) SafetyWriteResult.Success(changed)
-            else SafetyWriteResult.Failure("Не удалось подтвердить сохранение данных SAFETY. Повтори попытку.")
+            SafetyWriteResult.Failure("Запись SAFETY на диск не подтверждена. Проверь данные перед повтором.")
         } catch (error: Exception) {
             SafetyWriteResult.Failure(error.message ?: "Не удалось сохранить данные SAFETY.")
         }
