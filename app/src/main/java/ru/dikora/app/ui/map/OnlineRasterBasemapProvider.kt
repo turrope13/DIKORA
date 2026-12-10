@@ -35,6 +35,7 @@ internal class OnlineRasterBasemapProvider : MapBasemapProvider {
             zoom = viewport.zoom,
             modifier = modifier,
             points = request.points,
+            onPlaceSelected = onPlaceSelected,
             userPosition = request.userPosition,
             onZoomChanged = { viewport = viewport.copy(zoom = it) },
             onCenterChanged = { latitude, longitude ->
