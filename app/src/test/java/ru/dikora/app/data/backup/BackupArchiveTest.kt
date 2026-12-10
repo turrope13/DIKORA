@@ -73,6 +73,44 @@ class BackupArchiveTest {
         }
     }.toByteArray()
 
+    @Test
+    fun exportedArchiveExcludesStoredCloudCredentialsAndConsent() = runBlocking {
+        val storage = SharedPreferencesAiStorage(context)
+        val conversation = AiConversation(title = "Retained history")
+        assertTrue(storage.update { ru.dikora.app.data.ai.AiSnapshot(conversations = listOf(conversation)) } is ru.dikora.app.data.ai.AiWriteResult.Saved)
+        val prefs = context.getSharedPreferences(SharedPreferencesAiStorage.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val raw = org.json.JSONObject(requireNotNull(prefs.getString(SharedPreferencesAiStorage.SNAPSHOT_KEY, null)))
+        val credentialMarker = "ks:test-device-bound-ciphertext"
+        raw.getJSONObject("preferences").put("userCloudApiKey", credentialMarker).put("isCloudConsentGranted", true)
+        assertTrue(prefs.edit().putString(SharedPreferencesAiStorage.SNAPSHOT_KEY, raw.toString()).commit())
+        val manager = BackupArchiveManager(context)
+        val plan = manager.prepare()
+        val output = ByteArrayOutputStream()
+        manager.write(output, plan)
+        var found = false
+        ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (entry.name.endsWith(".json")) {
+                    val content = zip.readBytes().toString(Charsets.UTF_8)
+                    assertFalse(content.contains(credentialMarker))
+                    if (entry.name == "data/intelligence.json") {
+                        found = true
+                        val payload = org.json.JSONObject(content).getJSONObject("stores").getJSONObject("dikora_ai")
+                        val snapshot = org.json.JSONObject(payload.getJSONObject("ai_snapshot_v1").getString("value"))
+                        val settings = snapshot.getJSONObject("preferences")
+                        assertFalse(settings.has("userCloudApiKey"))
+                        assertFalse(settings.getBoolean("isCloudConsentGranted"))
+                        assertEquals(conversation.id, snapshot.getJSONArray("conversations").getJSONObject(0).getString("id"))
+                    }
+                }
+                zip.closeEntry()
+            }
+        }
+        assertTrue(found)
+        assertEquals(raw.toString(), prefs.getString(SharedPreferencesAiStorage.SNAPSHOT_KEY, null))
+    }
+
     @Test fun securityAuditorAcceptsOrdinaryZip() {
         assertTrue(ZipSecurityAuditor.audit(ByteArrayInputStream(securityTestZip())).success)
     }

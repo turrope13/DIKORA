@@ -920,7 +920,7 @@ private fun AiProviderSettingsDialog(
                 Spacer(Modifier.height(12.dp))
                 Text("☁️ Облачные модели (BYOK · Опционально)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    "Используется прямой защищённый протокол HTTPS к OpenRouter (Llama 3.2 3B Free). DIKORA не имеет собственных серверов и не хранит ваши ключи.",
+                    "Используется прямой защищённый протокол HTTPS к OpenRouter (Llama 3.2 3B Free). DIKORA не имеет собственных серверов; ключ сохраняется на устройстве через Android Keystore.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -933,7 +933,7 @@ private fun AiProviderSettingsDialog(
                         onCheckedChange = { local = local.copy(isCloudConsentGranted = it) }
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("Я согласен на передачу обезличенного текста вопросов в облако", style = MaterialTheme.typography.bodySmall)
+                    Text("Я согласен на передачу текста вопросов в облако после фильтрации. Не вводи личные данные.", style = MaterialTheme.typography.bodySmall)
                 }
 
                 if (local.isCloudConsentGranted) {
@@ -949,7 +949,7 @@ private fun AiProviderSettingsDialog(
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
                     )
                     Text(
-                        "Ключ хранится исключительно на вашем устройстве.",
+                        "Ключ используется для авторизации OpenRouter, не включается в резервные копии. Устаревший ключ потребуется ввести повторно.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 2.dp)

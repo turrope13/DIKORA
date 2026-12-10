@@ -1140,19 +1140,39 @@ class AiIntelligenceCoreTest {
     }
 
     @Test
-    fun testApiKeyStorageSecurityObfuscation() {
-        val originalKey = "sk-openrouter-test-api-key-12345"
-        val protectedKey = ApiKeyStorageSecurity.protectKey(originalKey)
-
-        assertFalse(protectedKey.isBlank())
-        assertFalse(protectedKey.contains(originalKey))
-
-        val recoveredKey = ApiKeyStorageSecurity.unprotectKey(protectedKey)
-        assertEquals(originalKey, recoveredKey)
-
-        // Empty and blank keys
+    fun apiKeyNeverFallsBackToReversibleStorage() {
+        val original = "test-credential-not-real"
+        val protected = runCatching { ApiKeyStorageSecurity.protectKey(original) }
+        protected.onSuccess { ciphertext ->
+            assertTrue(ciphertext.startsWith("ks:"))
+            assertFalse(ciphertext.contains(original))
+            assertEquals(original, ApiKeyStorageSecurity.unprotectKey(ciphertext))
+        }
+        // Robolectric may have no Android Keystore; a failed write is intentional.
+        assertEquals("", ApiKeyStorageSecurity.unprotectKey(original))
+        assertEquals("", ApiKeyStorageSecurity.unprotectKey("ks:invalid"))
         assertEquals("", ApiKeyStorageSecurity.protectKey(""))
         assertEquals("", ApiKeyStorageSecurity.unprotectKey(""))
+    }
+
+    @Test
+    fun legacyKeyIsRetiredWithoutLosingConversation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = SharedPreferencesAiStorage(context)
+        val history = AiConversation(title = "Saved conversation")
+        assertTrue(storage.update { AiSnapshot(conversations = listOf(history)) } is AiWriteResult.Saved)
+        val prefs = context.getSharedPreferences(SharedPreferencesAiStorage.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val raw = JSONObject(requireNotNull(prefs.getString(SharedPreferencesAiStorage.SNAPSHOT_KEY, null)))
+        raw.getJSONObject("preferences").put("userCloudApiKey", "legacy-value").put("isCloudConsentGranted", true)
+        assertTrue(prefs.edit().putString(SharedPreferencesAiStorage.SNAPSHOT_KEY, raw.toString()).commit())
+
+        val loaded = storage.load() as AiLoadResult.Success
+        assertEquals(listOf(history), loaded.snapshot.conversations)
+        assertEquals("", loaded.snapshot.preferences.userCloudApiKey)
+        assertFalse(loaded.snapshot.preferences.isCloudConsentGranted)
+        val cleaned = JSONObject(requireNotNull(prefs.getString(SharedPreferencesAiStorage.SNAPSHOT_KEY, null)))
+        assertEquals("", cleaned.getJSONObject("preferences").getString("userCloudApiKey"))
+        assertFalse(cleaned.getJSONObject("preferences").getBoolean("isCloudConsentGranted"))
     }
 
     @Test

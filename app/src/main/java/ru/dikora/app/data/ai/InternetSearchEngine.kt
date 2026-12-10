@@ -3,8 +3,11 @@ package ru.dikora.app.data.ai
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
-import java.io.BufferedReader
+import java.io.Reader
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -151,10 +154,14 @@ class InternetSearchEngine(
             val encodedQuery = URLEncoder.encode(cleanQuery, "UTF-8")
             val urlString = "$openSearchEndpoint?action=query&list=search&srsearch=$encodedQuery&format=json&utf8=1&srlimit=5"
             val url = URL(urlString)
+            require(url.protocol == "https" && url.host.equals("ru.wikipedia.org", ignoreCase = true) &&
+                url.userInfo == null && (url.port == -1 || url.port == 443) && url.path == "/w/api.php" &&
+                url.ref == null) { "Разрешён только официальный HTTPS API Wikipedia." }
 
             val connection = (url.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8_000
                 readTimeout = 12_000
+                instanceFollowRedirects = false
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "DikoraOutdoorApp/1.1 (https://github.com/turrope13/DIKORA)")
             }
@@ -172,14 +179,14 @@ class InternetSearchEngine(
                 )
             }
 
-            val responseText = connection.inputStream.bufferedReader(Charsets.UTF_8).use(BufferedReader::readText)
+            val responseText = connection.inputStream.bufferedReader(Charsets.UTF_8).use { readBoundedWebResponse(it) }
             val json = JSONObject(responseText)
             val queryObj = json.optJSONObject("query")
             val searchArray = queryObj?.optJSONArray("search")
 
             val results = mutableListOf<WebSearchResult>()
             if (searchArray != null) {
-                for (i in 0 until searchArray.length()) {
+                for (i in 0 until minOf(searchArray.length(), 5)) {
                     val item = searchArray.getJSONObject(i)
                     val title = item.optString("title")
                     val snippetHtml = item.optString("snippet")
@@ -257,4 +264,21 @@ class InternetSearchEngine(
             verifiedAt = 0L
         )
     }
+}
+
+
+/** Limit decompressed characters as well as respecting cancellation between reads. */
+internal suspend fun readBoundedWebResponse(reader: Reader, maxChars: Int = 262_144): String {
+    require(maxChars > 0)
+    val result = StringBuilder()
+    val buffer = CharArray(4096)
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val count = reader.read(buffer)
+        if (count < 0) break
+        if (count == 0) throw IOException("Чтение ответа Wikipedia остановилось.")
+        if (count > maxChars - result.length) throw IOException("Ответ Wikipedia превышает допустимый размер.")
+        result.append(buffer, 0, count)
+    }
+    return result.toString()
 }

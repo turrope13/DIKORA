@@ -26,27 +26,21 @@ object ApiKeyStorageSecurity {
     private const val AES_GCM = "AES/GCM/NoPadding"
     private const val GCM_TAG_LENGTH = 128
     private const val GCM_IV_LENGTH = 12
-    private const val FALLBACK_SALT = "DIKORA_LOCAL_SECURITY_SALT_2026_BYOK"
 
+    /** Never persist a credential unless Android Keystore encryption succeeds. */
     fun protectKey(plain: String): String {
         if (plain.isBlank()) return ""
-        return try {
-            protectWithKeyStore(plain)
-        } catch (_: Throwable) {
-            protectWithFallback(plain)
-        }
+        return protectWithKeyStore(plain)
     }
 
+    /** Legacy obfuscated/plaintext values and invalid ciphertext are not usable credentials. */
     fun unprotectKey(protected: String): String {
-        if (protected.isBlank()) return ""
-        if (protected.startsWith("ks:")) {
-            return try {
-                unprotectWithKeyStore(protected.removePrefix("ks:"))
-            } catch (_: Throwable) {
-                unprotectWithFallback(protected.removePrefix("ks:"))
-            }
+        if (!protected.startsWith("ks:")) return ""
+        return try {
+            unprotectWithKeyStore(protected.removePrefix("ks:"))
+        } catch (_: Exception) {
+            ""
         }
-        return unprotectWithFallback(protected)
     }
 
     private fun protectWithKeyStore(plain: String): String {
@@ -98,29 +92,7 @@ object ApiKeyStorageSecurity {
         return String(decrypted, Charsets.UTF_8)
     }
 
-    private fun protectWithFallback(plain: String): String {
-        val bytes = plain.toByteArray(Charsets.UTF_8)
-        val saltBytes = FALLBACK_SALT.toByteArray(Charsets.UTF_8)
-        val obfuscated = ByteArray(bytes.size)
-        for (i in bytes.indices) {
-            obfuscated[i] = (bytes[i].toInt() xor saltBytes[i % saltBytes.size].toInt()).toByte()
-        }
-        return java.util.Base64.getEncoder().encodeToString(obfuscated)
-    }
 
-    private fun unprotectWithFallback(protected: String): String {
-        return try {
-            val bytes = java.util.Base64.getDecoder().decode(protected)
-            val saltBytes = FALLBACK_SALT.toByteArray(Charsets.UTF_8)
-            val deobfuscated = ByteArray(bytes.size)
-            for (i in bytes.indices) {
-                deobfuscated[i] = (bytes[i].toInt() xor saltBytes[i % saltBytes.size].toInt()).toByte()
-            }
-            String(deobfuscated, Charsets.UTF_8)
-        } catch (_: Exception) {
-            protected
-        }
-    }
 }
 
 class SharedPreferencesAiStorage(context: Context) : AiStorage {
@@ -133,10 +105,15 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
             is AiLoadResult.Success -> result.snapshot
             is AiLoadResult.Failure -> return@synchronized AiWriteResult.Failure(result.message)
         }
-        val next = try { transform(before).sanitized().also(::validate) } catch (error: Exception) {
+        val next = try { transform(before).sanitized().withoutInactiveCloudKey().also(::validate) } catch (error: Exception) {
             return@synchronized AiWriteResult.Failure(error.message ?: "Изменение AI отклонено.")
         }
-        val committed = runCatching { prefs.edit().putString(SNAPSHOT_KEY, next.toJson().toString()).commit() }.getOrDefault(false)
+        val encoded = try {
+            next.toJson().toString()
+        } catch (_: Exception) {
+            return@synchronized AiWriteResult.Failure("Не удалось защитить API-ключ в Android Keystore. Настройки не изменены; повтори попытку или отключи облачный режим.")
+        }
+        val committed = runCatching { prefs.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
         val observed = readUnsafe()
         if (observed is AiLoadResult.Success && observed.snapshot == next) AiWriteResult.Saved(next)
         else AiWriteResult.Failure(if (committed) "Не удалось подтвердить запись AI повторным чтением; перечитай данные перед повтором." else "Запись AI могла сохраниться; перечитай данные перед повтором.")
@@ -146,12 +123,30 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
 
     private fun readUnsafe(): AiLoadResult = try {
         val raw = prefs.getString(SNAPSHOT_KEY, null)
-        val snapshot = if (raw == null) AiSnapshot() else JSONObject(raw).toSnapshot()
+        val document = raw?.let(::JSONObject)
+        val snapshot = document?.toSnapshot() ?: AiSnapshot()
         validate(snapshot)
+        // Retire old reversible credentials only after the remaining snapshot validates.
+        // Do not attempt to decode them, and preserve all other fields byte-for-field semantically.
+        val settings = document?.optJSONObject("preferences")
+        val storedKey = settings?.optString("userCloudApiKey").orEmpty()
+        if (storedKey.isNotBlank() && !storedKey.startsWith("ks:")) {
+            requireNotNull(settings).put("userCloudApiKey", "").put("isCloudConsentGranted", false)
+            val cleaned = requireNotNull(document).toString()
+            check(prefs.edit().putString(SNAPSHOT_KEY, cleaned).commit() &&
+                prefs.getString(SNAPSHOT_KEY, null) == cleaned) { "Не удалось удалить устаревший небезопасный API-ключ." }
+        }
         AiLoadResult.Success(snapshot)
     } catch (error: Exception) {
         AiLoadResult.Failure("Не удалось прочитать локальные данные AI. Исходные данные не изменены. ${error.message ?: "Хранилище повреждено."}")
     }
+
+    private fun AiSnapshot.withoutInactiveCloudKey(): AiSnapshot =
+        if (!preferences.isCloudConsentGranted ||
+            preferences.providerMode == AiProviderMode.ONLY_LOCAL ||
+            preferences.providerMode == AiProviderMode.DISABLED) {
+            copy(preferences = preferences.copy(userCloudApiKey = ""))
+        } else this
 
     private fun AiSnapshot.sanitized() = copy(conversations = conversations.map { conversation ->
         conversation.copy(title = sanitizeAiText(conversation.title, 100), context = conversation.context.copy(title = conversation.context.title?.let { sanitizeAiText(it, 120) }), messages = conversation.messages.map { message ->
@@ -277,9 +272,10 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
         val providerModeStr = p.optString("providerMode", AiProviderMode.AUTO.name)
         val providerMode = runCatching { enumValue<AiProviderMode>(providerModeStr) }.getOrDefault(AiProviderMode.AUTO)
         val selectedModelId = p.optString("selectedModelId", "qwen2.5-0.5b-instruct-q4")
-        val isCloudConsentGranted = p.optBoolean("isCloudConsentGranted", false)
         val rawCloudApiKey = p.optString("userCloudApiKey", "")
-        val userCloudApiKey = if (rawCloudApiKey.isNotBlank()) ApiKeyStorageSecurity.unprotectKey(rawCloudApiKey) else ""
+        val userCloudApiKey = ApiKeyStorageSecurity.unprotectKey(rawCloudApiKey)
+        val isCloudConsentGranted = p.optBoolean("isCloudConsentGranted", false) &&
+            (rawCloudApiKey.isBlank() || userCloudApiKey.isNotBlank())
         val downloadOverWifiOnly = p.optBoolean("downloadOverWifiOnly", true)
 
         return AiSnapshot(

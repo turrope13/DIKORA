@@ -329,7 +329,8 @@ class BackupArchiveManager(private val context: Context) {
             "Полное восстановление и объединение отключены до появления проверяемого staging/rollback для Room, preferences и файлов.",
             "Неизменяемый встроенный каталог KNOWLEDGE исключён; локально сохранённые WEATHER forecasts экспортируются без обновления из сети.",
             "Для offline-карт проверяется размер и каталог SHA-256; Mapsforge-парсер архива верификатором не запускается.",
-            "Отдельные ID-ссылки между модулями сохраняются, но текущие хранилища не обеспечивают FK для всех таких связей."
+            "Отдельные ID-ссылки между модулями сохраняются, но текущие хранилища не обеспечивают FK для всех таких связей.",
+            "Архив не зашифрован и может содержать личные записи, фото и координаты. Храни его в защищённом месте. API-ключ и согласие на облачный AI не экспортируются."
         )
         validateReadableStores()
         if (prefs("dikora_knowledge_catalog").all["catalog_v1"] != null) {
@@ -556,9 +557,18 @@ class BackupArchiveManager(private val context: Context) {
             drafts.length() + (if (profile == null) 0 else 1) + (if (communityRoot?.optJSONObject("settings") != null) 1 else 0))
 
         val aiPrefs = prefs("dikora_ai")
-        val ai = JSONObject().put("schemaVersion", 1).put("stores", JSONObject()
-            .put("dikora_ai", takePrefs(aiPrefs, exact = setOf("ai_snapshot_v1"))))
+        // Never copy the raw AI preference value into a portable archive.
+        // A Keystore-encrypted credential is device-bound; a legacy one may be reversible.
         val aiRoot = rawObject(aiPrefs.all["ai_snapshot_v1"])
+        val portableAiPrefs = JSONObject()
+        if (aiRoot != null) {
+            val settings = requireNotNull(aiRoot.optJSONObject("preferences")) { "Настройки AI повреждены." }
+            settings.remove("userCloudApiKey")
+            settings.put("isCloudConsentGranted", false)
+            portableAiPrefs.put("ai_snapshot_v1", typedValue(aiRoot.toString()))
+        }
+        val ai = JSONObject().put("schemaVersion", 1).put("stores", JSONObject()
+            .put("dikora_ai", portableAiPrefs))
         val conversations = aiRoot?.optJSONArray("conversations") ?: JSONArray()
         var messageCount = 0
         for (i in 0 until conversations.length()) messageCount += conversations.optJSONObject(i)?.optJSONArray("messages")?.length() ?: 0
