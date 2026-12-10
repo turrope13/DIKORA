@@ -393,7 +393,7 @@ fun HomeScreen(
         ?.sortedByDescending { it.updatedAt }.orEmpty()
     val homeInsight = intelligenceAnswers.firstOrNull { it.insightKey != "intelligence:coverage" }
     val fieldPlanId = if (journalFlowError != null || plannerResult !is PlannerLoadResult.Success) null else if (openOuting == null) upcomingPlan?.id else plans.singleOrNull { openOuting.id in it.linkedOutingIds && it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }?.id
-    val activeOutingIds = outings.filter { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED }.map { it.id }
+    val activeOutingIds = remember(outings) { outings.filter { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED }.map { it.id } }
     val homePriorities = prioritizeHome(HomeContext(workspaceHealth, overduePlans?.size, activeOutingIds,
         incompletePreparationPlans.map { it.id }, todayPlans.map { it.id }, upcomingPlan?.id))
 
@@ -509,19 +509,19 @@ fun HomeScreen(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val contextTools = ru.dikora.app.data.core.deriveWorkspaceContext(
+                val contextTools = remember(safetyResult, overduePlans?.size, journalFlowLoaded, journalFlowError, activeOutingIds.size, plannerResult, upcomingPlan, todayPlans, incompletePreparationPlans) { ru.dikora.app.data.core.deriveWorkspaceContext(
                     safetyResult is SafetyLoadResult.Success, overduePlans?.size,
                     journalFlowLoaded && journalFlowError == null, activeOutingIds.size,
                     plannerResult is PlannerLoadResult.Success, upcomingPlan != null || todayPlans.isNotEmpty(),
                     incompletePreparationPlans.isNotEmpty()
-                )
+                ) }
                 val inventory = remember(gear) { gear?.let { ru.dikora.app.data.gear.analyzeGearInventory(it) } }
-                val tasks = ru.dikora.app.data.core.smartTasks(
+                val tasks = remember(overduePlans?.size, activeOutingIds.size, journalFlowLoaded, journalFlowError, incompletePreparationPlans.size, plannerResult, preparationStates, gear, inventory) { ru.dikora.app.data.core.smartTasks(
                     overduePlans?.size,
                     activeOutingIds.size.takeIf { journalFlowLoaded && journalFlowError == null },
                     incompletePreparationPlans.size.takeIf { plannerResult is PlannerLoadResult.Success && preparationStates != null && gear != null },
                     inventory?.repairItems?.size, inventory?.wornItems?.size
-                )
+                ) }
                 var showAllTasks by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                 SectionHeading("Список действий", "Автоматически по локальным записям")
                 val visibleTasks = if (showAllTasks) tasks else tasks.take(3)
