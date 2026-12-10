@@ -913,7 +913,16 @@ private fun MainShell(
         },
         bottomBar = {
             if (!showGear && !showPlanner && !showKnowledge && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showAi && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter) {
-                DikoraBottomNavigation(selectedTab, selectTabFromShell)
+                ru.dikora.app.ui.theme.DikoraBottomNavigation(
+                    selectedTab = selectedTab,
+                    onSelectTab = selectTabFromShell,
+                    onOpenKnowledge = {
+                        returnToPlannerAfterKnowledge = false
+                        pendingSearchKnowledgeArticleId = null
+                        pendingAiKnowledgeArticleId = null
+                        showKnowledge = true
+                    }
+                )
             }
         }
     ) { padding ->

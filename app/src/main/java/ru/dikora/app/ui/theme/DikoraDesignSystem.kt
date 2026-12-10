@@ -1177,7 +1177,9 @@ fun PhotoCard(
 fun DikoraBottomNavigation(
     selectedTab: ru.dikora.app.AppTab,
     onSelectTab: (ru.dikora.app.AppTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenKnowledge: (() -> Unit)? = null,
+    knowledgeSelected: Boolean = false
 ) {
     val forest = Color(0xFF173B2A)
     val active = Color(0xFFE1EED7)
@@ -1192,15 +1194,20 @@ fun DikoraBottomNavigation(
             containerColor = forest,
             tonalElevation = 0.dp
         ) {
-            ru.dikora.app.AppTab.entries.forEach { tab ->
-                val selected = selectedTab == tab
+            val tabs = listOf(ru.dikora.app.AppTab.HOME, ru.dikora.app.AppTab.PLACES, ru.dikora.app.AppTab.DIARY, ru.dikora.app.AppTab.PROFILE)
+            tabs.forEach { tab ->
+                val selected = !knowledgeSelected && selectedTab == tab
                 NavigationBarItem(
                     selected = selected,
                     onClick = { onSelectTab(tab) },
                     icon = { Icon(tab.icon, contentDescription = null) },
                     label = {
                         Text(
-                            tab.title,
+                            when (tab) {
+                                ru.dikora.app.AppTab.PLACES -> "Карты"
+                                ru.dikora.app.AppTab.PROFILE -> "Ещё"
+                                else -> tab.title
+                            },
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 2,
@@ -1216,6 +1223,18 @@ fun DikoraBottomNavigation(
                         unselectedTextColor = inactive
                     )
                 )
+                if (tab == ru.dikora.app.AppTab.HOME && onOpenKnowledge != null) {
+                    NavigationBarItem(
+                        selected = knowledgeSelected,
+                        onClick = onOpenKnowledge,
+                        icon = { Icon(Icons.Rounded.MenuBook, contentDescription = null) },
+                        label = { Text("Знания", style = MaterialTheme.typography.labelMedium, maxLines = 2) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = forest, selectedTextColor = active, indicatorColor = active,
+                            unselectedIconColor = inactive, unselectedTextColor = inactive
+                        )
+                    )
+                }
             }
         }
     }
