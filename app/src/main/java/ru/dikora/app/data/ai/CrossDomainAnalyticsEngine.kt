@@ -72,11 +72,11 @@ class CrossDomainAnalyticsEngine {
         val eventRecords = records.filter { it.module == AiModule.JOURNAL && it.kind == "event" }
         val weatherRecords = records.filter { it.module == AiModule.WEATHER && it.kind == "observation" }
 
-        val eventsByOuting = eventRecords.groupBy { it.id } // event records share outingId in 'id' or 'outingId'
+        val eventsByOuting = eventRecords.groupBy { it.fields["outingId"].orEmpty().ifBlank { it.id } }
         val weatherByOuting = weatherRecords.groupBy { it.fields["outingId"].orEmpty() }
 
         return outingRecords.map { out ->
-            val relEvents = eventRecords.filter { it.fields["outingId"] == out.id || it.id == out.id }
+            val relEvents = eventsByOuting[out.id].orEmpty()
             val relWeather = weatherByOuting[out.id]?.firstOrNull()
 
             val speciesList = mutableListOf<String>()
@@ -104,16 +104,17 @@ class CrossDomainAnalyticsEngine {
                 species = speciesList.distinct(),
                 gearItems = gearList,
                 gearKits = if (kitId.isNotBlank()) listOf(kitId) else emptyList(),
-                weatherPressure = relWeather?.fields["pressureHpa"]?.toFloatOrNull(),
-                weatherTemp = relWeather?.fields["temperatureC"]?.toFloatOrNull(),
-                weatherWind = relWeather?.fields["windMps"]?.toFloatOrNull(),
+                weatherPressure = relWeather?.fields["pressureHpa"]?.toFloatOrNull()?.takeIf { it.isFinite() },
+                weatherTemp = relWeather?.fields["temperatureC"]?.toFloatOrNull()?.takeIf { it.isFinite() },
+                weatherWind = relWeather?.fields["windMps"]?.toFloatOrNull()?.takeIf { it.isFinite() },
                 placeId = out.fields["mapPlaceId"]
             )
         }
     }
 
     fun analyzeWeatherCorrelation(outings: List<OutingSummary>): WeatherCorrelationStat {
-        val sampleSize = outings.size
+        val withWeather = outings.filter { it.weatherPressure?.isFinite() == true || it.weatherTemp?.isFinite() == true }
+        val sampleSize = withWeather.size
         val isSufficient = sampleSize >= 5
         val warnings = mutableListOf<String>()
         val insights = mutableListOf<String>()
@@ -128,27 +129,26 @@ class CrossDomainAnalyticsEngine {
             warnings += "Выборка выездов мала ($sampleSize < 5). Выводы носят ориентировочный характер."
         }
 
-        val withWeather = outings.filter { it.weatherPressure != null || it.weatherTemp != null }
         if (withWeather.isEmpty()) {
             insights += "В привязанных выездах нет замеров давления или температуры. Добавляйте погодные наблюдения к выездам для корреляционного анализа."
         } else {
             val successful = withWeather.filter { it.catchCount > 0 }
             if (successful.isNotEmpty()) {
-                val avgPressure = successful.mapNotNull { it.weatherPressure }.average()
+                val avgPressure = successful.mapNotNull { it.weatherPressure?.takeIf { value -> value.isFinite() } }.average()
                 if (!avgPressure.isNaN()) {
                     insights += "В результативных выездах среднее атмосферное давление составило %.1f hPa (наблюдаемый диапазон: %.0f–%.0f hPa).".format(
                         Locale.ROOT, avgPressure,
-                        successful.mapNotNull { it.weatherPressure }.minOrNull() ?: avgPressure,
-                        successful.mapNotNull { it.weatherPressure }.maxOrNull() ?: avgPressure
+                        successful.mapNotNull { it.weatherPressure?.takeIf { value -> value.isFinite() } }.minOrNull() ?: avgPressure,
+                        successful.mapNotNull { it.weatherPressure?.takeIf { value -> value.isFinite() } }.maxOrNull() ?: avgPressure
                     )
                 }
 
-                val avgTemp = successful.mapNotNull { it.weatherTemp }.average()
+                val avgTemp = successful.mapNotNull { it.weatherTemp?.takeIf { value -> value.isFinite() } }.average()
                 if (!avgTemp.isNaN()) {
                     insights += "Температурный диапазон результативных выездов: от %.1f°C до %.1f°C (в среднем %.1f°C).".format(
                         Locale.ROOT,
-                        successful.mapNotNull { it.weatherTemp }.minOrNull() ?: avgTemp,
-                        successful.mapNotNull { it.weatherTemp }.maxOrNull() ?: avgTemp,
+                        successful.mapNotNull { it.weatherTemp?.takeIf { value -> value.isFinite() } }.minOrNull() ?: avgTemp,
+                        successful.mapNotNull { it.weatherTemp?.takeIf { value -> value.isFinite() } }.maxOrNull() ?: avgTemp,
                         avgTemp
                     )
                 }
@@ -230,7 +230,7 @@ class CrossDomainAnalyticsEngine {
         val effectiveCounts = mutableMapOf<String, Int>()
 
         outings.forEach { outing ->
-            outing.gearItems.forEach { item ->
+            outing.gearItems.distinct().forEach { item ->
                 usageCounts[item] = (usageCounts[item] ?: 0) + 1
                 if (outing.catchCount > 0) {
                     effectiveCounts[item] = (effectiveCounts[item] ?: 0) + 1
