@@ -764,24 +764,26 @@ fun DikoraAssetImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     shape: androidx.compose.ui.graphics.Shape = DikoraTokens.cardRadius,
-    fallbackIcon: ImageVector? = null
+    fallbackIcon: ImageVector? = null,
+    maxEdge: Int = 1600
 ) {
-    androidx.compose.runtime.key(assetPath) {
+    val cacheKey = "$maxEdge:$assetPath"
+    androidx.compose.runtime.key(cacheKey) {
     val context = LocalContext.current
-    val cachedBitmap = remember(assetPath) { DikoraAssetBitmapCache.get(assetPath) }
-    val bitmap by produceState<Bitmap?>(initialValue = cachedBitmap, key1 = assetPath) {
+    val cachedBitmap = remember(cacheKey) { DikoraAssetBitmapCache.get(cacheKey) }
+    val bitmap by produceState<Bitmap?>(initialValue = cachedBitmap, key1 = cacheKey) {
         if (cachedBitmap != null) {
             value = cachedBitmap
             return@produceState
         }
         val loaded = withContext(Dispatchers.IO) {
-            DikoraAssetBitmapCache.getOrDecode(assetPath) { try {
+            DikoraAssetBitmapCache.getOrDecode(cacheKey) { try {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, bounds) }
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
                 else {
                     val options = BitmapFactory.Options().apply {
-                        inSampleSize = dikoraImageSampleSize(bounds.outWidth, bounds.outHeight)
+                        inSampleSize = dikoraImageSampleSize(bounds.outWidth, bounds.outHeight, maxEdge.coerceAtLeast(1))
                         inPreferredConfig = Bitmap.Config.ARGB_8888
                     }
                     context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, options) }
