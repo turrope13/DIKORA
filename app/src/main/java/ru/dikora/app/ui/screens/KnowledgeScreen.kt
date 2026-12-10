@@ -823,7 +823,8 @@ fun KnowledgeScreen(
                         Spacer(Modifier.height(9.dp))
                         }
                     }
-                } else item(key = "catalog-home") {
+                } else {
+                item(key = "catalog-home") {
                   Column {
                     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(24.dp))) {
                         DikoraAssetImage(
@@ -862,52 +863,25 @@ fun KnowledgeScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, androidx.compose.ui.platform.LocalDensity.current.fontScale, 2)
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KnowledgeBrowseSection.entries.chunked(columns).forEach { sections ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                sections.forEach { section ->
-                                    val activeEntries = allEntries.forBrowseSection(section).filterNot { it.article.isArchived || it.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN }
-                                    val cover = activeEntries.firstOrNull { !it.article.imageAssetPath.isNullOrBlank() }?.article
-                                    Card(
-                                        onClick = { selectedSection = section },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(22.dp),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                                    ) {
-                                        val coverPath = cover?.imageAssetPath
-                                        if (coverPath != null) {
-                                            Box(Modifier.fillMaxWidth().heightIn(min = 176.dp)) {
-                                                DikoraAssetImage(assetPath = coverPath, contentDescription = null,
-                                                    modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop,
-                                                    shape = RoundedCornerShape(22.dp), fallbackIcon = categoryIcon(section.categories.first()), maxEdge = 512)
-                                                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33102216), Color(0xF5102B1C)))))
-                                                Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                    Icon(categoryIcon(section.categories.first()), null, tint = Color.White, modifier = Modifier.size(26.dp))
-                                                    Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                                                    Text("Материалов: ${activeEntries.size}", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                                                    val favorites = activeEntries.count { it.personal.isFavorite }
-                                                    if (favorites > 0) Text("В избранном: $favorites", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                                                }
-                                            }
-                                        } else {
-                                            Column(Modifier.fillMaxWidth().heightIn(min = 176.dp).background(MaterialTheme.colorScheme.secondaryContainer).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Icon(categoryIcon(section.categories.first()), null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(36.dp))
-                                                Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                                Text(section.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                                Text("Материалов: ${activeEntries.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                                val favorites = activeEntries.count { it.personal.isFavorite }
-                                                if (favorites > 0) Text("В избранном: $favorites", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                                            }
-                                        }
-                                    }
-                                }
-                                repeat(columns - sections.size) { Spacer(Modifier.weight(1f)) }
+                  }
+                }
+                items(KnowledgeBrowseSection.entries, key = { "catalog-section:" + it.name }) { section ->
+                    val activeEntries = remember(allEntries, section) {
+                        allEntries.forBrowseSection(section).filterNot { it.article.isArchived || it.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN }
+                    }
+                    Card(onClick = { selectedSection = section }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = DikoraTokens.cardRadius) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(categoryIcon(section.categories.first()), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(section.description, style = MaterialTheme.typography.bodySmall)
+                                Text("Материалов: ${activeEntries.size}", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
-                    }
+                }
+                item(key = "catalog-home-personal") {
+                  Column {
                     val favoriteEntries = allEntries.filter { it.personal.isFavorite }
                     if (favoriteEntries.isNotEmpty()) {
                         Text("ИЗБРАННЫЕ МАТЕРИАЛЫ · ${favoriteEntries.size}", modifier = Modifier.padding(top = 15.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -937,6 +911,7 @@ fun KnowledgeScreen(
                 }
 
                   }
+                }
                 item(key = "catalog-personal") {
                   Column {
                 val currentArticleIds = allEntries.mapTo(mutableSetOf()) { it.article.id }
