@@ -583,7 +583,7 @@ fun SectionHeader(
     ) {
         Text(
             title,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
@@ -593,7 +593,8 @@ fun SectionHeader(
                 actionText,
                 modifier = Modifier
                     .clickable(enabled = onActionClick != null) { onActionClick?.invoke() }
-                    .padding(vertical = 4.dp),
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 12.dp),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary
