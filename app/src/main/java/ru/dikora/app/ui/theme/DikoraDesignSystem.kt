@@ -264,6 +264,17 @@ fun DikoraSearchField(value: String, onValueChange: (String) -> Unit, label: Str
     )
 }
 
+/** Keep shared controls comfortable when Android accessibility text is enlarged. */
+@Composable
+private fun adaptiveControlHeight(): Dp {
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    return when {
+        scale >= 2f -> 80.dp
+        scale >= 1.3f -> 64.dp
+        else -> DikoraTokens.controlHeight
+    }
+}
+
 @Composable
 fun DikoraPrimaryButton(
     onClick: () -> Unit,
@@ -272,19 +283,19 @@ fun DikoraPrimaryButton(
     colors: ButtonColors = ButtonDefaults.buttonColors(),
     content: @Composable RowScope.() -> Unit
 ) {
-    Button(onClick, modifier.heightIn(min = DikoraTokens.controlHeight), enabled = enabled, colors = colors, shape = DikoraTokens.controlRadius, content = content)
+    Button(onClick, modifier.heightIn(min = adaptiveControlHeight()), enabled = enabled, colors = colors, shape = DikoraTokens.controlRadius, content = content)
 }
 
 @Composable
 fun DikoraSecondaryButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
-    OutlinedButton(onClick, modifier.heightIn(min = DikoraTokens.controlHeight), enabled = enabled, shape = DikoraTokens.controlRadius, content = content)
+    OutlinedButton(onClick, modifier.heightIn(min = adaptiveControlHeight()), enabled = enabled, shape = DikoraTokens.controlRadius, content = content)
 }
 
 @Composable
 fun DikoraDestructiveButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     Button(
         onClick,
-        modifier.heightIn(min = DikoraTokens.controlHeight),
+        modifier.heightIn(min = adaptiveControlHeight()),
         enabled = enabled,
         shape = DikoraTokens.controlRadius,
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
