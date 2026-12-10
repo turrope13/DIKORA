@@ -46,11 +46,8 @@ data class MapUserPosition(
     val capturedAtEpochMillis: Long
 )
 
-data class MapViewport(
-    val center: PlaceCoordinates,
-    val zoom: Int,
-    val rotationDegrees: Float = 0f
-)
+// Compatibility alias for existing renderer clients; storage owns no UI dependency.
+typealias MapViewport = ru.dikora.app.data.map.MapViewport
 
 data class MapCameraCommand(
     val commandId: Long,

@@ -18,7 +18,8 @@ class KnowledgeRepository(
             is KnowledgeCatalogLoadResult.Failure -> return KnowledgeLoadResult.Failure(synced.message)
         } ?: return KnowledgeLoadResult.Failure("Встроенный каталог знаний пуст.")
         val personalResult = personalStorage.load()
-        val personal = (personalResult as? KnowledgePersonalLoadResult.Success)?.records.orEmpty().associateBy { it.articleId }
+        val personalRecords = (personalResult as? KnowledgePersonalLoadResult.Success)?.records.orEmpty()
+        val personal = personalRecords.associateBy { it.articleId }
         val entries = catalog.articles.map { article ->
             KnowledgeEntry(article, personal[article.id] ?: KnowledgePersonalRecord(articleId = article.id))
         }.sortedWith(compareBy<KnowledgeEntry> { it.article.category.ordinal }.thenBy { it.article.title.lowercase(Locale.ROOT) })
@@ -26,7 +27,8 @@ class KnowledgeRepository(
             entries = entries,
             catalogRevision = catalog.revision,
             personalWarning = (personalResult as? KnowledgePersonalLoadResult.Failure)?.message,
-            catalogWarning = (storedCatalogState as? KnowledgeCatalogLoadResult.Failure)?.message
+            catalogWarning = (storedCatalogState as? KnowledgeCatalogLoadResult.Failure)?.message,
+            personalRecords = personalRecords
         )
     } catch (error: Exception) {
         KnowledgeLoadResult.Failure("Не удалось загрузить библиотеку: ${error.message ?: "непредвиденная ошибка чтения каталога."}")

@@ -107,6 +107,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import androidx.compose.runtime.rememberUpdatedState
 import ru.dikora.app.data.knowledge.CollectionOperationResult
 import ru.dikora.app.data.knowledge.KnowledgeArticle
 import ru.dikora.app.data.knowledge.KnowledgeCategory
@@ -205,6 +208,10 @@ fun KnowledgeScreen(
     var addToCollectionArticleId by remember { mutableStateOf<String?>(null) }
     var showArticlePicker by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val catalogRefreshMutex = remember(repository) { Mutex() }
+    val collectionRefreshMutex = remember(collectionsRepository) { Mutex() }
+    val latestInitialArticleId by rememberUpdatedState(initialArticleId)
+    val latestInitialArticleConsumed by rememberUpdatedState(onInitialArticleConsumed)
     val snackbar = remember { SnackbarHostState() }
 
     fun rememberSearch(value: String) {
@@ -230,7 +237,7 @@ fun KnowledgeScreen(
         KnowledgeReaderPreferences.saveTextScalePercent(applicationContext, percent)
     }
 
-    suspend fun refreshCollections() {
+    suspend fun refreshCollections() = collectionRefreshMutex.withLock {
         when (val result = withContext(Dispatchers.IO) { collectionsRepository.getAllCollections() }) {
             is CollectionOperationResult.Success -> {
                 collections = result.value
@@ -241,18 +248,14 @@ fun KnowledgeScreen(
         }
     }
 
-    suspend fun refresh() {
+    suspend fun refresh() = catalogRefreshMutex.withLock {
         try {
             when (val result = withContext(Dispatchers.IO) { repository.load() }) {
                 is KnowledgeLoadResult.Success -> {
                     entries = result.entries
                     catalogRevision = result.catalogRevision
                     personalWarning = result.personalWarning
-                    val rawPersonal = withContext(Dispatchers.IO) { repository.loadPersonalRecords() }
-                    rawPersonalRecords = rawPersonal.getOrElse { error ->
-                        personalWarning = error.message ?: "Не удалось прочитать личные записи."
-                        emptyList()
-                    }
+                    rawPersonalRecords = result.personalRecords
                     catalogWarning = result.catalogWarning
                     loadError = null
                 }
@@ -381,7 +384,10 @@ fun KnowledgeScreen(
         }
     }
 
-    fun openArticle(entry: KnowledgeEntry, followArticleTrail: Boolean, recordView: Boolean = true) {
+    fun openArticle(
+        entry: KnowledgeEntry, followArticleTrail: Boolean, recordView: Boolean = true,
+        onFinished: ((Boolean) -> Unit)? = null
+    ) {
         if (articleNavigationInProgress || entry.article.id == selectedArticleId) return
         val sourceArticleId = selectedArticleId
         articleNavigationInProgress = true
@@ -391,7 +397,10 @@ fun KnowledgeScreen(
                     withContext(Dispatchers.IO) { repository.openArticle(entry.article.id).getOrThrow() }
                     refresh()
                 }
-                if (selectedArticleId != sourceArticleId) return@launch
+                if (selectedArticleId != sourceArticleId) {
+                    onFinished?.invoke(false)
+                    return@launch
+                }
                 if (followArticleTrail && sourceArticleId != null) {
                     val existingPosition = articleTrail.indexOf(entry.article.id)
                     articleTrail = if (existingPosition >= 0) {
@@ -403,9 +412,11 @@ fun KnowledgeScreen(
                     articleTrail = emptyList()
                 }
                 selectedArticleId = entry.article.id
+                onFinished?.invoke(true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                onFinished?.invoke(false)
                 snackbar.showSnackbar(error.message ?: "Не удалось открыть материал.")
             } finally {
                 articleNavigationInProgress = false
@@ -432,19 +443,27 @@ fun KnowledgeScreen(
 
     // Stable article identity is required by lazy list keys and personal records.
     val allEntries = remember(entries) { entries.orEmpty().distinctBy { it.article.id } }
-    LaunchedEffect(initialArticleId, entries, loadError) {
+    LaunchedEffect(initialArticleId, entries, loadError, articleNavigationInProgress) {
         val target = initialArticleId ?: return@LaunchedEffect
         val loadedEntries = entries ?: return@LaunchedEffect
-        if (loadError != null) return@LaunchedEffect
+        if (loadError != null || articleNavigationInProgress) return@LaunchedEffect
+        if (selectedArticleId == target) {
+            initialArticleNotice = null
+            latestInitialArticleConsumed()
+            return@LaunchedEffect
+        }
         val entry = loadedEntries.firstOrNull { it.article.id == target }
         if (entry == null) {
             initialArticleNotice = "Материал энциклопедии больше недоступен. Сохранённый ID не изменён."
             onInitialArticleConsumed()
             return@LaunchedEffect
         }
-        openArticle(entry, followArticleTrail = false, recordView = recordInitialArticleView)
-        initialArticleNotice = null
-        onInitialArticleConsumed()
+        openArticle(entry, followArticleTrail = false, recordView = recordInitialArticleView) { opened ->
+            if (latestInitialArticleId == target) {
+                initialArticleNotice = if (opened) null else "Не удалось открыть запрошенный материал. Попробуй снова."
+                latestInitialArticleConsumed()
+            }
+        }
     }
     val comparisonEntries = remember(comparisonIds, allEntries) {
         val byId = allEntries.associateBy { it.article.id }
