@@ -15,6 +15,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import ru.dikora.app.data.planner.PlannerRepository
+import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
+import ru.dikora.app.data.planner.PlannerPlanDraft
+import ru.dikora.app.data.planner.PlannerTripType
+import ru.dikora.app.data.planner.PlannerStatus
+import ru.dikora.app.data.planner.PlannerLoadResult
+import ru.dikora.app.data.planner.activePlannerGearItems
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -179,6 +186,34 @@ class GearRepositoryTest {
         assertTrue(actualRepository.saveItem(draft(name = "Не перезаписывать"), emptySet()).isFailure)
         assertEquals(damaged, preferences.getString("snapshot_v1", null))
         assertTrue(photos.files.isEmpty())
+    }
+
+    @Test
+    fun deletingGearItemAndKitPreservesIndependentPlannerRecord() = runBlocking {
+        val prefs = context.getSharedPreferences(SharedPreferencesPlannerStorage.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            val gear = GearRepository(SharedPreferencesGearStorage(context), photos)
+            val item = gear.saveItem(draft(name = "Компас"), emptySet()).getOrThrow().item
+            val kit = gear.saveKit(GearKitDraft(null, "Комплект", setOf(item.id))).getOrThrow()
+            val planner = PlannerRepository(SharedPreferencesPlannerStorage(context))
+            val plan = planner.save(PlannerPlanDraft(
+                title = "План", type = PlannerTripType.FISHING,
+                startsAt = 1_700_000_000_000L, durationMinutes = 60,
+                placeId = null, notes = "", goals = "",
+                status = PlannerStatus.DRAFT, gearKitIds = setOf(kit.id)
+            )).getOrThrow()
+            gear.deleteItem(item.id).getOrThrow()
+            val snapshot = (gear.load() as GearLoadResult.Success).snapshot
+            assertTrue(activePlannerGearItems(kit, snapshot.items).isEmpty())
+            assertTrue(snapshot.kits.single { it.id == kit.id }.itemIds.isEmpty())
+            gear.deleteKit(kit.id).getOrThrow()
+            val reopened = PlannerRepository(SharedPreferencesPlannerStorage(context))
+            assertEquals(plan, (reopened.load() as PlannerLoadResult.Success).plans.single())
+            assertTrue((gear.load() as GearLoadResult.Success).snapshot.kits.none { it.id == kit.id })
+        } finally {
+            prefs.edit().clear().commit()
+        }
     }
 
     private fun draft(
