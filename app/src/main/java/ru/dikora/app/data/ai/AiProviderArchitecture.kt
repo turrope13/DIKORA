@@ -536,6 +536,7 @@ class AiModelDownloadManager(
                 return@withContext Result.failure(IllegalStateException(err))
             }
 
+            require(metadata in AiModelRegistry.ALL_MODELS) { "Загрузка разрешена только для моделей из встроенного проверенного каталога." }
             val targetFile = modelManager.getModelFile(metadata)
             if (modelManager.isModelInstalled(metadata) && modelManager.verifyIntegrity(metadata)) {
                 state = DownloadState.Completed
@@ -567,24 +568,38 @@ class AiModelDownloadManager(
 
             val canResume = existingBytes in 1 until metadata.downloadSizeBytes
 
-            val url = URL(metadata.downloadUrl)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                requestMethod = "GET"
-                setRequestProperty("Accept-Encoding", "identity")
-                instanceFollowRedirects = true
-                if (canResume) {
-                    setRequestProperty("Range", "bytes=$existingBytes-")
+            var url = URL(metadata.downloadUrl)
+            var redirects = 0
+            var responseCode: Int
+            var conn: HttpURLConnection
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                if (isCancelled) throw CancellationException("Загрузка модели отменена.")
+                require(isApprovedModelDownloadUrl(url)) { "Неподдерживаемый адрес загрузки модели." }
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    requestMethod = "GET"
+                    setRequestProperty("Accept-Encoding", "identity")
+                    instanceFollowRedirects = false
+                    useCaches = false
+                    if (canResume) setRequestProperty("Range", "bytes=$existingBytes-")
                 }
+                activeConnection = conn
+                responseCode = conn.responseCode
+                if (responseCode !in setOf(301, 302, 303, 307, 308)) break
+                val location = conn.getHeaderField("Location") ?: throw java.io.IOException("Перенаправление без адреса.")
+                if (++redirects > 5) throw java.io.IOException("Слишком много перенаправлений загрузки модели.")
+                val next = URL(url, location)
+                require(isApprovedModelDownloadUrl(next)) { "Запрещённое перенаправление загрузки модели." }
+                conn.disconnect()
+                activeConnection = null
+                url = next
             }
-
-            activeConnection = conn
-            val responseCode = conn.responseCode
             if (responseCode != HttpURLConnection.HTTP_OK && responseCode != HttpURLConnection.HTTP_PARTIAL) {
                 throw java.io.IOException("Ошибка HTTP: $responseCode")
             }
-            if (responseCode == HttpURLConnection.HTTP_PARTIAL && (!canResume || conn.getHeaderField("Content-Range")?.startsWith("bytes $existingBytes-") != true)) {
+            if (responseCode == HttpURLConnection.HTTP_PARTIAL && (!canResume || !isExpectedModelContentRange(conn.getHeaderField("Content-Range"), existingBytes, metadata.downloadSizeBytes))) {
                 throw java.io.IOException("Сервер вернул неверный диапазон загрузки.")
             }
             val isPartial = responseCode == HttpURLConnection.HTTP_PARTIAL
@@ -615,6 +630,7 @@ class AiModelDownloadManager(
                             state = DownloadState.Idle
                             return@withContext Result.failure(CancellationException("Загрузка модели отменена пользователем."))
                         }
+                        if (bytesRead == 0) throw java.io.IOException("Поток загрузки модели остановился.")
                         if (totalRead + bytesRead > metadata.downloadSizeBytes) {
                             throw ModelCorruptedException("Размер загрузки превышает ожидаемый размер модели.")
                         }
@@ -1181,8 +1197,8 @@ class CloudAiProvider(
         if (!modelName.endsWith(":free")) {
             return@withContext Result.failure(IllegalStateException("DIKORA разрешает только модели с обозначением :free."))
         }
-        if (userApiKey.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("Облачный API-ключ не введён."))
+        if (!isSafeCloudApiKey(userApiKey)) {
+            return@withContext Result.failure(IllegalStateException("Облачный API-ключ отсутствует или имеет неверный формат."))
         }
 
         val sanitized = AiPrivacyGate.sanitizeForCloud(prompt, context, isConsentGranted)
@@ -1195,10 +1211,11 @@ class CloudAiProvider(
         var activeConnection: HttpURLConnection? = null
         return@withContext try {
             val url = URL(providerEndpoint)
-            require(url.protocol.equals("https", ignoreCase = true) && url.host.equals("openrouter.ai", ignoreCase = true) && url.userInfo == null && (url.port == -1 || url.port == 443)) { "Разрешён только официальный HTTPS API OpenRouter." }
+            require(isApprovedCloudEndpoint(url)) { "Разрешён только официальный HTTPS API OpenRouter." }
             val conn = (url.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = "POST"
+                useCaches = false
                 connectTimeout = 12_000
                 readTimeout = 20_000
                 doOutput = true
@@ -1237,6 +1254,7 @@ class CloudAiProvider(
                     currentCoroutineContext().ensureActive()
                     val count = reader.read(buffer)
                     if (count < 0) break
+                    if (count == 0) throw java.io.IOException("Чтение ответа облачного API остановилось.")
                     if (result.length + count > 262_144) throw java.io.IOException("Ответ облачного API слишком большой.")
                     result.append(buffer, 0, count)
                 }
