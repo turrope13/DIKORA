@@ -90,6 +90,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1733,69 +1735,48 @@ fun DiaryScreen(store: LocalStore) {
 
 @Composable
 fun ProfileScreen(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit, onOpenCommunity: () -> Unit = {}, onOpenControlCenter: () -> Unit = {}, onOpenOfflineCenter: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
-        ScreenHeading("Профиль", "Настрой DIKORA под себя")
-        Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(54.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.onPrimary)
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        ScreenHeading("Ещё", "Профиль, настройки и данные")
+        Card(shape = DikoraTokens.heroRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(58.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(30.dp))
                 }
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text("Гость DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Локальный профиль · без регистрации", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Гость DIKORA", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("Локальный профиль · без регистрации", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
         }
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        TextButton(onClick = onOpenCommunity, modifier = Modifier.fillMaxWidth()) { Text("Открыть локальный профиль участника COMMUNITY  →") }
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        ActionCard(
-            modifier = Modifier.fillMaxWidth(),
-            title = "Офлайн-центр",
-            subtitle = "Локальные данные, фотографии и доступность модулей",
-            icon = Icons.Rounded.CloudOff,
-            onClick = onOpenOfflineCenter
-        )
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        ActionCard(
-            modifier = Modifier.fillMaxWidth(),
-            title = "Центр управления DIKORA",
-            subtitle = "Настройки, приватность, мои данные и помощь",
-            icon = Icons.Rounded.Settings,
-            onClick = onOpenControlCenter
-        )
-        Spacer(Modifier.height(24.dp))
-        SectionHeading("Настройки", "")
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        SectionHeading("Настройки")
+        DikoraCard {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (darkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode, null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.padding(start = 13.dp).weight(1f)) {
-                    Text("Тёмная тема", fontWeight = FontWeight.SemiBold)
+                Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+                    Text("Тёмная тема", style = MaterialTheme.typography.titleMedium)
                     Text(if (darkTheme) "Комфортно в сумерках" else "Светлая природная палитра", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = darkTheme, onCheckedChange = onDarkThemeChange)
+                Switch(checked = darkTheme, onCheckedChange = onDarkThemeChange,
+                    modifier = androidx.compose.ui.Modifier.semantics { contentDescription = "Тёмная тема" })
             }
         }
-        Spacer(Modifier.height(24.dp))
-        SectionHeading("Данные", "")
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        ActionCard(
-            modifier = Modifier.fillMaxWidth(),
-            title = "Локальное резервное копирование",
-            subtitle = "Создание локального архива данных в Офлайн-центре · без облачной отправки",
-            icon = Icons.Rounded.CloudUpload,
-            onClick = onOpenOfflineCenter
-        )
-        Spacer(Modifier.height(24.dp))
-        SectionHeading("О приложении", "")
-        Spacer(Modifier.height(DikoraTokens.spaceSmall))
-        Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        FeatureRow("Центр управления", "Настройки, приватность и помощь", Icons.Rounded.Settings, onOpenControlCenter)
+        SectionHeading("Данные на устройстве")
+        FeatureRow("Офлайн-центр", "Фотографии, данные и доступность модулей", Icons.Rounded.CloudOff, onOpenOfflineCenter)
+        FeatureRow("Резервное копирование", "Локальный архив без облачной отправки", Icons.Rounded.CloudUpload, onOpenOfflineCenter)
+        SectionHeading("Сообщество")
+        FeatureRow("Мой профиль участника", "Локальный профиль и материалы сообщества", Icons.Rounded.Person, onOpenCommunity)
+        SectionHeading("О приложении")
+        DikoraCard {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.padding(start = 13.dp)) {
-                    Text("DIKORA", fontWeight = FontWeight.Bold)
-                    Text("Локальные инструменты для выездов", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DikoraNatureMark(Modifier.size(44.dp), MaterialTheme.colorScheme.primary)
+                Column(Modifier.padding(start = 13.dp).weight(1f)) {
+                    Text("DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Версия " + ru.dikora.app.BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodySmall)
+                    Text("Природа России рядом", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
