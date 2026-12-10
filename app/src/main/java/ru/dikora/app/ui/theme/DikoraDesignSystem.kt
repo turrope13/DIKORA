@@ -365,7 +365,7 @@ fun DikoraCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 
 @Composable
 fun DikoraClickableCard(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(onClick = onClick, modifier = modifier.heightIn(min = DikoraTokens.touchTarget), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), content = content)
+    Card(onClick = onClick, modifier = modifier.heightIn(min = DikoraTokens.touchTarget), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content)
 }
 
 // ==========================================
@@ -702,6 +702,7 @@ fun DikoraAssetImage(
     shape: androidx.compose.ui.graphics.Shape = DikoraTokens.cardRadius,
     fallbackIcon: ImageVector? = null
 ) {
+    androidx.compose.runtime.key(assetPath) {
     val context = LocalContext.current
     val cachedBitmap = remember(assetPath) { DikoraAssetBitmapCache.get(assetPath) }
     val bitmap by produceState<Bitmap?>(initialValue = cachedBitmap, key1 = assetPath) {
@@ -722,9 +723,10 @@ fun DikoraAssetImage(
         value = loaded
     }
 
-    if (bitmap != null) {
+    val image = bitmap
+    if (image != null) {
         Image(
-            bitmap = bitmap!!.asImageBitmap(),
+            bitmap = remember(image) { image.asImageBitmap() },
             contentDescription = contentDescription,
             modifier = modifier.clip(shape),
             contentScale = contentScale
@@ -749,6 +751,7 @@ fun DikoraAssetImage(
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
         )
+    }
     }
 }
 
@@ -1190,7 +1193,10 @@ fun DikoraBottomNavigation(
                         Text(
                             tab.title,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            style = MaterialTheme.typography.labelMedium
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                         )
                     },
                     colors = NavigationBarItemDefaults.colors(
