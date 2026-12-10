@@ -1,8 +1,8 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.devtools.ksp")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 ksp {
@@ -81,8 +81,8 @@ android {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation(platform(libs.compose.bom))
+    implementation(libs.activity.compose)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.foundation:foundation")
@@ -90,22 +90,22 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    implementation("org.mapsforge:mapsforge-core:0.25.0")
-    implementation("org.mapsforge:mapsforge-map:0.25.0")
-    implementation("org.mapsforge:mapsforge-map-reader:0.25.0")
-    implementation("org.mapsforge:mapsforge-themes:0.25.0")
-    implementation("org.mapsforge:mapsforge-map-android:0.25.0")
-    implementation("com.caverock:androidsvg:1.4")
+    implementation(libs.mapsforge.core)
+    implementation(libs.mapsforge.engine)
+    implementation(libs.mapsforge.reader)
+    implementation(libs.mapsforge.themes)
+    implementation(libs.mapsforge.android)
+    implementation(libs.androidsvg)
 
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
-    ksp("androidx.room:room-compiler:2.6.1")
+    implementation(libs.room.runtime)
+    implementation(libs.room.ktx)
+    ksp(libs.room.compiler)
 
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("androidx.test:core:1.6.1")
+    testImplementation(libs.junit)
+    testImplementation(libs.androidx.test.core)
     testImplementation("androidx.compose.ui:ui-test-junit4")
 
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation(libs.robolectric)
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
