@@ -69,13 +69,17 @@ class WeatherRepository(
         snapshot.copy(locations = snapshot.locations.filterNot { it.id == id }, forecasts = snapshot.forecasts.filterNot { it.locationId == id })
     }
 
-    fun saveObservation(draft: WeatherObservation): WeatherWriteResult = synchronized(PHOTO_MUTATION_LOCK) {
+    fun saveObservation(draft: WeatherObservation, expectedUpdatedAt: Long? = null): WeatherWriteResult = synchronized(PHOTO_MUTATION_LOCK) {
         var oldPhoto: String? = null
         val result = storage.update { snapshot ->
             val now = System.currentTimeMillis()
             val previousMatches = snapshot.observations.filter { it.id == draft.id }
             require(previousMatches.size <= 1) { "ID погодной записи неоднозначен." }
             val previous = previousMatches.singleOrNull()
+            require(expectedUpdatedAt == null || previous?.updatedAt == expectedUpdatedAt) {
+                "Наблюдение изменилось или удалено. Открой актуальную запись."
+            }
+            require(previous?.updatedAt != Long.MAX_VALUE) { "Версия наблюдения исчерпана." }
             oldPhoto = previous?.photoFileName
             val saved = draft.copy(
                 id = previous?.id ?: draft.id.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString(),
@@ -159,18 +163,22 @@ class WeatherRepository(
 
     suspend fun fetchForecast(location: WeatherLocation): WeatherForecastResult = try {
         when (val result = forecastProvider.fetch(location)) {
-            is WeatherForecastResult.Available -> when (val saved = saveForecastForLocation(result.forecast, location)) {
-                is WeatherWriteResult.Updated -> result
-                is WeatherWriteResult.Failure -> WeatherForecastResult.Failure("Прогноз получен, но его локальное сохранение не подтверждено: ${saved.message}")
+            is WeatherForecastResult.Available -> {
+                if (result.forecast.locationId != location.id) {
+                    WeatherForecastResult.Failure("Источник вернул прогноз для другого места.")
+                } else when (val saved = saveForecastForLocation(result.forecast, location)) {
+                    is WeatherWriteResult.Updated -> result
+                    is WeatherWriteResult.Failure -> WeatherForecastResult.Failure("Прогноз получен, но его локальное сохранение не подтверждено: ${saved.message}")
+                }
             }
-            WeatherForecastResult.NotConfigured -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it) } ?: result
-            is WeatherForecastResult.Unavailable -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it) } ?: result
-            is WeatherForecastResult.Failure -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it) } ?: result
+            WeatherForecastResult.NotConfigured -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it, fromCache = true) } ?: result
+            is WeatherForecastResult.Unavailable -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it, fromCache = true) } ?: result
+            is WeatherForecastResult.Failure -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it, fromCache = true) } ?: result
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
-        cachedForRequest(location)?.let { WeatherForecastResult.Available(it) }
+        cachedForRequest(location)?.let { WeatherForecastResult.Available(it, fromCache = true) }
             ?: WeatherForecastResult.Failure(error.message ?: "Не удалось получить прогноз.")
     }
 
