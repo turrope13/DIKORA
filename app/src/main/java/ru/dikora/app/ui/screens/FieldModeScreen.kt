@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -287,7 +288,7 @@ fun FieldModeScreen(
         it.planId == plan.id && it.type == PlannerTripLinkType.SAFETY_PLAN
     } else emptyList()
     val linkedSafety = safetyLinksForPlan.singleOrNull()?.let { link -> safetyPlans.singleOrNull { it.id == link.targetId } }
-    var deadlineNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    var deadlineNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var largeControls by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         while (true) {
