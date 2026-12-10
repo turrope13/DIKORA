@@ -1,13 +1,13 @@
 package ru.dikora.app.data.map
 
 import ru.dikora.app.data.PlaceCoordinates
+import ru.dikora.app.data.CoordinateValidator
 import kotlin.math.*
 
 data class DirectLeg(val meters: Double, val bearingDegrees: Double?)
 
 object OfflineGeodesy {
-    private fun valid(p: PlaceCoordinates) = p.latitude.isFinite() && p.longitude.isFinite() &&
-        p.latitude in -90.0..90.0 && p.longitude in -180.0..180.0
+    private fun valid(p: PlaceCoordinates) = CoordinateValidator.isValid(p.latitude, p.longitude)
 
     fun leg(from: PlaceCoordinates, to: PlaceCoordinates): DirectLeg? {
         if (!valid(from) || !valid(to)) return null
@@ -24,8 +24,17 @@ object OfflineGeodesy {
     }
 
     fun waypointDistance(points: List<PlaceCoordinates>): Double? {
-        if (points.size < 2 || points.any { !valid(it) }) return null
-        return points.zipWithNext().sumOf { (a,b) -> leg(a,b)!!.meters }
+        val iterator = points.iterator()
+        if (!iterator.hasNext()) return null
+        var previous = iterator.next()
+        if (!iterator.hasNext()) return null
+        var meters = 0.0
+        while (iterator.hasNext()) {
+            val next = iterator.next()
+            meters += leg(previous, next)?.meters ?: return null
+            previous = next
+        }
+        return meters
     }
 
     fun cardinalDirection(degrees: Double): String? {
