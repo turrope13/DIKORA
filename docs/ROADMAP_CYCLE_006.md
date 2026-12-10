@@ -34,3 +34,24 @@ Baseline CI: [#307 — success](https://github.com/turrope13/DIKORA/actions/runs
 ## Explicit carry-over
 
 The separate cycle 004 validation gap remains outstanding. Cycle 006 does not resolve or reclassify it without separate evidence.
+
+## Инвентаризация исходной ревизии
+
+`53ef2f2` добавляет к проверенной базе только три документа. Gradle включает один
+модуль `:app`. AGP 8.7.3, Gradle 8.9, JDK 17, SDK 35. Compose и Room
+подключены через `gradle/libs.versions.toml`. Kotlin/JVM-тесты включают Robolectric
+и Room. CI проверки отдельно от workflow сборки; исходный push-фильтр
+`ai-validation.yml` не включает Cycle 006.
+
+| Зона | Точка входа и локальное состояние |
+|---|---|
+| Оболочка | MainActivity → DikoraApp, Compose с сохранённой вкладкой и ID переходов |
+| Planner | PlannerScreen, снимок SharedPreferences, отдельные избранное, подготовка и связи |
+| Journal | JournalScreen, Room v1 с внешними ключами событий и фото, локальные фото и состояние связи с местом |
+| Gear и Safety | Собственные снимки SharedPreferences и репозитории |
+| Knowledge | Каталог из assets, личное состояние и коллекции отдельно |
+| Map | Места и связи посещений, файлы офлайн-карт и маршрутов, локальный viewport |
+| Фоновые операции | Room и Dispatchers.IO, экранные coroutine scopes, загрузка карты и модели, резервное копирование |
+| Интеграции Planner | ID выезда, места, комплектов, Safety-плана и статьи; отдельное хранение ссылок |
+| Регрессии до цикла | PlannerRepositoryTest, JournalRepositoryTest, PlannerTripLinksStoreTest, тесты Gear, Safety и Knowledge |
+| Ограничения | Нет устройства в проверочном контуре; разные хранилища не образуют одной транзакции |
