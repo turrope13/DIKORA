@@ -25,6 +25,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import ru.dikora.app.data.planner.PlannerRepository
+import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
+import ru.dikora.app.data.planner.PlannerPlanDraft
+import ru.dikora.app.data.planner.PlannerTripType
+import ru.dikora.app.data.planner.PlannerStatus
+import ru.dikora.app.data.planner.PlannerLoadResult
 import java.io.File
 import java.util.UUID
 
@@ -221,6 +227,33 @@ class JournalRepositoryTest {
         assertEquals(OutingKind.HUNTING, imported?.kind)
         assertEquals(OutingStatus.COMPLETED, imported?.status)
         assertEquals(oldJson, prefs.getString("journal_entries", null))
+    }
+
+    @Test
+    fun deletingPlannerPlanPreservesRealJournalOutingAndMapLink() = runBlocking {
+        val prefs = context.getSharedPreferences(SharedPreferencesPlannerStorage.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+        try {
+            val planner = PlannerRepository(SharedPreferencesPlannerStorage(context))
+            val plan = planner.save(PlannerPlanDraft(
+                title = "План", type = PlannerTripType.FISHING,
+                startsAt = 1_700_000_000_000L, durationMinutes = 60,
+                placeId = "place-1", notes = "", goals = "",
+                status = PlannerStatus.DRAFT, gearKitIds = emptySet()
+            )).getOrThrow()
+            val outing = repository.startOuting(OutingKind.FISHING, "Выезд", plan.startsAt, null, null, "place-1")
+            planner.linkOuting(plan.id, outing.id).getOrThrow()
+            planner.linkOuting(plan.id, outing.id).getOrThrow()
+            assertEquals(listOf(outing.id), (planner.load() as PlannerLoadResult.Success).plans.single().linkedOutingIds)
+            planner.deletePlan(plan.id).getOrThrow()
+            assertTrue((planner.load() as PlannerLoadResult.Success).plans.isEmpty())
+            val restored = database.journalDao().getOuting(outing.id)
+            assertEquals(outing, restored)
+            val links = (placeVisitStore.load() as PlaceVisitLoadResult.Success).links
+            assertEquals("place-1", placeVisitStore.effectivePlaceId(links, outing.id, outing.updatedAt))
+        } finally {
+            prefs.edit().clear().commit()
+        }
     }
 
     private fun newDatabase(): JournalDatabase = JournalDatabase.create(context, databaseName)
