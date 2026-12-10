@@ -804,7 +804,7 @@ private fun PlannerPlanDetailsDialog(
                     val missingKits = plan.gearKitIds.toSet() - kits.map { it.id }.toSet()
                     val readiness = assessPlannerReadiness(plan, expected, items.map { it.id }.toSet(), preparation)
                     Text("ГОТОВНОСТЬ К ВЫЕЗДУ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text(readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
+                    Text(if (missingKits.isNotEmpty()) "Полная оценка недоступна: отсутствуют комплекты" else readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
                     Text("Задачи: ${readiness.completedTasks}/${readiness.totalTasks} · Обязательные предметы: ${readiness.completedRequiredItems}/${readiness.totalRequiredItems}")
                     Text("Упаковано: ${readiness.packedGear}/${readiness.totalGear}")
                     if (readiness.missingGearIds.isNotEmpty() || missingKits.isNotEmpty()) {
