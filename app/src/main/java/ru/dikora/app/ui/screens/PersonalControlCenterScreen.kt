@@ -100,6 +100,16 @@ internal fun PersonalControlCenterScreen(
                     val stats = remember(snapshot) { ru.dikora.app.data.journal.calculateJournalStatistics(snapshot, emptyList(), java.time.ZoneId.systemDefault()) }
                     CenterRow("Всего выездов", stats.totalOutings.toString(), null)
                     CenterRow("Завершённые выезды", stats.completedOutings.toString(), null)
+                    if (stats.totalOutings > 0) {
+                        val fraction = (stats.completedOutings.toFloat() / stats.totalOutings).coerceIn(0f, 1f)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Доля завершённых выездов: ${(fraction * 100).toInt()}%", style = MaterialTheme.typography.titleSmall)
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { fraction }, modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("Показатель истории, не оценка успешности или безопасности", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     stats.outingsByKind.forEach { (kind, count) -> CenterRow(kind.label, count.toString(), null) }
                     CenterRow("Месяцев с выездами", stats.outingsByMonth.size.toString(), "По локальному календарю")
                     val unfinished = snapshot.count { it.status == ru.dikora.app.data.journal.OutingStatus.ACTIVE || it.status == ru.dikora.app.data.journal.OutingStatus.PAUSED }
