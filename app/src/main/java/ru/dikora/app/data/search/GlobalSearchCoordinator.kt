@@ -117,7 +117,12 @@ class GlobalSearchCoordinator(
         cachedReads = null
     }
 
-    suspend fun search(query: String, forceRefresh: Boolean = false): GlobalSearchLoad {
+    suspend fun search(query: String, forceRefresh: Boolean = false): GlobalSearchLoad =
+        ru.dikora.app.data.core.PerformanceMonitor.session.measureSuspending("Глобальный поиск") {
+            searchInternal(query, forceRefresh)
+        }
+
+    private suspend fun searchInternal(query: String, forceRefresh: Boolean): GlobalSearchLoad {
         val normalized = normalize(query)
         if (normalized.isBlank()) return GlobalSearchLoad(emptyList(), emptyMap(), emptyMap(), emptySet())
 
