@@ -350,7 +350,13 @@ fun HomeScreen(
     val preparationStates = (prepResult as? PlannerGearPreparationLoadResult.Success)?.states
     val incompletePreparationPlans = remember(plans, preparationStates, gear) { if (preparationStates != null && gear != null) plans.filter { plan ->
         plan.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) &&
-            plannerPreparationProgress(plan, gear.kits, gear.items, preparationStates).hasIncomplete
+            (plannerPreparationProgress(plan, gear.kits, gear.items, preparationStates).hasIncomplete ||
+                ru.dikora.app.data.core.reviewEquipmentReferences(
+                    plan.gearKitIds, gear.kits.map { it.id },
+                    gear.kits.filter { it.id in plan.gearKitIds }.flatMap { it.itemIds } +
+                        preparationStates.filter { (key, state) -> key.planId == plan.id && state.isSelected }.keys.map { it.gearItemId },
+                    gear.items.map { it.id }, true
+                ) == false)
     }.sortedBy { it.startsAt } else emptyList() }
     val localToday = LocalDate.now(ZoneId.systemDefault())
     val todayPlans = remember(plans, localToday, ZoneId.systemDefault()) { plans.filter { plan ->
