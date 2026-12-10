@@ -1,6 +1,8 @@
 package ru.dikora.app.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -39,7 +41,15 @@ fun WorkspaceShortcutPanel(onOpen: (WorkspaceShortcut) -> Unit) {
     draft?.let { values ->
         AlertDialog(onDismissRequest = { if (!saving) draft = null }, title = { Text("Мои инструменты") },
             text = {
-                Column {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text("Готовые профили", style = MaterialTheme.typography.titleSmall)
+                    WorkspacePreset.entries.forEach { preset ->
+                        TextButton(onClick = { draft = preset.shortcuts }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                            Text(preset.label + if (values == preset.shortcuts) " ✓" else "")
+                        }
+                    }
+                    HorizontalDivider()
+                    if (error) Text("Не удалось сохранить настройки.", color = MaterialTheme.colorScheme.error)
                     Text("Выберите от 1 до 6 инструментов")
                     WorkspaceShortcut.entries.forEach { shortcut ->
                         Row {
