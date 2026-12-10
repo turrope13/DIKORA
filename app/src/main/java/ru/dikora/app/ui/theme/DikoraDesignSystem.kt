@@ -201,11 +201,21 @@ fun DikoraPageHeading(title: String, subtitle: String, modifier: Modifier = Modi
 
 @Composable
 fun DikoraSectionHeading(title: String, caption: String = "", modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        if (caption.isNotBlank()) {
-            Spacer(Modifier.size(DikoraTokens.spaceSmall))
-            Text(caption, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    if (largeText) {
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (caption.isNotBlank()) {
+                Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    } else {
+        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (caption.isNotBlank()) {
+                Spacer(Modifier.size(DikoraTokens.spaceSmall))
+                Text(caption, modifier = Modifier.weight(0.65f, fill = false), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -226,7 +236,7 @@ fun DikoraInputField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().heightIn(min = DikoraTokens.controlHeight),
+        modifier = modifier.fillMaxWidth().heightIn(min = adaptiveControlHeight()),
         enabled = enabled,
         singleLine = singleLine,
         minLines = minLines,
