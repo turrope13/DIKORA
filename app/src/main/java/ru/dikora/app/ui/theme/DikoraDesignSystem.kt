@@ -129,18 +129,18 @@ object DikoraTokens {
     val spaceTight = 4.dp
     val spaceSmall = 8.dp
     val spaceMedium = 16.dp
-    val spaceLarge = 20.dp
-    val spaceXLarge = 28.dp
+    val spaceLarge = 24.dp
+    val spaceXLarge = 32.dp
     val controlHeight = 56.dp
-    val heroMinimumHeight = 236.dp
+    val heroMinimumHeight = 192.dp
     val touchTarget = 48.dp
     val iconSmall = 18.dp
     val iconMedium = 24.dp
     val iconLarge = 28.dp
-    val cardRadius = RoundedCornerShape(18.dp)
+    val cardRadius = RoundedCornerShape(16.dp)
     val cardRadiusLarge = RoundedCornerShape(24.dp)
-    val tileRadius = RoundedCornerShape(18.dp)
-    val controlRadius = RoundedCornerShape(16.dp)
+    val tileRadius = RoundedCornerShape(16.dp)
+    val controlRadius = RoundedCornerShape(12.dp)
     val subtleRadius = RoundedCornerShape(12.dp)
     val heroRadius = RoundedCornerShape(24.dp)
     val pillRadius = CircleShape
@@ -159,7 +159,9 @@ fun DikoraModuleHeader(title: String, subtitle: String, icon: ImageVector, onBac
             Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(DikoraTokens.iconMedium))
+        if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360 && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(DikoraTokens.iconMedium))
+        }
     }
 }
 
