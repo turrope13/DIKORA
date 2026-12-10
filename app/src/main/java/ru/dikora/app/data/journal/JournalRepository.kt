@@ -1,5 +1,7 @@
 package ru.dikora.app.data.journal
 
+import ru.dikora.app.data.storage.StorageCapacity
+
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -352,7 +354,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         synchronized(PHOTO_LOCK) {
             check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог для фотографий JOURNAL." }
 
-            val initialUsableSpace = directory.usableSpace
+            val initialUsableSpace = StorageCapacity.immediateBytes(directory)
             if (initialUsableSpace > 0 && initialUsableSpace < MIN_FREE_SPACE_BYTES + MAX_PHOTO_BYTES) {
                 throw IOException("Недостаточно свободного места на устройстве для сохранения фотографии.")
             }
@@ -377,7 +379,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                             if (copiedBytes > MAX_PHOTO_BYTES) {
                                 throw IOException("Фотография превышает допустимый размер 20 МБ.")
                             }
-                            val currentUsable = directory.usableSpace
+                            val currentUsable = StorageCapacity.immediateBytes(directory)
                             if (currentUsable > 0 && currentUsable < MIN_FREE_SPACE_BYTES) {
                                 throw IOException("Память устройства почти заполнена. Запись фотографии остановлена для защиты базы данных.")
                             }
@@ -458,7 +460,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         }
 
         val fileSize = tempFile.length()
-        val availableBeforeFinalize = directory.usableSpace
+        val availableBeforeFinalize = StorageCapacity.immediateBytes(directory)
         if (availableBeforeFinalize > 0 && availableBeforeFinalize < MIN_FREE_SPACE_BYTES + fileSize) {
             throw IOException("Недостаточно места на устройстве для безопасного перемещения фотографии.")
         }
@@ -474,7 +476,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                         val count = src.read(buffer)
                         if (count < 0) break
                         copied += count
-                        val availableDuringFinalize = directory.usableSpace
+                        val availableDuringFinalize = StorageCapacity.immediateBytes(directory)
                         if (availableDuringFinalize > 0 && availableDuringFinalize < MIN_FREE_SPACE_BYTES) {
                             throw IOException("Память устройства почти заполнена во время финализации фотографии.")
                         }
