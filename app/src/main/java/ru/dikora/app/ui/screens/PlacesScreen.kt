@@ -141,6 +141,7 @@ import ru.dikora.app.ui.map.MapViewRequest
 import ru.dikora.app.ui.map.MapCameraCommand
 import ru.dikora.app.ui.map.MapUserPosition
 import ru.dikora.app.ui.map.MapViewport
+import ru.dikora.app.ui.map.OnlineRasterBasemapProvider
 import ru.dikora.app.ui.map.MapsforgeBasemapProvider
 import ru.dikora.app.ui.map.MapScaleBar
 import ru.dikora.app.ui.map.MapCompass
@@ -263,8 +264,11 @@ fun PlacesScreen(
         kotlinx.coroutines.delay(600L)
         withContext(Dispatchers.IO) { mapViewportStore.save(activeId, currentViewport) }
     }
-    val mapProvider = remember(basemapProvider, mapCatalog.activeMap, activeMapFile, onlineBasemapProvider, networkMapsEnabled) {
-        basemapProvider ?: selectMapBasemapProvider(MapsforgeBasemapProvider(mapCatalog.activeMap, activeMapFile), onlineBasemapProvider, networkMapsEnabled)
+    val mapNetworkPreferences = remember(context) { context.applicationContext.getSharedPreferences("map_network", 0) }
+    var allowOnlineMap by rememberSaveable { mutableStateOf(mapNetworkPreferences.getBoolean("enabled", networkMapsEnabled)) }
+    val defaultOnlineProvider = remember { OnlineRasterBasemapProvider() }
+    val mapProvider = remember(basemapProvider, mapCatalog.activeMap, activeMapFile, onlineBasemapProvider, allowOnlineMap) {
+        basemapProvider ?: selectMapBasemapProvider(MapsforgeBasemapProvider(mapCatalog.activeMap, activeMapFile), onlineBasemapProvider ?: defaultOnlineProvider, allowOnlineMap)
     }
     val mapGpsProvider = remember(context) { GpsLocationProvider(context) }
     fun requestMapGps() {
@@ -651,6 +655,13 @@ fun PlacesScreen(
                     )
                     (mapProvider.availability as? MapBasemapAvailability.Available)?.let { available ->
                         Text("${if (available.offlineCapable) "Офлайн" else "Онлайн"} · ${available.attribution}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = {
+                        allowOnlineMap = !allowOnlineMap
+                        mapNetworkPreferences.edit().putBoolean("enabled", allowOnlineMap).apply()
+                    }) { Text(if (allowOnlineMap) "Отключить онлайн-карту" else "Включить онлайн-карту") }
+                    if (!allowOnlineMap) {
+                        Text("Онлайн-карта передаёт серверу IP-адрес и область просмотра.", style = MaterialTheme.typography.bodySmall)
                     }
                     if (mapProvider.availability is MapBasemapAvailability.Unavailable) {
                         Text("Подложка пока недоступна. GPS и сохранённые места работают без неё.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
