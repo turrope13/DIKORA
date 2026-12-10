@@ -139,6 +139,21 @@ internal fun PersonalControlCenterScreen(
                             Text("По датам начала выездов; шкала относительно самого активного месяца периода.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    if (stats.totalOutings > 0) {
+                        val seasons = listOf("Зима" to setOf(12, 1, 2), "Весна" to setOf(3, 4, 5), "Лето" to setOf(6, 7, 8), "Осень" to setOf(9, 10, 11))
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Сезонная активность", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            seasons.forEach { (label, months) ->
+                                val count = stats.outingsByMonth.entries.filter { it.key.monthValue in months }.sumOf { it.value }
+                                Text("$label · $count", style = MaterialTheme.typography.bodyMedium)
+                                androidx.compose.material3.LinearProgressIndicator(
+                                    progress = { (count.toFloat() / stats.totalOutings).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Text("Все годы истории, календарные сезоны Северного полушария.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     val unfinished = snapshot.count { it.status == ru.dikora.app.data.journal.OutingStatus.ACTIVE || it.status == ru.dikora.app.data.journal.OutingStatus.PAUSED }
                     if (unfinished > 0) {
                         CenterRow("Незавершённые выезды", unfinished.toString(), "Проверь журнал перед началом новой поездки")
