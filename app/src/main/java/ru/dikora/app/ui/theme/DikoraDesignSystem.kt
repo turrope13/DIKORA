@@ -365,20 +365,43 @@ fun LogoMark(size: Dp, inverse: Boolean = false, modifier: Modifier = Modifier) 
             .background(background, RoundedCornerShape(size * 0.29f)),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            "D",
-            color = foreground,
-            fontSize = (size.value * 0.62f).sp,
-            fontWeight = FontWeight.Black,
-            lineHeight = (size.value * 0.72f).sp
-        )
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = size * 0.16f, bottom = size * 0.14f)
-                .size(size * 0.12f)
-                .background(DikoraPalette.LimeAccent, CircleShape)
-        )
+        DikoraNatureMark(Modifier.size(size * 0.78f), foreground)
+
+    }
+}
+
+/** Scalable brand artwork, independent of bitmap density. */
+@Composable
+fun DikoraNatureMark(modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.primary) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val ridge = Path().apply {
+            moveTo(w * .04f, h * .55f)
+            lineTo(w * .29f, h * .25f)
+            lineTo(w * .40f, h * .36f)
+            lineTo(w * .57f, h * .08f)
+            lineTo(w * .96f, h * .55f)
+        }
+        drawPath(ridge, tint, style = Stroke(width = w * .045f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        for (center in listOf(.24f, .50f, .76f)) {
+            val x = w * center
+            val tree = Path().apply {
+                moveTo(x, h * .43f)
+                lineTo(x + w * .085f, h * .65f)
+                lineTo(x + w * .045f, h * .65f)
+                lineTo(x + w * .115f, h * .84f)
+                lineTo(x + w * .025f, h * .84f)
+                lineTo(x + w * .025f, h * .96f)
+                lineTo(x - w * .025f, h * .96f)
+                lineTo(x - w * .025f, h * .84f)
+                lineTo(x - w * .115f, h * .84f)
+                lineTo(x - w * .045f, h * .65f)
+                lineTo(x - w * .085f, h * .65f)
+                close()
+            }
+            drawPath(tree, tint)
+        }
     }
 }
 
