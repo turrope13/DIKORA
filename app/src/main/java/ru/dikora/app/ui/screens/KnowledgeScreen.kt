@@ -1408,7 +1408,7 @@ private fun AddArticleToCollectionsDialog(
                             Checkbox(
                                 checked = collection.id in selectedIds || alreadyAdded,
                                 onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + collection.id else selectedIds - collection.id },
-                                enabled = !busy && !alreadyAdded && loadError == null
+                                enabled = !busy && !alreadyAdded
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(collection.name, style = MaterialTheme.typography.bodyMedium)
