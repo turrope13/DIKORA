@@ -63,7 +63,7 @@ class WeatherRepository(
         val matches = snapshot.locations.filter { it.id == id }
         require(matches.size == 1) { "Погодное место не найдено или его ID неоднозначен." }
         val target = matches.single()
-        require(snapshot.observations.none { row -> row.mapPlaceId != null && row.mapPlaceId == target.mapPlaceId && target.mapPlaceId != null }) {
+        require(snapshot.observations.none { row -> row.mapPlaceId != null && row.mapPlaceId == target.mapPlaceId }) {
             "Это место сохранено в погодных наблюдениях. Удаление ссылки отклонено, чтобы сохранить историю."
         }
         snapshot.copy(locations = snapshot.locations.filterNot { it.id == id }, forecasts = snapshot.forecasts.filterNot { it.locationId == id })
