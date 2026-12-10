@@ -64,15 +64,8 @@ jobs:
           echo "=== Verifying Gradle tasks to ensure NO APK is packaged ==="
           echo "=== Full Gradle task graph (--dry-run) ==="
           echo "=== Checking for forbidden APK/AAB packaging tasks ==="
-          TASK_GRAPH=$(./gradlew --dry-run --console=plain :app:testDebugUnitTest :app:lintDebug)
-          printf '%s\n' "$TASK_GRAPH"
-          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package[^[:space:]]*(Debug|Release)|bundle[^[:space:]]*(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
-          if [ -n "$FORBIDDEN" ]; then
-            echo "::error::Forbidden task detected in task graph: $FORBIDDEN"
-            exit 1
-          else
-            echo "CONFIRMED: Task graph contains only unit test and lint verification. Zero APK/AAB tasks."
-          fi
+          ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+            --dry-run --console=plain :app:testDebugUnitTest :app:lintDebug
 
       - name: Run Unit Tests (:app:testDebugUnitTest)
         id: unit_tests
@@ -81,7 +74,8 @@ jobs:
           echo "=== Executing :app:testDebugUnitTest ==="
           mkdir -p "$RUNNER_TEMP/logs"
           set +e
-          ./gradlew --no-daemon :app:testDebugUnitTest --continue --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/testDebugUnitTest.log"
+          ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+            --no-daemon :app:testDebugUnitTest --continue --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/testDebugUnitTest.log"
           test_exit=${PIPESTATUS[0]}
           set -e
           echo "TEST_EXIT_CODE=$test_exit" >> "$GITHUB_ENV"
@@ -162,7 +156,8 @@ jobs:
           echo "=== Executing :app:lintDebug ==="
           mkdir -p "$RUNNER_TEMP/logs"
           set +e
-          ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/lintDebug.log"
+          ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+            --no-daemon :app:lintDebug --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/lintDebug.log"
           lint_exit=${PIPESTATUS[0]}
           set -e
           echo "LINT_EXIT_CODE=$lint_exit" >> "$GITHUB_ENV"
