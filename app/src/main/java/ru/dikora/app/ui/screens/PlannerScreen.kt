@@ -830,6 +830,7 @@ private fun PlannerPlanDetailsDialog(
                         TextButton(onClick = { onOpenMapPlace(place.id) }) { Icon(Icons.Rounded.Place, null); Text("Открыть место в MAP") }
                     }
                 } else Text("Место не выбрано", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PlanRoutePanel(plan.id, editable = true)
                 Text("ПОГОДНЫЕ НАБЛЮДЕНИЯ", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("Только ручные записи WEATHER с тем же MAP ID и внутри интервала плана. Прогноз не подключён.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val planEnd = plan.startsAt + plan.durationMinutes.toLong() * 60_000L
