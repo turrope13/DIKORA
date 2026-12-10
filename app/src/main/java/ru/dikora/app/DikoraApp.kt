@@ -89,6 +89,7 @@ import ru.dikora.app.data.planner.PlannerTripLinksStore
 import ru.dikora.app.data.planner.PlannerTripLinksWriteResult
 import ru.dikora.app.data.planner.PlannerTripType
 import ru.dikora.app.data.planner.PlannerJournalLaunch
+import ru.dikora.app.ui.PlannerJournalLaunchSaver
 import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.planner.PlannerRepository
 import ru.dikora.app.data.planner.SharedPreferencesPlannerStorage
@@ -466,7 +467,7 @@ private fun MainShell(
     var fieldModePlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var fieldModeOutingId by rememberSaveable { mutableStateOf<String?>(null) }
     var fieldModePlaceId by rememberSaveable { mutableStateOf<String?>(null) }
-    var plannerLaunch by remember { mutableStateOf<PlannerJournalLaunch?>(null) }
+    var plannerLaunch by rememberSaveable(stateSaver = PlannerJournalLaunchSaver) { mutableStateOf<PlannerJournalLaunch?>(null) }
     var pendingPlaceId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPlannerPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPlannerKitId by rememberSaveable { mutableStateOf<String?>(null) }
