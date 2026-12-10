@@ -64,7 +64,13 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.systemProperty("robolectric.dependency.repo.url", "https://repo1.maven.org/maven2")
+            // Use Maven Central's canonical endpoint; allow CI to select a trusted mirror.
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                providers.gradleProperty("robolectricRepoUrl")
+                    .orElse("https://repo.maven.apache.org/maven2")
+                    .get()
+            )
             it.systemProperty("robolectric.dependency.repo.id", "central")
             it.jvmArgs("-Djava.net.preferIPv4Stack=true")
         }
