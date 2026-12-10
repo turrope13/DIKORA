@@ -31,6 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ru.dikora.app.data.core.IntegrityLevel
+import ru.dikora.app.data.core.IntegritySummary
+import ru.dikora.app.data.core.integrityLevel
 import ru.dikora.app.data.map.RouteStore
 import ru.dikora.app.data.map.SavedRoute
 import androidx.compose.ui.Alignment
@@ -281,6 +284,35 @@ internal fun PersonalControlCenterScreen(
             }
             OutlinedButton(onClick = { backupPicker.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !backupBusy, modifier = Modifier.fillMaxWidth()) { Text("Проверить резервный архив") }
             CenterParagraph("Проверяется только выбранный файл. Восстановление не запускается.")
+            val levels = listOf(
+                ControlCenterModule.MAP to integrityLevel(current != null, current?.isFailure == true, data?.missingPlanLinks == null, data?.let { it.danglingRouteLinks > 0 || (it.missingPlanLinks ?: 0) > 0 || it.incompleteRoutes > 0 } == true),
+                ControlCenterModule.GEAR to integrityLevel(gearReport != null, gearReport?.isFailure == true, gearData?.missingKitReferences == null, gearData?.let { it.missingItemReferences > 0 || (it.missingKitReferences ?: 0) > 0 || it.emptyKits > 0 } == true),
+                ControlCenterModule.JOURNAL to integrityLevel(journalReport != null, journalReport?.isFailure == true, false, journalData?.let { it.orphanEvents > 0 || it.invalidPhotoLinks > 0 || it.missingPhotoFiles > 0 } == true),
+                ControlCenterModule.SAFETY to integrityLevel(safetyReport != null, safetyReport?.isFailure == true, false, safetyData?.let { it.missingDeadlines > 0 || it.approachingDeadlines > 0 } == true, (safetyData?.dueDeadlines ?: 0) > 0),
+                ControlCenterModule.KNOWLEDGE to integrityLevel(knowledgeReport != null, knowledgeReport?.isFailure == true, knowledgeData?.let { it.catalogFromBundle || it.personalRecordsWithoutArticle == null || it.collectionReferencesWithoutArticle == null } == true, knowledgeData?.let { (it.personalRecordsWithoutArticle ?: 0) > 0 || (it.collectionReferencesWithoutArticle ?: 0) > 0 } == true)
+            )
+            val summary = IntegritySummary(levels.map { it.second })
+            CenterRow("Сводка локальных проверок", "${summary.clearCount} из ${levels.size} без замечаний", "Требуют внимания: ${summary.attentionCount}; неизвестно или проверяется: ${summary.unknownCount}")
+            levels.sortedBy { when (it.second) {
+                IntegrityLevel.URGENT -> 0
+                IntegrityLevel.UNAVAILABLE -> 1
+                IntegrityLevel.ATTENTION -> 2
+                IntegrityLevel.PARTIAL -> 3
+                IntegrityLevel.CHECKING -> 4
+                IntegrityLevel.CLEAR -> 5
+            } }.forEach { (module, level) ->
+                TextButton(onClick = { onOpenModule(module) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(module.title + " · " + when (level) {
+                        IntegrityLevel.URGENT -> "Проверить срок"
+                        IntegrityLevel.UNAVAILABLE -> "Недоступно"
+                        IntegrityLevel.ATTENTION -> "Требует внимания"
+                        IntegrityLevel.PARTIAL -> "Неполная проверка"
+                        IntegrityLevel.CHECKING -> "Проверяется"
+                        IntegrityLevel.CLEAR -> "Без замечаний"
+                    })
+                }
+            }
+            CenterParagraph("Сводка не включает выбранный архив и не является гарантией целостности всех данных.")
             CenterParagraph("Проверка только для чтения. Планы и маршруты читаются последовательно.")
             OutlinedButton(onClick = { refresh++ }, enabled = current != null, modifier = Modifier.fillMaxWidth()) { Text("Повторить диагностику") }
         }
