@@ -286,6 +286,16 @@ fun FieldModeScreen(
         it.planId == plan.id && it.type == PlannerTripLinkType.SAFETY_PLAN
     } else emptyList()
     val linkedSafety = safetyLinksForPlan.singleOrNull()?.let { link -> safetyPlans.singleOrNull { it.id == link.targetId } }
+    var deadlineNow by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            deadlineNow = System.currentTimeMillis()
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
+    val deadlineStatus = linkedSafety?.let {
+        ru.dikora.app.data.safety.classifySafetyDeadline(it, deadlineNow)
+    }
     val actualGearRecords = (data?.journalGear as? JournalGearListResult.Success)?.records
     val actualGear = chosenOuting?.let { actualGearRecords?.get(it.id) }
 
@@ -374,6 +384,22 @@ fun FieldModeScreen(
                     if (plan != null) FieldInfoLine("PLANNER", "${plan.status.label} · ${fieldDateTime(plan.startsAt)}")
                     selectedPlace?.let { FieldInfoLine("МЕСТО", "${it.name} · ${it.category.label}") }
                     if (plan != null && plan.goals.isNotBlank()) FieldInfoLine("ЦЕЛЬ", plan.goals)
+                    if (data?.safety is SafetyLoadResult.Failure) {
+                        FieldNotice("Не удалось проверить контрольное время SAFETY.", error = true)
+                    }
+                    when (deadlineStatus) {
+                        ru.dikora.app.data.safety.SafetyDeadlineStatus.DUE_OR_OVERDUE -> {
+                            FieldNotice("Контрольное время наступило. Проверь состояние плана.", error = true)
+                            OutlinedButton(onClick = { onOpenSafety(linkedSafety?.id) }, modifier = Modifier.fillMaxWidth().heightIn(min = DikoraTokens.controlHeight)) {
+                                Text("Открыть план безопасности")
+                            }
+                        }
+                        ru.dikora.app.data.safety.SafetyDeadlineStatus.APPROACHING -> {
+                            FieldNotice("До контрольного времени не более 30 минут.", error = false)
+                            TextButton(onClick = { onOpenSafety(linkedSafety?.id) }, modifier = Modifier.fillMaxWidth()) { Text("Проверить план безопасности") }
+                        }
+                        else -> Unit
+                    }
                     if (otherActiveOuting != null) {
                         FieldNotice("Есть другой активный выезд JOURNAL: «${otherActiveOuting.title}». Второй выезд не создаётся.", error = false)
                     }
