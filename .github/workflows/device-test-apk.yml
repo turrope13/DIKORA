@@ -1,0 +1,60 @@
+name: DIKORA Debug APK — Device Testing
+
+on:
+  push:
+    branches:
+      - roadmap/006-quality-lifecycle
+    paths:
+      - '.github/workflows/device-test-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+      - name: Install Android toolchain
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v6.4.1
+        with:
+          gradle-version: '8.9'
+          cache-provider: basic
+      - name: Run unit tests and assemble debug APK
+        run: gradle --no-daemon -Pkotlin.incremental=false :app:testDebugUnitTest :app:assembleDebug --stacktrace --console=plain
+      - name: Verify APK signature and metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk"
+          mkdir -p device-test
+          cp "$apk" device-test/DIKORA-debug.apk
+          git rev-parse HEAD > device-test/source-commit.txt
+          (cd device-test && sha256sum DIKORA-debug.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DIKORA-debug-arm64
+          path: device-test/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: DIKORA-device-build-test-reports
+          path: app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
