@@ -74,6 +74,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -866,7 +867,7 @@ private fun GearItemEditorDialog(
     var showPurchaseDate by rememberSaveable { mutableStateOf(false) }
     var photoUri by remember(initial?.id) { mutableStateOf<Uri?>(null) }
     var photoRemoved by rememberSaveable(initial?.id) { mutableStateOf(false) }
-    var selectedKitIds by remember(initial?.id) { mutableStateOf(initialKitIds) }
+    var selectedKitIds by rememberSaveable(initial?.id, stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(initialKitIds) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) { photoUri = uri; photoRemoved = false }
     }
@@ -1013,7 +1014,7 @@ private fun GearKitEditorDialog(
     onSave: (GearKitDraft) -> Unit
 ) {
     var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
-    var selectedItemIds by remember(initial?.id) { mutableStateOf(initial?.itemIds?.toSet().orEmpty()) }
+    var selectedItemIds by rememberSaveable(initial?.id, stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(initial?.itemIds?.toSet().orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Новый комплект" else "${initial.name}", fontWeight = FontWeight.Bold) },
