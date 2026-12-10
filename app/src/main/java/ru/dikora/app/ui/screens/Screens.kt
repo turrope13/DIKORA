@@ -6,6 +6,7 @@ import ru.dikora.app.ui.theme.DikoraPalette
 import ru.dikora.app.ui.theme.DikoraPrimaryButton
 import ru.dikora.app.ui.theme.DikoraCard
 import ru.dikora.app.ui.theme.DikoraClickableCard
+import ru.dikora.app.data.core.WorkspaceShortcut
 import ru.dikora.app.ui.theme.DikoraSectionHeading
 import ru.dikora.app.ui.theme.DikoraEmptyState
 import ru.dikora.app.ui.theme.DikoraPageHeading
@@ -507,11 +508,21 @@ fun HomeScreen(
 
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeading("Инструменты для выезда")
-                FeatureRow("Планировщик", "Подготовка маршрута и задач", Icons.Rounded.CalendarMonth) { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }
-                FeatureRow("Полевой режим", "Инструменты в пути", Icons.Rounded.Explore) { onOpenFieldMode(fieldPlanId, openOuting?.id) }
-                FeatureRow("Помощник ИИ", "Локальные знания", Icons.Rounded.AutoAwesome, onOpenAi)
-                FeatureRow("Поиск", "По всему приложению", Icons.Rounded.Search) { onOpenSearch("") }
+                SectionHeading("Мои инструменты")
+                WorkspaceShortcutPanel { shortcut ->
+                    when (shortcut) {
+                        WorkspaceShortcut.PLANNER -> onOpenPlannerSection(PlannerWorkspaceSection.ALL)
+                        WorkspaceShortcut.FIELD -> onOpenFieldMode(fieldPlanId, openOuting?.id)
+                        WorkspaceShortcut.AI -> onOpenAi()
+                        WorkspaceShortcut.SEARCH -> onOpenSearch("")
+                        WorkspaceShortcut.MAP -> onNavigate(AppTab.PLACES)
+                        WorkspaceShortcut.GEAR -> onOpenGear()
+                        WorkspaceShortcut.SAFETY -> onOpenSafety()
+                        WorkspaceShortcut.KNOWLEDGE -> onOpenKnowledge()
+                        WorkspaceShortcut.WEATHER -> onOpenWeather()
+                        WorkspaceShortcut.OFFLINE -> onOpenOfflineCenter()
+                    }
+                }
             }
         }
 
