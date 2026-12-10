@@ -26,14 +26,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.GpsFixed
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Work
@@ -661,7 +661,7 @@ fun FieldModeScreen(
             }
 
             item {
-                FieldCard(title = "Материалы для поездки", icon = Icons.Rounded.MenuBook) {
+                FieldCard(title = "Материалы для поездки", icon = Icons.AutoMirrored.Rounded.MenuBook) {
                     when (val result = data?.knowledge) {
                         null -> FieldLoading("Загружаем офлайн-каталог KNOWLEDGE…")
                         is KnowledgeLoadResult.Failure -> FieldNotice("KNOWLEDGE недоступен: ${result.message}", error = true)
@@ -721,7 +721,7 @@ fun FieldModeScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     TextButton(onClick = { retry++ }, modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget)) { Text("Обновить сводку") }
-                    TextButton(onClick = onBack, modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget)) { Icon(Icons.Rounded.ArrowBack, null); Text("Назад") }
+                    TextButton(onClick = onBack, modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Text("Назад") }
                 }
                 Spacer(Modifier.height(DikoraTokens.spaceMedium))
             }
