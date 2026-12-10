@@ -342,7 +342,8 @@ fun FieldModeScreen(
     val missingLinkedKnowledgeCount = linkedKnowledgeIds.count { id -> relevantKnowledge.none { it.article.id == id } }
 
     Column(Modifier.fillMaxSize()) {
-        DikoraModuleHeader(
+        ru.dikora.app.ui.theme.DikoraExpeditionHeader(
+            assetPath = "images/planner_hero.jpg",
             title = "Полевой режим",
             subtitle = "Маршрут, задачи и безопасность в пути",
             icon = Icons.Rounded.Explore,

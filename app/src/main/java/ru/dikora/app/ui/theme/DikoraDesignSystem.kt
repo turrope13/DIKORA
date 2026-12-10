@@ -176,6 +176,18 @@ fun DikoraExpeditionHeader(title: String, subtitle: String, icon: ImageVector, a
 }
 
 @Composable
+fun DikoraScenicHeading(title: String, subtitle: String, assetPath: String, modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).heightIn(min = 132.dp)) {
+        DikoraAssetImage(assetPath, null, Modifier.matchParentSize(), shape = RoundedCornerShape(22.dp))
+        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xF5102B1C), Color(0x99102B1C)))))
+        Column(Modifier.align(Alignment.BottomStart).padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+        }
+    }
+}
+
+@Composable
 fun DikoraPageHeading(title: String, subtitle: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(top = DikoraTokens.spaceLarge, bottom = DikoraTokens.spaceMedium)) {
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

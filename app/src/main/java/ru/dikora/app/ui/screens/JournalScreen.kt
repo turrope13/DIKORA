@@ -510,7 +510,7 @@ private fun JournalListScreen(
         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
     ) {
         item(key = "journal-heading") {
-            DikoraPageHeading("Дневник", "Выезды, наблюдения и воспоминания", modifier = Modifier.padding(top = DikoraTokens.spaceTight))
+            ru.dikora.app.ui.theme.DikoraScenicHeading("Дневник", "Выезды, наблюдения и воспоминания", "images/planner_hero.jpg")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = true, onClick = {}, label = { Text("История") })
                 FilterChip(selected = false, onClick = onShowAnalytics, label = { Text("Аналитика") })

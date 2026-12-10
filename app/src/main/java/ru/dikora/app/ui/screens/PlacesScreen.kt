@@ -423,10 +423,10 @@ fun PlacesScreen(
         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
     ) {
         item {
-            ScreenHeading("Карты и места", "Маршруты, точки и личная география")
+            ru.dikora.app.ui.theme.DikoraScenicHeading("Карты и места", "Маршруты, точки и личная география", "images/map_landscape.jpg")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                FilterChip(selected = !showMapOverview, onClick = { showMapOverview = false }, label = { Text("Библиотека") })
-                FilterChip(selected = showMapOverview, onClick = { showMapOverview = true }, label = { Text("Геопредставление") })
+                FilterChip(selected = !showMapOverview, onClick = { showMapOverview = false }, label = { Text("Список мест") })
+                FilterChip(selected = showMapOverview, onClick = { showMapOverview = true }, label = { Text("Карта") })
             }
         }
 
