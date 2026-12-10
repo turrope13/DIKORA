@@ -827,6 +827,7 @@ private fun PlannerPlanDetailsDialog(
                 }
                 Text("ОСНОВНАЯ ИНФОРМАЦИЯ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("Начало: ${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", style = MaterialTheme.typography.bodyMedium)
+                PlannerResourcePanel(plan)
                 TextButton(onClick = onOpenFieldMode, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.Explore, contentDescription = null)
                     Text("  Открыть поездку в FIELD MODE")
