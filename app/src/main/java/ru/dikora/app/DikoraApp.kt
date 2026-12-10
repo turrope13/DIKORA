@@ -699,6 +699,10 @@ private fun MainShell(
         action()
     }
     fun returnFromFieldChild() {
+        showAi = false
+        returnToKnowledgeAfterAiTab = false
+        pendingAiQuestion = null
+        aiLaunchContext = AiLaunchContext()
         showGear = false
         showPlanner = false
         showKnowledge = false
@@ -771,6 +775,8 @@ private fun MainShell(
         showAi = true
     }
     fun returnToControlCenterNow() {
+        returnToKnowledgeAfterAiTab = false
+        aiLaunchContext = AiLaunchContext()
         showAi = false
         showGear = false
         showPlanner = false
