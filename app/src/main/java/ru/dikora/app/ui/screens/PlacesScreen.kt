@@ -132,6 +132,7 @@ import ru.dikora.app.data.map.OfflineMapCatalogSnapshot
 import ru.dikora.app.data.map.OfflineMapState
 import ru.dikora.app.data.map.OfflineMapVerificationResult
 import ru.dikora.app.data.map.MapViewportStore
+import ru.dikora.app.data.map.mapViewportStorageKey
 import ru.dikora.app.ui.components.LocalExportButton
 import ru.dikora.app.ui.map.MapBasemapAvailability
 import ru.dikora.app.ui.map.selectMapBasemapProvider
@@ -202,7 +203,7 @@ fun PlacesScreen(
     val offlineMapCatalog = remember(context) { OfflineMapCatalog(context) }
     val mapViewportStore = remember(context) { MapViewportStore(context) }
     var mapCatalog by remember { mutableStateOf(OfflineMapCatalogSnapshot(emptyList(), null, 0L)) }
-    var activeMapFile by remember { mutableStateOf<java.io.File?>(null) }
+    var activeMapFile by remember(mapCatalog.activeMapId) { mutableStateOf<java.io.File?>(null) }
     var mapImportMessage by remember { mutableStateOf<String?>(null) }
     var importingMap by remember { mutableStateOf(false) }
     var mapPendingDeletion by remember { mutableStateOf<OfflineMapCatalogEntry?>(null) }
@@ -212,12 +213,9 @@ fun PlacesScreen(
     var showLayerControls by remember { mutableStateOf(false) }
     var showPlaceLayer by rememberSaveable { mutableStateOf(true) }
     var showUserLayer by rememberSaveable { mutableStateOf(true) }
-    var mapViewport by remember { mutableStateOf<MapViewport?>(null) }
     var mapUserPosition by remember { mutableStateOf<MapUserPosition?>(null) }
     var mapGpsMessage by remember { mutableStateOf<String?>(null) }
     var mapRendererMessage by remember { mutableStateOf<String?>(null) }
-    var mapCameraCommandId by remember { mutableLongStateOf(0L) }
-    var mapCameraCommand by remember { mutableStateOf<MapCameraCommand?>(null) }
     var mapGpsBusy by remember { mutableStateOf(false) }
     var mapSelectedClusterIndex by remember { mutableIntStateOf(0) }
     var editingInitialCoordinates by remember { mutableStateOf<PlaceCoordinates?>(null) }
@@ -256,13 +254,6 @@ fun PlacesScreen(
         val activeId = mapCatalog.activeMapId
         activeMapFile = null
         activeMapFile = if (activeId == null) null else runCatching { offlineMapCatalog.fileFor(activeId) }.getOrNull()
-        mapViewport = activeId?.let { withContext(Dispatchers.IO) { mapViewportStore.load(it) } }
-    }
-    LaunchedEffect(mapViewport, mapCatalog.activeMapId) {
-        val activeId = mapCatalog.activeMapId ?: return@LaunchedEffect
-        val currentViewport = mapViewport ?: return@LaunchedEffect
-        kotlinx.coroutines.delay(600L)
-        withContext(Dispatchers.IO) { mapViewportStore.save(activeId, currentViewport) }
     }
     val mapNetworkPreferences = remember(context) { context.applicationContext.getSharedPreferences("map_network", 0) }
     var allowOnlineMap by rememberSaveable { mutableStateOf(mapNetworkPreferences.getBoolean("enabled", networkMapsEnabled)) }
@@ -270,10 +261,31 @@ fun PlacesScreen(
     val mapProvider = remember(basemapProvider, mapCatalog.activeMap, activeMapFile, onlineBasemapProvider, allowOnlineMap) {
         basemapProvider ?: selectMapBasemapProvider(MapsforgeBasemapProvider(mapCatalog.activeMap, activeMapFile), onlineBasemapProvider ?: defaultOnlineProvider, allowOnlineMap)
     }
+    val viewportKey = (mapProvider.availability as? MapBasemapAvailability.Available)?.let {
+        mapViewportStorageKey(it.offlineCapable, mapCatalog.activeMapId)
+    }
+    // A renderer and its pending callbacks may only access their own camera state.
+    var mapViewport by remember(viewportKey) { mutableStateOf<MapViewport?>(null) }
+    var viewportReady by remember(viewportKey) { mutableStateOf(viewportKey == null) }
+    var mapCameraCommandId by remember(viewportKey) { mutableLongStateOf(0L) }
+    var mapCameraCommand by remember(viewportKey) { mutableStateOf<MapCameraCommand?>(null) }
+    LaunchedEffect(viewportKey) {
+        val key = viewportKey ?: return@LaunchedEffect
+        mapViewport = withContext(Dispatchers.IO) { mapViewportStore.load(key) }
+        viewportReady = true
+    }
+    LaunchedEffect(viewportKey, viewportReady, mapViewport) {
+        val key = viewportKey ?: return@LaunchedEffect
+        val current = mapViewport ?: return@LaunchedEffect
+        if (!viewportReady) return@LaunchedEffect
+        kotlinx.coroutines.delay(600L)
+        withContext(Dispatchers.IO) { mapViewportStore.save(key, current) }
+    }
     val mapGpsProvider = remember(context) { GpsLocationProvider(context) }
     fun requestMapGps() {
         if (mapGpsBusy) return
         mapGpsBusy = true
+        mapUserPosition = null
         scope.launch {
             mapGpsMessage = "Ожидаем свежую позицию GPS с точностью до 100 м…"
             try {
@@ -312,7 +324,10 @@ fun PlacesScreen(
     val mapGpsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        ) requestMapGps() else mapGpsMessage = "Разрешение точной геолокации не выдано. Положение не запрашивалось."
+        ) requestMapGps() else {
+            mapUserPosition = null
+            mapGpsMessage = "Разрешение точной геолокации не выдано. Положение не запрашивалось."
+        }
     }
 
     LaunchedEffect(repository) {
@@ -453,9 +468,11 @@ fun PlacesScreen(
                         when {
                             isLoadingPlaces -> DikoraLoadingState(label = "Подготавливаем сохранённые точки")
                             loadResult is PlaceLoadResult.Failure -> ErrorCard((loadResult as PlaceLoadResult.Failure).message) { reload() }
+                            !viewportReady -> DikoraLoadingState(label = "Восстанавливаем положение карты")
                             else -> when (val availability = mapProvider.availability) {
                                 is MapBasemapAvailability.Unavailable -> MapUnavailableCard(pointsForMap.size, selectedMapPlace?.name, availability.explanation)
                                 is MapBasemapAvailability.Available -> {
+                                    androidx.compose.runtime.key(viewportKey) {
                                     mapProvider.Content(
                                         request = mapRequest,
                                         modifier = Modifier.fillMaxSize(),
@@ -472,6 +489,7 @@ fun PlacesScreen(
                                         onViewportChanged = { mapViewport = it },
                                         onRendererError = { mapRendererMessage = it.takeIf(String::isNotBlank) }
                                     )
+                                    }
                                 }
                             }
                         }
@@ -641,7 +659,7 @@ fun PlacesScreen(
                                 editingInitialCoordinates = mapUserPosition?.coordinates
                                 showEditor = true
                             },
-                            enabled = mapUserPosition != null && loadResult is PlaceLoadResult.Success,
+                            enabled = !mapGpsBusy && mapUserPosition != null && loadResult is PlaceLoadResult.Success,
                             modifier = Modifier.weight(2f).heightIn(min = DikoraTokens.touchTarget)
                         ) { Text("Сохранить GPS") }
                     }

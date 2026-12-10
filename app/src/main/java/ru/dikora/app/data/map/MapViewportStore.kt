@@ -17,10 +17,11 @@ class MapViewportStore(context: Context) {
 
     private fun loadValid(mapId: String): MapViewport? {
         val prefix = "viewport.$mapId."
-        val latitude = preferences.getString(prefix + "lat", null)?.toDoubleOrNull() ?: return null
-        val longitude = preferences.getString(prefix + "lon", null)?.toDoubleOrNull() ?: return null
-        val zoom = preferences.getInt(prefix + "zoom", -1).takeIf { it >= 0 } ?: return null
-        val rotation = preferences.getFloat(prefix + "rotation", 0f)
+        val values = preferences.all
+        val latitude = (values[prefix + "lat"] as? String)?.toDoubleOrNull() ?: return null
+        val longitude = (values[prefix + "lon"] as? String)?.toDoubleOrNull() ?: return null
+        val zoom = values[prefix + "zoom"] as? Int ?: return null
+        val rotation = if (values.containsKey(prefix + "rotation")) values[prefix + "rotation"] as? Float ?: return null else 0f
         if (!latitude.isFinite() || latitude !in -90.0..90.0 || !longitude.isFinite() || longitude !in -180.0..180.0) return null
         if (zoom !in 0..22 || !rotation.isFinite()) return null
         return MapViewport(PlaceCoordinates(latitude, longitude), zoom, rotation)
