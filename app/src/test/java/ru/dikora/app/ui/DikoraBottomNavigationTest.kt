@@ -8,18 +8,21 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import ru.dikora.app.AppTab
 import ru.dikora.app.ui.theme.DikoraBottomNavigation
 import ru.dikora.app.ui.theme.DikoraTheme
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class DikoraBottomNavigationTest {
     @get:Rule
     val compose = createComposeRule()
 
     @Test
     fun showsFiveDestinationsAndSelectsKnowledgeOverUnderlyingMap() {
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             DikoraTheme(darkTheme = false) {
                 DikoraBottomNavigation(
@@ -33,6 +36,7 @@ class DikoraBottomNavigationTest {
             }
         }
 
+        compose.mainClock.advanceTimeByFrame()
         listOf("Главная", "Знания", "Карты", "ИИ", "Профиль").forEach {
             compose.onNodeWithText(it).assertExists()
         }
