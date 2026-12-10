@@ -103,6 +103,7 @@ jobs:
           total_errors = 0
           total_skipped = 0
           failed_cases = []
+          parse_errors = []
 
           for f in sorted(xml_files):
               try:
@@ -121,8 +122,11 @@ jobs:
                           msg = (failure.attrib.get('message') if failure is not None else error.attrib.get('message', ''))
                           failed_cases.append(f"{classname}#{name}: {msg}")
               except Exception as e:
+                  parse_errors.append(f"{f}: {e}")
                   print(f"Error parsing {f}: {e}")
 
+          if parse_errors:
+              raise SystemExit("Invalid unit test XML; validation cannot pass.")
           if total_tests == 0:
               raise SystemExit("No unit test results found; validation cannot pass.")
 
