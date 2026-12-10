@@ -28,12 +28,13 @@ fun WorkspaceShortcutPanel(onOpen: (WorkspaceShortcut) -> Unit) {
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { error = true }
     }
-    selected.chunked(2).forEach { group ->
+    val columns = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) 1 else 2
+    selected.chunked(columns).forEach { group ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             group.forEach { shortcut ->
                 OutlinedButton(onClick = { onOpen(shortcut) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text(shortcut.label) }
             }
-            if (group.size == 1) Spacer(Modifier.weight(1f))
+            if (columns == 2 && group.size == 1) Spacer(Modifier.weight(1f))
         }
     }
     TextButton(onClick = { draft = selected; error = false }, enabled = ready && !saving) { Text("Настроить инструменты") }
