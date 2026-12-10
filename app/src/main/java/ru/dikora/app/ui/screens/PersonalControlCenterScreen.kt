@@ -195,6 +195,24 @@ internal fun PersonalControlCenterScreen(
                 CenterRow("Отсутствующие комплекты в планах", gearData.missingKitReferences?.toString() ?: "Не проверено", null)
                 CenterRow("Затронутые планы", gearData.affectedPlans?.toString() ?: "Не проверено", null)
             }
+            var journalReport by remember { mutableStateOf<Result<ru.dikora.app.data.journal.JournalIntegrityReport>?>(null) }
+            LaunchedEffect(context, refresh) {
+                journalReport = null
+                journalReport = withContext(Dispatchers.IO) {
+                    try {
+                        Result.success(ru.dikora.app.data.journal.inspectJournalIntegrity(context))
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { Result.failure(e) }
+                }
+            }
+            val journalData = journalReport?.getOrNull()
+            CenterRow("Журнал", if (journalReport == null) "Проверка" else if (journalData == null) "Ошибка чтения" else "Чтение успешно", null)
+            if (journalData != null) {
+                CenterRow("События без выезда", journalData.orphanEvents.toString(), null)
+                CenterRow("Неверные связи фотографий", journalData.invalidPhotoLinks.toString(), null)
+                CenterRow("Недоступные или пустые фотофайлы", journalData.missingPhotoFiles.toString(), null)
+                CenterRow("Фотографии в журнале", journalData.photos.toString(), null)
+            }
             CenterParagraph("Проверка только для чтения. Планы и маршруты читаются последовательно; состояние резервных копий здесь не проверяется.")
             OutlinedButton(onClick = { refresh++ }, enabled = current != null, modifier = Modifier.fillMaxWidth()) { Text("Повторить диагностику") }
         }
