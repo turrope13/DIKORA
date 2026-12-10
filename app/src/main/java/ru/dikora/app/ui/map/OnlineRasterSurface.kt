@@ -29,6 +29,9 @@ internal fun OnlineRasterSurface(
     longitude: Double,
     zoom: Int,
     modifier: Modifier = Modifier,
+    points: List<MapPlacePoint> = emptyList(),
+    userPosition: MapUserPosition? = null,
+    onZoomChanged: (Int) -> Unit = {},
     onCenterChanged: (Double, Double) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current.applicationContext
@@ -68,6 +71,8 @@ internal fun OnlineRasterSurface(
         }
     }
     val background = MaterialTheme.colorScheme.surfaceVariant
+    val markerColor = MaterialTheme.colorScheme.primary
+    val userColor = MaterialTheme.colorScheme.tertiary
     Box(modifier.onSizeChanged { size = it }) {
         Canvas(Modifier.fillMaxSize().pointerInput(z) {
             detectDragGestures(onDragEnd = {
@@ -86,6 +91,22 @@ internal fun OnlineRasterSurface(
                 drawImage(image, dstOffset = IntOffset(visible.left.roundToInt(), visible.top.roundToInt()),
                     dstSize = IntSize(256, 256))
             }
+            for (point in points) {
+                val pixel = OnlineMapProjection.project(point.coordinates.latitude, point.coordinates.longitude, z)
+                val relative = OnlineMapProjection.relative(pixel, center, z)
+                drawCircle(markerColor, radius = 6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(
+                    size.width / 2f + relative.x.toFloat(), size.height / 2f + relative.y.toFloat()))
+            }
+            userPosition?.let { position ->
+                val pixel = OnlineMapProjection.project(position.coordinates.latitude, position.coordinates.longitude, z)
+                val relative = OnlineMapProjection.relative(pixel, center, z)
+                drawCircle(userColor, radius = 8.dp.toPx(), center = androidx.compose.ui.geometry.Offset(
+                    size.width / 2f + relative.x.toFloat(), size.height / 2f + relative.y.toFloat()))
+            }
+        }
+        Column(Modifier.align(Alignment.CenterEnd).padding(8.dp)) {
+            androidx.compose.material3.FilledTonalButton(onClick = { onZoomChanged((z + 1).coerceAtMost(19)) }, enabled = z < 19) { Text("+") }
+            androidx.compose.material3.FilledTonalButton(onClick = { onZoomChanged((z - 1).coerceAtLeast(0)) }, enabled = z > 0) { Text("−") }
         }
         Surface(Modifier.align(Alignment.BottomEnd)) {
             Text("© OpenStreetMap contributors", Modifier.padding(4.dp),
