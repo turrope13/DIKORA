@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import ru.dikora.app.data.map.RouteStore
 import ru.dikora.app.data.map.SavedRoute
@@ -247,7 +248,40 @@ internal fun PersonalControlCenterScreen(
                 CenterRow("Ссылки подборок без материала", knowledgeData.collectionReferencesWithoutArticle?.toString() ?: "Не проверено", null)
                 CenterParagraph("Сверка с доступным каталогом без его обновления. Отсутствие материала не означает потерю личной записи.")
             }
-            CenterParagraph("Проверка только для чтения. Планы и маршруты читаются последовательно; состояние резервных копий здесь не проверяется.")
+            var backupReport by remember { mutableStateOf<ru.dikora.app.data.backup.BackupValidationReport?>(null) }
+            var backupBusy by remember { mutableStateOf(false) }
+            var backupError by remember { mutableStateOf<String?>(null) }
+            val backupScope = rememberCoroutineScope()
+            val backupPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    backupBusy = true
+                    backupReport = null
+                    backupError = null
+                    backupScope.launch {
+                        try {
+                            backupReport = ru.dikora.app.data.backup.BackupArchiveManager(context).validate(uri)
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { backupError = "Не удалось проверить архив" }
+                        finally { backupBusy = false }
+                    }
+                }
+            }
+            CenterRow("Резервный архив", if (backupBusy) "Проверка" else backupReport?.status?.name ?: if (backupError != null) "Ошибка чтения" else "Не выбран", null)
+            backupReport?.let { archive ->
+                CenterRow("Структура ZIP", archive.archiveStructure.name, null)
+                CenterRow("Контроль CRC", archive.crcIntegrity.name, null)
+                CenterRow("Контроль SHA-256", archive.sha256Integrity.name, null)
+                CenterRow("Связи записей", archive.relationshipValidation.name, null)
+                CenterRow("Медиафайлы", archive.mediaValidation.name, null)
+                CenterRow("Готовность восстановления", archive.restoreReadiness.name, null)
+                CenterRow("Предупреждения", archive.warnings.size.toString(), null)
+                CenterRow("Ошибки", archive.errors.size.toString(), null)
+            }
+            OutlinedButton(onClick = { backupPicker.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !backupBusy, modifier = Modifier.fillMaxWidth()) { Text("Проверить резервный архив") }
+            CenterParagraph("Проверяется только выбранный файл. Восстановление не запускается.")
+            CenterParagraph("Проверка только для чтения. Планы и маршруты читаются последовательно.")
             OutlinedButton(onClick = { refresh++ }, enabled = current != null, modifier = Modifier.fillMaxWidth()) { Text("Повторить диагностику") }
         }
         Spacer(Modifier.height(18.dp))
