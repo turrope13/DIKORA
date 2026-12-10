@@ -20,7 +20,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
@@ -288,11 +288,11 @@ private fun SearchMessage(title: String, detail: String) {
 }
 
 private fun iconFor(module: GlobalSearchModule): ImageVector = when (module) {
-    GlobalSearchModule.JOURNAL -> Icons.Rounded.MenuBook
+    GlobalSearchModule.JOURNAL -> Icons.AutoMirrored.Rounded.MenuBook
     GlobalSearchModule.MAP -> Icons.Rounded.Place
     GlobalSearchModule.GEAR -> Icons.Rounded.Build
     GlobalSearchModule.PLANNER -> Icons.Rounded.CalendarMonth
-    GlobalSearchModule.KNOWLEDGE -> Icons.Rounded.MenuBook
+    GlobalSearchModule.KNOWLEDGE -> Icons.AutoMirrored.Rounded.MenuBook
     GlobalSearchModule.WEATHER -> Icons.Rounded.Cloud
     GlobalSearchModule.SAFETY -> Icons.Rounded.Security
     GlobalSearchModule.COMMUNITY -> Icons.Rounded.Person
