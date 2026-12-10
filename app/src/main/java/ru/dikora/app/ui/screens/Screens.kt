@@ -45,6 +45,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import ru.dikora.app.data.core.HomeAction
+import ru.dikora.app.data.core.HomeContext
+import ru.dikora.app.data.core.prioritizeHome
 import ru.dikora.app.data.core.WorkspaceHealth
 import ru.dikora.app.data.core.WorkspaceModule
 import ru.dikora.app.data.core.workspaceState
@@ -388,6 +391,10 @@ fun HomeScreen(
         ?.sortedByDescending { it.updatedAt }.orEmpty()
     val homeInsight = intelligenceAnswers.firstOrNull { it.insightKey != "intelligence:coverage" }
     val fieldPlanId = if (journalFlowError != null || plannerResult !is PlannerLoadResult.Success) null else if (openOuting == null) upcomingPlan?.id else plans.singleOrNull { openOuting.id in it.linkedOutingIds && it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }?.id
+    val activeOutingIds = outings.filter { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED }.map { it.id }
+    val homePriorities = prioritizeHome(HomeContext(workspaceHealth, overduePlans?.size, activeOutingIds,
+        incompletePreparationPlans.map { it.id }, todayPlans.map { it.id }, upcomingPlan?.id))
+
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -428,20 +435,23 @@ fun HomeScreen(
                     }
                     Text("Статус чтения локальных данных, не проверка целостности или доступности GPS.", style = MaterialTheme.typography.labelSmall)
 
-                    if (safetyResult is SafetyLoadResult.Failure) {
-                        FeatureRow("SAFETY недоступен", "Не удалось проверить контрольное время", Icons.Rounded.Security, onOpenSafety)
-                    } else if (overduePlans != null && overduePlans.isNotEmpty()) {
-                        FeatureRow("Проверь возвращение", "Контрольное время наступило: ${overduePlans.size}", Icons.Rounded.Security, onOpenSafety)
+                    SectionHeading("Что сделать сейчас")
+                    homePriorities.forEach { priority ->
+                        when (priority.action) {
+                            HomeAction.CHECK_RETURN -> FeatureRow("Проверь возвращение", "Контрольное время наступило: ${priority.count}", Icons.Rounded.Security, onOpenSafety)
+                            HomeAction.CHECK_SAFETY_SOURCE -> FeatureRow("SAFETY недоступен", "Не удалось проверить контрольное время", Icons.Rounded.Security, onOpenSafety)
+                            HomeAction.CHECK_JOURNAL_SOURCE -> FeatureRow("Дневник недоступен", "Не удалось проверить активный выезд", Icons.Rounded.History) { onNavigate(AppTab.DIARY) }
+                            HomeAction.RESOLVE_ACTIVE_OUTINGS -> FeatureRow("Несколько активных выездов", "Проверь дневник: ${priority.count}", Icons.Rounded.History) { onNavigate(AppTab.DIARY) }
+                            HomeAction.RESUME_OUTING -> FeatureRow("Продолжить выезд", openOuting?.title.orEmpty(), Icons.Rounded.History) { priority.targetId?.let(onOpenOuting) }
+                            HomeAction.PREPARE_TRIP -> FeatureRow("Завершить подготовку", "Планов: ${priority.count}", Icons.Rounded.CalendarMonth) { priority.targetId?.let(onOpenPlan) }
+                            HomeAction.OPEN_TODAY_PLAN, HomeAction.OPEN_NEXT_PLAN -> FeatureRow(
+                                if (priority.action == HomeAction.OPEN_TODAY_PLAN) "План на сегодня" else "Следующий выезд",
+                                plans.firstOrNull { it.id == priority.targetId }?.title.orEmpty(), Icons.Rounded.CalendarMonth
+                            ) { priority.targetId?.let(onOpenPlan) }
+                            HomeAction.CREATE_PLAN -> FeatureRow("Запланировать выезд", "Создать новый план", Icons.Rounded.CalendarMonth, onCreatePlan)
+                        }
                     }
-                    if (journalFlowError != null) {
-                        FeatureRow("Дневник недоступен", "Не удалось проверить активный выезд", Icons.Rounded.History) { onNavigate(AppTab.DIARY) }
-                    } else if (openOuting != null) {
-                        FeatureRow("Активный выезд", openOuting.title, Icons.Rounded.History) { onOpenOuting(openOuting.id) }
-                    }
-                    if (plannerResult is PlannerLoadResult.Success && gearResult is GearLoadResult.Success && prepResult is PlannerGearPreparationLoadResult.Success && incompletePreparationPlans.isNotEmpty()) {
-                        FeatureRow("Подготовка не завершена", "Планов: ${incompletePreparationPlans.size}", Icons.Rounded.CalendarMonth) { onOpenPlan(incompletePreparationPlans.first().id) }
-                    }
-                    FeatureRow("Полевой режим", "Открыть инструменты выезда", Icons.Rounded.Explore) { onOpenFieldMode(fieldPlanId, openOuting?.id) }
+                    FeatureRow("Полевой режим", "Открыть инструменты выезда", Icons.Rounded.Explore) { onOpenFieldMode(if (activeOutingIds.size > 1) null else fieldPlanId, openOuting?.id) }
                 }
             }
         }
