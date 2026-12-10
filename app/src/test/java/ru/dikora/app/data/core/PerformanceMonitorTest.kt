@@ -14,6 +14,21 @@ class PerformanceMonitorTest {
         assertEquals(42, monitor.measure("test") { 42 })
         assertTrue(monitor.snapshot().single().elapsedMillis >= 0)
     }
+    @Test fun invalidOperationDoesNotExecuteWork() {
+        val monitor = PerformanceMonitor()
+        var executed = false
+        val failure = runCatching { monitor.measure(" ") { executed = true } }
+        assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+        assertFalse(executed)
+        assertTrue(monitor.snapshot().isEmpty())
+    }
+    @Test fun preservesOriginalException() {
+        val monitor = PerformanceMonitor()
+        val original = IllegalStateException("test")
+        val failure = runCatching { monitor.measure("test") { throw original } }
+        assertSame(original, failure.exceptionOrNull())
+        assertEquals(1, monitor.snapshot().size)
+    }
     @Test fun clearRemovesSamples() {
         val monitor = PerformanceMonitor()
         monitor.record("test", 0)
