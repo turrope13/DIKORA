@@ -114,6 +114,9 @@ class RouteStore(context: Context) {
                 preview.conflictingPlanIds.isEmpty()) { "Импорт содержит конфликты" }
             val links = stable.getJSONObject("planLinks")
             require(links.keys().asSequence().all { it in existingPlanIds }) { "Экспедиция не найдена" }
+            if (preview.newRoutes == 0 && links.keys().asSequence().all { planId ->
+                    prefs.getString("plan_route:" + planId, null) == links.getString(planId)
+                }) return@runCatching preview
             val ids = local.mapTo(hashSetOf()) { it.id }
             val editor = prefs.edit().putString("routes", encodeLibrary(local + incoming.filter { it.id !in ids }))
             links.keys().forEach { planId -> editor.putString("plan_route:" + planId, links.get(planId) as String) }
