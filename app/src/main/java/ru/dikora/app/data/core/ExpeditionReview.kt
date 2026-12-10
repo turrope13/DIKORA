@@ -51,3 +51,15 @@ fun reviewExpedition(input: ExpeditionReviewInput): ExpeditionReview = Expeditio
         false -> ReviewState.NOT_CONFIGURED
     }
 ))
+
+/** A missing or ambiguous reference must never count as prepared equipment. */
+fun reviewEquipmentReferences(
+    selectedKitIds: Collection<String>, availableKitIds: Collection<String>,
+    selectedItemIds: Collection<String>, availableItemIds: Collection<String>,
+    prepared: Boolean?
+): Boolean? {
+    val kitCounts = availableKitIds.groupingBy { it }.eachCount()
+    val itemCounts = availableItemIds.groupingBy { it }.eachCount()
+    if (selectedKitIds.any { kitCounts[it] != 1 } || selectedItemIds.any { itemCounts[it] != 1 }) return false
+    return prepared
+}
