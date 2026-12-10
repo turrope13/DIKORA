@@ -309,8 +309,8 @@ fun FieldModeScreen(
     val selectedGearIds = (kitItemIds + extraSelectedIds).intersect(gearSnapshot?.items.orEmpty().mapTo(mutableSetOf()) { it.id })
     val selectedGearItems = selectedGearIds.mapNotNull { id -> gearSnapshot?.items?.singleOrNull { it.id == id } }
     val expectedKitItemIds = selectedKits.flatMap { it.itemIds }.distinct()
-    val missingKitItems = expectedKitItemIds.count { id -> gearSnapshot?.items?.count { it.id == id } != 1 }
-    val missingKits = selectedKitIds.count { id -> gearSnapshot?.kits?.count { it.id == id } != 1 }
+    val missingKitItems = ru.dikora.app.data.core.unresolvedReferenceIds(expectedKitItemIds, gearSnapshot?.items.orEmpty().map { it.id }).size
+    val missingKits = ru.dikora.app.data.core.unresolvedReferenceIds(selectedKitIds, gearSnapshot?.kits.orEmpty().map { it.id }).size
     val danglingExtraCount = if (plan != null && prepStates != null) prepStates.keys.count { it.planId == plan.id && it.gearItemId !in (gearSnapshot?.items.orEmpty().map { item -> item.id }.toSet()) } else 0
     val gearIdsUnique = gearSnapshot != null && gearSnapshot.items.map(GearItem::id).distinct().size == gearSnapshot.items.size
     val gearReady = gearSnapshot != null && prepStates != null && gearIdsUnique
