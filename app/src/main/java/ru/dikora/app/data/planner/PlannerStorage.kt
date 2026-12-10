@@ -101,7 +101,7 @@ class SharedPreferencesPlannerStorage(context: Context) : PlannerStorage {
         return value
     }
 
-    private fun JSONObject.requiredLong(key: String): Long = (opt(key) as? Number)?.toLong()
+    private fun JSONObject.requiredLong(key: String): Long = ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key))
         ?: throw JSONException("Поле $key имеет неверный формат.")
 
     private fun JSONObject.requiredInt(key: String): Int {
