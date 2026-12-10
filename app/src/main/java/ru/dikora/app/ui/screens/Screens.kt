@@ -49,6 +49,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import ru.dikora.app.data.core.HomeAction
 import ru.dikora.app.data.core.HomeContext
+import ru.dikora.app.data.core.HomeOutingMode
+import ru.dikora.app.data.core.homeOutingMode
+import ru.dikora.app.ui.theme.DikoraStatusPanel
+import ru.dikora.app.ui.theme.DikoraStatusTone
 import ru.dikora.app.data.core.prioritizeHome
 import ru.dikora.app.data.core.WorkspaceHealth
 import ru.dikora.app.data.core.WorkspaceModule
@@ -211,18 +215,18 @@ fun HomeScreen(
                 emit(emptyList())
             }
     }.collectAsState(initial = emptyList())
-    var placesResult by remember(placeRepository) { mutableStateOf<PlaceLoadResult?>(null) }
-    var gearResult by remember(gearRepository) { mutableStateOf<GearLoadResult?>(null) }
-    var plannerResult by remember(plannerRepository) { mutableStateOf<PlannerLoadResult?>(null) }
-    var prepResult by remember(gearPreparationStore) { mutableStateOf<PlannerGearPreparationLoadResult?>(null) }
-    var visitsResult by remember(placeVisitStore) { mutableStateOf<PlaceVisitLoadResult?>(null) }
-    var safetyResult by remember(safetyRepository) { mutableStateOf<SafetyLoadResult?>(null) }
-    var knowledgeResult by remember(knowledgeRepository) { mutableStateOf<KnowledgeLoadResult?>(null) }
-    var weatherResult by remember(weatherRepository) { mutableStateOf<WeatherLoadResult?>(null) }
-    var communityResult by remember(communityRepository) { mutableStateOf<CommunityLoadResult?>(null) }
-    var intelligenceAnswers by remember(aiRepository) { mutableStateOf<List<AiAnswer>>(emptyList()) }
-    var intelligenceWarnings by remember(aiRepository) { mutableStateOf<List<String>>(emptyList()) }
-    var intelligenceLoaded by remember(aiRepository) { mutableStateOf(false) }
+    var placesResult by remember(placeRepository, refreshKey) { mutableStateOf<PlaceLoadResult?>(null) }
+    var gearResult by remember(gearRepository, refreshKey) { mutableStateOf<GearLoadResult?>(null) }
+    var plannerResult by remember(plannerRepository, refreshKey) { mutableStateOf<PlannerLoadResult?>(null) }
+    var prepResult by remember(gearPreparationStore, refreshKey) { mutableStateOf<PlannerGearPreparationLoadResult?>(null) }
+    var visitsResult by remember(placeVisitStore, refreshKey) { mutableStateOf<PlaceVisitLoadResult?>(null) }
+    var safetyResult by remember(safetyRepository, refreshKey) { mutableStateOf<SafetyLoadResult?>(null) }
+    var knowledgeResult by remember(knowledgeRepository, refreshKey) { mutableStateOf<KnowledgeLoadResult?>(null) }
+    var weatherResult by remember(weatherRepository, refreshKey) { mutableStateOf<WeatherLoadResult?>(null) }
+    var communityResult by remember(communityRepository, refreshKey) { mutableStateOf<CommunityLoadResult?>(null) }
+    var intelligenceAnswers by remember(aiRepository, refreshKey) { mutableStateOf<List<AiAnswer>>(emptyList()) }
+    var intelligenceWarnings by remember(aiRepository, refreshKey) { mutableStateOf<List<String>>(emptyList()) }
+    var intelligenceLoaded by remember(aiRepository, refreshKey) { mutableStateOf(false) }
 
     LaunchedEffect(refreshKey, communityRepository) {
         communityResult = withContext(Dispatchers.IO) {
@@ -403,6 +407,8 @@ fun HomeScreen(
     val activeOutingIds = remember(outings) { outings.filter { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED }.map { it.id } }
     val homePriorities = prioritizeHome(HomeContext(workspaceHealth, overduePlans?.size, activeOutingIds,
         incompletePreparationPlans.map { it.id }, todayPlans.map { it.id }, upcomingPlan?.id))
+    val outingMode = homeOutingMode(workspaceHealth.state(WorkspaceModule.JOURNAL), activeOutingIds)
+    val fieldOutingId = openOuting?.id.takeIf { outingMode == HomeOutingMode.RESUME }
 
 
     LazyColumn(
@@ -435,8 +441,24 @@ fun HomeScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (workspaceHealth.attentionModules.isNotEmpty()) {
-                        FeatureRow("Проверить локальные данные", "Некоторые источники требуют внимания", Icons.Rounded.Security) { onNavigate(AppTab.PROFILE) }
+                    val attention = workspaceHealth.attentionModules.size
+                    val loading = workspaceHealth.loadingCount
+                    val ready = workspaceHealth.readyCount
+                    DikoraStatusPanel(
+                        title = when {
+                            attention > 0 -> "Данные требуют внимания"
+                            loading > 0 -> "Проверяем локальные данные"
+                            else -> "Локальные данные доступны"
+                        },
+                        subtitle = "Доступно: $ready из ${WorkspaceModule.entries.size} · Загружается: $loading · Требует внимания: $attention",
+                        tone = when {
+                            attention > 0 -> DikoraStatusTone.ATTENTION
+                            loading > 0 -> DikoraStatusTone.NEUTRAL
+                            else -> DikoraStatusTone.POSITIVE
+                        }
+                    )
+                    if (attention > 0) {
+                        FeatureRow("Проверить локальные данные", "Открыть профиль и состояние источников", Icons.Rounded.Security) { onNavigate(AppTab.PROFILE) }
                     }
 
                     SectionHeading("Что сделать сейчас")
@@ -455,7 +477,9 @@ fun HomeScreen(
                             HomeAction.CREATE_PLAN -> FeatureRow("Запланировать выезд", "Создать новый план", Icons.Rounded.CalendarMonth, onCreatePlan)
                         }
                     }
-                    FeatureRow("Полевой режим", "Открыть инструменты выезда", Icons.Rounded.Explore) { onOpenFieldMode(if (activeOutingIds.size > 1) null else fieldPlanId, openOuting?.id) }
+                    FeatureRow("Полевой режим", "Открыть инструменты выезда", Icons.Rounded.Explore) {
+                        onOpenFieldMode(fieldPlanId.takeIf { outingMode == HomeOutingMode.RESUME || outingMode == HomeOutingMode.CREATE }, fieldOutingId)
+                    }
                 }
             }
         }
@@ -601,134 +625,56 @@ fun HomeScreen(
             }
         }
 
-        // 2. Большая фотографическая карточка активного выезда
+        // Show the actual state of the journal, not a generic readiness claim.
         item {
-            val outing = openOuting
+            val outing = openOuting.takeIf { outingMode == HomeOutingMode.RESUME }
             val effectivePlace = outing?.let {
                 val linkedPlaceId = placeVisitStore.effectivePlaceId(links, it.id, it.updatedAt)?.takeIf { id -> id in placeById }
                 linkedPlaceId?.let { id -> placeById[id]?.name } ?: it.place
             }
-
-            Card(
-                onClick = {
+            val heading = when (outingMode) {
+                HomeOutingMode.LOADING -> "Проверяем выезды"
+                HomeOutingMode.REVIEW -> "Проверь дневник"
+                HomeOutingMode.RESUME -> outing?.title ?: "Продолжить выезд"
+                HomeOutingMode.CREATE -> "Начать новый выезд"
+            }
+            val detail = when (outingMode) {
+                HomeOutingMode.LOADING -> "Дождись чтения журнала перед созданием выезда."
+                HomeOutingMode.REVIEW -> if (activeOutingIds.size > 1) "Найдено несколько незавершённых выездов." else "Состояние журнала не подтверждено."
+                HomeOutingMode.RESUME -> if (outing?.status == OutingStatus.PAUSED) "Выезд на паузе" else "Активный выезд"
+                HomeOutingMode.CREATE -> "В журнале нет незавершённых выездов."
+            }
+            Card(shape = DikoraTokens.cardRadiusLarge, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().height(104.dp)) {
+                    DikoraAssetImage("images/planner_hero.jpg", null, Modifier.fillMaxSize(), shape = DikoraTokens.cardRadiusLarge)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99102B1C)))))
+                }
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (outing != null) {
-                        if (fieldPlanId != null) onOpenFieldMode(fieldPlanId, outing.id)
-                        else onOpenOuting(outing.id)
-                    } else {
-                        onCreateOuting()
+                        Text(formatHomeDateRange(outing.startedAt, outing.completedAt ?: outing.startedAt), style = MaterialTheme.typography.bodySmall)
+                        Text(effectivePlace?.takeIf { it.isNotBlank() } ?: "Место не указано", style = MaterialTheme.typography.bodySmall)
                     }
-                },
-                shape = DikoraTokens.cardRadiusLarge,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 236.dp)
-            ) {
-                Box(Modifier.fillMaxWidth().height(260.dp)) {
-                    DikoraAssetImage(
-                        assetPath = "images/planner_hero.jpg",
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        shape = DikoraTokens.cardRadiusLarge
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        Color(0x22000000),
-                                        Color(0x770E1F16),
-                                        Color(0xDF0E1F16)
-                                    )
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(18.dp)
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color(0x991E3626)
-                        ) {
-                            Text(
-                                text = if (outing != null) {
-                                    if (outing.status == OutingStatus.ACTIVE) "Активный выезд" else "Выезд на паузе"
-                                } else "Готов к выезду",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White
-                            )
-                        }
-
-                        Spacer(Modifier.weight(1f))
-
-                        Text(
-                            text = outing?.title ?: "Начать новый выезд",
-                            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Rounded.CalendarMonth,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.9f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (outing != null) formatHomeDateRange(outing.startedAt, outing.completedAt ?: outing.startedAt) else "Новый выезд",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.95f),
-                                fontWeight = FontWeight.Medium
-                            )
-
-                            Spacer(Modifier.width(16.dp))
-
-                            Icon(
-                                Icons.Rounded.Place,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.9f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = effectivePlace?.takeIf { it.isNotBlank() } ?: if (outing == null) "Выбрать место" else "Место не указано",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.95f),
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-
-                            Spacer(Modifier.weight(1f))
-
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .background(Color(0xFF234B36), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.ChevronRight,
-                                    contentDescription = "Перейти",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                    if (outingMode == HomeOutingMode.LOADING) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else {
+                        DikoraPrimaryButton(modifier = Modifier.fillMaxWidth(), onClick = {
+                            when (outingMode) {
+                                HomeOutingMode.LOADING -> Unit
+                                HomeOutingMode.REVIEW -> onNavigate(AppTab.DIARY)
+                                HomeOutingMode.RESUME -> outing?.let {
+                                    if (fieldPlanId != null) onOpenFieldMode(fieldPlanId, it.id) else onOpenOuting(it.id)
+                                }
+                                HomeOutingMode.CREATE -> onCreateOuting()
                             }
+                        }) {
+                            Text(when (outingMode) {
+                                HomeOutingMode.LOADING -> "Загрузка"
+                                HomeOutingMode.REVIEW -> "Открыть дневник"
+                                HomeOutingMode.RESUME -> "Продолжить выезд"
+                                HomeOutingMode.CREATE -> "Создать выезд"
+                            })
                         }
                     }
                 }
