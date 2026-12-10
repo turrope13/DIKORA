@@ -17,5 +17,11 @@ class PerformanceMonitor(private val capacity: Int = 64) {
         try { return block() }
         finally { record(operation, ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(0)) }
     }
+    suspend fun <T> measureSuspending(operation: String, block: suspend () -> T): T {
+        require(operation.isNotBlank())
+        val start = System.nanoTime()
+        try { return block() }
+        finally { record(operation, ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(0)) }
+    }
     companion object { val session = PerformanceMonitor() }
 }
