@@ -845,8 +845,10 @@ fun KnowledgeScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, androidx.compose.ui.platform.LocalDensity.current.fontScale, 2)
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KnowledgeBrowseSection.entries.chunked(2).forEach { sections ->
+                        KnowledgeBrowseSection.entries.chunked(columns).forEach { sections ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 sections.forEach { section ->
                                     val activeEntries = allEntries.forBrowseSection(section).filterNot { it.article.isArchived }
@@ -876,9 +878,10 @@ fun KnowledgeScreen(
                                         }
                                     }
                                 }
-                                if (sections.size == 1) Spacer(Modifier.weight(1f))
+                                repeat(columns - sections.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
+                    }
                     }
                     val favoriteEntries = allEntries.filter { it.personal.isFavorite }
                     if (favoriteEntries.isNotEmpty()) {

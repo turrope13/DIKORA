@@ -387,21 +387,29 @@ fun HomeScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HomeFeatureTile("Энциклопедия", "Природа России", Icons.Rounded.MenuBook, onOpenKnowledge, Modifier.weight(1f), true)
-                    HomeFeatureTile("Карты", "Места и маршруты", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }, Modifier.weight(1f))
-                    HomeFeatureTile("Дневник", "Твои выезды", Icons.Rounded.History, { onNavigate(AppTab.DIARY) }, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HomeFeatureTile("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather, Modifier.weight(1f))
-                    HomeFeatureTile("Планировщик", "Подготовка", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }, Modifier.weight(1f))
-                    HomeFeatureTile("Снаряжение", "Комплекты", Icons.Rounded.Backpack, onOpenGear, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HomeFeatureTile("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety, Modifier.weight(1f))
-                    HomeFeatureTile("Помощник ИИ", "Локальные знания", Icons.Rounded.AutoAwesome, onOpenAi, Modifier.weight(1f))
-                    HomeFeatureTile("Полевой режим", "В пути", Icons.Rounded.Explore, { onOpenFieldMode(fieldPlanId, openOuting?.id) }, Modifier.weight(1f))
+            val modules = listOf(
+                HomeModule("Энциклопедия", "Природа России", Icons.Rounded.MenuBook, onOpenKnowledge, true),
+                HomeModule("Карты", "Места и маршруты", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }),
+                HomeModule("Дневник", "Твои выезды", Icons.Rounded.History, { onNavigate(AppTab.DIARY) }),
+                HomeModule("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather),
+                HomeModule("Планировщик", "Подготовка", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }),
+                HomeModule("Снаряжение", "Комплекты", Icons.Rounded.Backpack, onOpenGear),
+                HomeModule("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety),
+                HomeModule("Помощник ИИ", "Локальные знания", Icons.Rounded.AutoAwesome, onOpenAi),
+                HomeModule("Полевой режим", "В пути", Icons.Rounded.Explore, { onOpenFieldMode(fieldPlanId, openOuting?.id) })
+            )
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, fontScale, 3)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    modules.chunked(columns).forEach { group ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            group.forEach { module ->
+                                HomeFeatureTile(module.title, module.subtitle, module.icon, module.onClick, Modifier.weight(1f), module.featured)
+                            }
+                            repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
                 }
             }
         }
@@ -1880,6 +1888,14 @@ private fun AddTripDialog(selectedKind: TripKind, onDismiss: () -> Unit, onSave:
 }
 
 private fun formatDate(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale("ru")).format(Date(millis))
+
+private data class HomeModule(
+    val title: String,
+    val subtitle: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val onClick: () -> Unit,
+    val featured: Boolean = false
+)
 
 @Composable
 private fun HomeFeatureTile(
