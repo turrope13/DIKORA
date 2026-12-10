@@ -209,6 +209,9 @@ interface JournalDao {
     @Query("SELECT * FROM journal_events ORDER BY occurredAt ASC, id ASC")
     suspend fun getAllEventsForAnalytics(): List<JournalEventEntity>
 
+    @Query("SELECT * FROM journal_events ORDER BY occurredAt ASC, id ASC")
+    fun observeAllEventsForAnalytics(): Flow<List<JournalEventEntity>>
+
     @Query("SELECT * FROM journal_events WHERE id = :id LIMIT 1")
     suspend fun getEvent(id: String): JournalEventEntity?
 

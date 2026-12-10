@@ -39,6 +39,7 @@ class JournalRepository(
     fun observeOutingWithEvents(id: String): Flow<OutingWithEvents?> = dao.observeOutingWithEvents(id).distinctUntilChanged()
     suspend fun loadOutingWithEventsForExport(id: String): OutingWithEvents? = dao.getOutingWithEventsForExport(id)
     suspend fun loadAllEventsForAnalytics(): List<JournalEventEntity> = dao.getAllEventsForAnalytics()
+    fun observeAllEventsForAnalytics(): Flow<List<JournalEventEntity>> = dao.observeAllEventsForAnalytics().distinctUntilChanged()
     suspend fun loadOutingPhotosForExport(id: String): List<JournalPhotoEntity> = dao.getOutingPhotos(id)
     fun photoFile(localFileName: String): File = photoStore.file(localFileName)
 
@@ -101,11 +102,11 @@ class JournalRepository(
     }
 
     suspend fun pauseOuting(id: String) = changeOpenOuting(id, OutingStatus.ACTIVE) { outing ->
-        outing.copy(status = OutingStatus.PAUSED, pausedAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
+        outing.copy(status = OutingStatus.PAUSED, pausedAt = System.currentTimeMillis(), updatedAt = nextUpdatedAt(outing.updatedAt))
     }
 
     suspend fun resumeOuting(id: String) = changeOpenOuting(id, OutingStatus.PAUSED) { outing ->
-        outing.copy(status = OutingStatus.ACTIVE, pausedAt = null, updatedAt = System.currentTimeMillis())
+        outing.copy(status = OutingStatus.ACTIVE, pausedAt = null, updatedAt = nextUpdatedAt(outing.updatedAt))
     }
 
     private suspend fun changeOpenOuting(id: String, expected: OutingStatus, transform: (OutingEntity) -> OutingEntity) {
@@ -128,7 +129,7 @@ class JournalRepository(
                     status = OutingStatus.COMPLETED,
                     completedAt = now,
                     finalComment = finalComment.cleanOrNull(),
-                    updatedAt = now,
+                    updatedAt = nextUpdatedAt(outing.updatedAt),
                     openSlot = null
                 )
             )
@@ -203,13 +204,22 @@ class JournalRepository(
     }
 
     /** Updates event fields and appends new attachments; existing photo rows/files are untouched. */
-    suspend fun updateEvent(event: JournalEventEntity, photoUris: List<Uri> = emptyList()) = MEDIA_MUTATION_MUTEX.withLock {
+    suspend fun updateEvent(
+        event: JournalEventEntity,
+        photoUris: List<Uri> = emptyList(),
+        expectedEvent: JournalEventEntity? = null
+    ) = MEDIA_MUTATION_MUTEX.withLock {
+        if (expectedEvent != null) {
+            require(expectedEvent.id == event.id && expectedEvent.outingId == event.outingId)
+            check(dao.getEvent(event.id) == expectedEvent) { "Событие уже изменилось. Открой актуальную запись." }
+        }
         val storedPhotos = copyPhotos(photoUris)
         try {
             database.withTransaction {
                 requireNotNull(dao.getOuting(event.outingId)) { "Выезд не найден." }
                 val existing = requireNotNull(dao.getEvent(event.id)) { "Событие больше не существует." }
                 require(existing.outingId == event.outingId) { "Нельзя переместить событие в другой выезд при редактировании." }
+                check(expectedEvent == null || existing == expectedEvent) { "Событие уже изменилось. Открой актуальную запись." }
                 dao.updateEvent(event)
                 if (storedPhotos.isNotEmpty()) {
                     dao.insertPhotos(storedPhotos.map { it.toEntity(event.outingId, event.id) })
@@ -271,7 +281,10 @@ class JournalRepository(
         }
     }
 
-    private fun nextUpdatedAt(previous: Long): Long = maxOf(System.currentTimeMillis(), previous + 1L)
+    private fun nextUpdatedAt(previous: Long): Long {
+        check(previous < Long.MAX_VALUE) { "Версия записи исчерпана; изменение не сохранено." }
+        return maxOf(System.currentTimeMillis(), previous + 1L)
+    }
 
     private suspend fun copyPhotos(uris: List<Uri>): List<StoredJournalPhoto> = withContext(Dispatchers.IO) {
         val result = mutableListOf<StoredJournalPhoto>()

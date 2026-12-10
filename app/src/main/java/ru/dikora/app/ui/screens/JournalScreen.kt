@@ -107,6 +107,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -240,13 +241,14 @@ fun JournalScreen(
     LaunchedEffect(placeVisitStore) {
         visitLinksResult = withContext(Dispatchers.IO) { placeVisitStore.load() }
     }
-    LaunchedEffect(showAnalytics, outings, repository, analyticsReloadRequest) {
+    LaunchedEffect(showAnalytics, repository, analyticsReloadRequest) {
         if (showAnalytics) {
             analyticsEvents = null
             analyticsLoadError = null
             try {
-                analyticsEvents = withContext(Dispatchers.IO) {
-                    repository.loadAllEventsForAnalytics()
+                repository.observeAllEventsForAnalytics().collect { rows ->
+                    analyticsEvents = rows
+                    analyticsLoadError = null
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1387,7 +1389,7 @@ private fun JournalDetailScreen(
                 perform({ repository.addEvent(outing.id, draft, photoUris) }) { creatingEvent = false }
             } else {
                 val updated = draft.toEntity(existing)
-                perform({ repository.updateEvent(updated, photoUris) }) { editingEvent = null }
+                perform({ repository.updateEvent(updated, photoUris, expectedEvent = existing) }) { editingEvent = null }
             }
         }
     }
