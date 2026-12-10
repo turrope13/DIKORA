@@ -6,6 +6,7 @@ on:
       - dikora/improvements
       - roadmap/005-stabilization
       - roadmap/006-quality-lifecycle
+      - roadmap/007-ux-stability
     paths:
       - 'app/**'
       - 'gradle/**'
