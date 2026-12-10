@@ -645,13 +645,14 @@ fun ModuleCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     Card(
         onClick = onClick,
         shape = DikoraTokens.cardRadius,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         ),
-        modifier = modifier
+        modifier = modifier.heightIn(min = adaptiveControlHeight())
     ) {
         Column(
             modifier = Modifier
@@ -673,8 +674,8 @@ fun ModuleCard(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = if (largeText) Int.MAX_VALUE else 2,
+                overflow = if (largeText) TextOverflow.Clip else TextOverflow.Ellipsis
             )
         }
     }
@@ -718,7 +719,7 @@ fun DetailCard(
 ) {
     DikoraCard(modifier = modifier) {
         Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (subtitle.isNotBlank()) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
             }
@@ -923,13 +924,14 @@ fun ActionCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
     Card(
         onClick = onClick,
         shape = DikoraTokens.tileRadius,
         colors = CardDefaults.cardColors(
             containerColor = DikoraPalette.DarkQuickAction
         ),
-        modifier = modifier
+        modifier = modifier.heightIn(min = adaptiveControlHeight())
     ) {
         Column(
             modifier = Modifier
@@ -956,8 +958,8 @@ fun ActionCard(
                 fontWeight = FontWeight.Medium,
                 lineHeight = 14.sp,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = if (largeText) Int.MAX_VALUE else 2,
+                overflow = if (largeText) TextOverflow.Clip else TextOverflow.Ellipsis
             )
         }
     }
