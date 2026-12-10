@@ -91,10 +91,10 @@ class SharedPreferencesSafetyStorage(context: Context) : SafetyStorage {
         is String -> value
         else -> throw JSONException("Поле $key имеет неверный формат.")
     }
-    private fun JSONObject.requiredLong(key: String): Long = (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
+    private fun JSONObject.requiredLong(key: String): Long = ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key)) ?: throw JSONException("Поле $key имеет неверный формат.")
     private fun JSONObject.optionalLong(key: String): Long? = when (val value = opt(key)) {
         null, JSONObject.NULL -> null
-        is Number -> value.toLong()
+        is Number -> ru.dikora.app.data.core.StoredNumbers.exactLong(value) ?: throw JSONException("Поле $key имеет неверный формат.")
         else -> throw JSONException("Поле $key имеет неверный формат.")
     }
     private inline fun <reified T : Enum<T>> JSONObject.requiredEnum(key: String): T = try {
