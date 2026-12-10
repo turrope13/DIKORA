@@ -45,6 +45,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import ru.dikora.app.data.core.WorkspaceHealth
+import ru.dikora.app.data.core.WorkspaceModule
+import ru.dikora.app.data.core.workspaceState
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -77,6 +80,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -320,6 +324,20 @@ fun HomeScreen(
         }
     }
 
+    val workspaceHealth = WorkspaceHealth(mapOf(
+        WorkspaceModule.JOURNAL to workspaceState(journalFlowLoaded, journalFlowError != null),
+        WorkspaceModule.PLACES to workspaceState(placesResult != null, placesResult is PlaceLoadResult.Failure),
+        WorkspaceModule.GEAR to workspaceState(gearResult != null, gearResult is GearLoadResult.Failure),
+        WorkspaceModule.PLANNER to workspaceState(plannerResult != null, plannerResult is PlannerLoadResult.Failure),
+        WorkspaceModule.PREPARATION to workspaceState(prepResult != null, prepResult is PlannerGearPreparationLoadResult.Failure),
+        WorkspaceModule.VISITS to workspaceState(visitsResult != null, visitsResult is PlaceVisitLoadResult.Failure),
+        WorkspaceModule.SAFETY to workspaceState(safetyResult != null, safetyResult is SafetyLoadResult.Failure),
+        WorkspaceModule.KNOWLEDGE to workspaceState(knowledgeResult != null, knowledgeResult is KnowledgeLoadResult.Failure),
+        WorkspaceModule.WEATHER to workspaceState(weatherResult != null, weatherResult is WeatherLoadResult.Failure),
+        WorkspaceModule.COMMUNITY to workspaceState(communityResult != null, communityResult is CommunityLoadResult.Failure),
+        WorkspaceModule.AI to workspaceState(intelligenceLoaded, false, intelligenceWarnings.isNotEmpty())
+    ))
+
     val places = (placesResult as? PlaceLoadResult.Success)?.places.orEmpty()
     val gear = (gearResult as? GearLoadResult.Success)?.snapshot
     val plans = (plannerResult as? PlannerLoadResult.Success)?.plans.orEmpty()
@@ -402,6 +420,14 @@ fun HomeScreen(
             Card(modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SectionHeading("Оперативная сводка")
+                    Text("Локальные источники: ${workspaceHealth.readyCount} из ${WorkspaceModule.entries.size}", style = MaterialTheme.typography.titleSmall)
+                    LinearProgressIndicator(progress = { workspaceHealth.readyCount.toFloat() / WorkspaceModule.entries.size }, modifier = Modifier.fillMaxWidth())
+                    if (workspaceHealth.loadingCount > 0) Text("Загрузка: ${workspaceHealth.loadingCount}", style = MaterialTheme.typography.bodySmall)
+                    if (workspaceHealth.attentionModules.isNotEmpty()) {
+                        Text("Требуют внимания: " + workspaceHealth.attentionModules.joinToString { it.name }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    Text("Статус чтения локальных данных, не проверка целостности или доступности GPS.", style = MaterialTheme.typography.labelSmall)
+
                     if (safetyResult is SafetyLoadResult.Failure) {
                         FeatureRow("SAFETY недоступен", "Не удалось проверить контрольное время", Icons.Rounded.Security, onOpenSafety)
                     } else if (overduePlans != null && overduePlans.isNotEmpty()) {
