@@ -8,7 +8,6 @@ on:
       - roadmap/006-quality-lifecycle
     paths:
       - 'app/**'
-      - 'docs/*CYCLE_006.md'
       - 'gradle/**'
       - '*.gradle.kts'
       - 'gradle.properties'
