@@ -1,5 +1,7 @@
 package ru.dikora.app.data.map
 
+import ru.dikora.app.data.storage.StorageCapacity
+
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -77,6 +79,7 @@ sealed interface OfflineMapVerificationResult {
 
 /** SAF-only app-private catalog for candidate Mapsforge `.map` files; listing never scans directories. */
 class OfflineMapCatalog(context: Context) {
+    private val appContext = context.applicationContext
     private val resolver: ContentResolver = context.applicationContext.contentResolver
     private val root = File(context.applicationContext.filesDir, "offline-map-catalog")
     private val index = File(root, "catalog.properties")
@@ -274,7 +277,7 @@ class OfflineMapCatalog(context: Context) {
         if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) {
             return@withContext OfflineMapImportResult.Rejected("Не удалось создать локальный каталог карт.")
         }
-        val availableBeforeCopy = root.usableSpace
+        val availableBeforeCopy = StorageCapacity.allocatableBytes(appContext, root)
         if (declaredSize != null && declaredSize > availableBeforeCopy) {
             return@withContext OfflineMapImportResult.Rejected("Недостаточно свободного места для импорта.")
         }
