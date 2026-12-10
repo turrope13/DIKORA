@@ -180,7 +180,7 @@ fun PlacesScreen(
     var historyFilter by rememberSaveable { mutableStateOf(PlaceHistoryFilter.ALL) }
     var sortOption by rememberSaveable { mutableStateOf(PlaceSortOption.NEWEST) }
     var compactCards by rememberSaveable { mutableStateOf(false) }
-    var showMapOverview by rememberSaveable { mutableStateOf(false) }
+    var showMapOverview by rememberSaveable { mutableStateOf(true) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showEditor by remember { mutableStateOf(false) }
     var showRoutes by remember { mutableStateOf(false) }
@@ -424,7 +424,7 @@ fun PlacesScreen(
         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
     ) {
         item {
-            ru.dikora.app.ui.theme.DikoraScenicHeading("Карты и места", "Маршруты, точки и личная география", "images/map_landscape.jpg")
+            Text("Карты", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilterChip(selected = !showMapOverview, onClick = { showMapOverview = false }, label = { Text("Список мест") })
                 FilterChip(selected = showMapOverview, onClick = { showMapOverview = true }, label = { Text("Карта") })
@@ -436,7 +436,7 @@ fun PlacesScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)) {
                     val selectedMapPlace = selectedPlace
-                    val viewportHeight = (LocalConfiguration.current.screenHeightDp.dp - 250.dp).coerceAtLeast(360.dp)
+                    val viewportHeight = (LocalConfiguration.current.screenHeightDp.dp - 220.dp).coerceIn(240.dp, 640.dp)
                     Box(
                         Modifier.fillMaxWidth().height(viewportHeight)
                     ) {
@@ -648,25 +648,7 @@ fun PlacesScreen(
                         Text("Офлайн · Mapsforge 0.25 · ${available.attribution}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (mapCatalog.activeMap == null) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            shape = DikoraTokens.controlRadius,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                        ) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(
-                                    "Векторная подложка карты отключена",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    "Все сохранённые точки, координаты и GPS работают полностью автономно. Импорт файлов карты .map не обязателен для работы с личными местами. При необходимости подключить свой файл карты используйте меню слоёв.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                            }
-                        }
+                        Text("Подложка пока недоступна. GPS и сохранённые места работают без неё.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     mapRendererMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     mapImportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
