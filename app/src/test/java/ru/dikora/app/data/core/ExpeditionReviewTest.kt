@@ -19,4 +19,16 @@ class ExpeditionReviewTest {
         assertEquals(ReviewState.NOT_CONFIGURED, result.areas[ExpeditionArea.EQUIPMENT])
         assertEquals(ReviewState.NOT_CONFIGURED, result.areas[ExpeditionArea.SAFETY])
     }
+    @Test fun missingKitCannotBeReady() {
+        assertEquals(false, reviewEquipmentReferences(listOf("a","b"), listOf("a"), listOf("x"), listOf("x"), true))
+    }
+    @Test fun missingOrDuplicateItemsCannotBeReady() {
+        assertEquals(false, reviewEquipmentReferences(emptyList(), emptyList(), listOf("x"), emptyList(), true))
+        assertEquals(false, reviewEquipmentReferences(emptyList(), emptyList(), listOf("x"), listOf("x","x"), true))
+    }
+    @Test fun validReferencesPreservePreparationState() {
+        for (state in listOf(true, false, null)) {
+            assertEquals(state, reviewEquipmentReferences(listOf("a"), listOf("a"), listOf("x"), listOf("x"), state))
+        }
+    }
 }
