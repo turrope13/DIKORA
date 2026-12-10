@@ -139,7 +139,8 @@ fun filterGear(
     favoritesOnly: Boolean = false,
     favoriteIds: Set<String> = emptySet()
 ): List<GearItem> {
-    val normalized = query.trim().lowercase(Locale.ROOT)
+    fun normalize(value: String) = value.trim().lowercase(Locale.ROOT).replace('ё', 'е').replace(Regex("\\s+"), " ")
+    val normalized = normalize(query)
     val byName = compareBy<GearItem> { it.name.lowercase(Locale.ROOT) }
     return items.asSequence()
         .filter { item -> direction == null || item.direction == direction ||
@@ -148,8 +149,8 @@ fun filterGear(
         .filter { item -> condition == null || item.condition == condition }
         .filter { item -> !favoritesOnly || item.id in favoriteIds }
         .filter { item ->
-            normalized.isBlank() || listOf(item.name, item.brand.orEmpty(), item.model.orEmpty(), item.description)
-                .any { it.lowercase(Locale.ROOT).contains(normalized) }
+            normalized.isBlank() || listOf(item.name, item.brand.orEmpty(), item.model.orEmpty(), item.description, item.notes)
+                .any { normalize(it).contains(normalized) }
         }
         .let { sequence ->
             when (sort) {
