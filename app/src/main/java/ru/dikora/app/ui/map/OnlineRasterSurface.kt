@@ -40,8 +40,12 @@ internal fun OnlineRasterSurface(
     val context = LocalContext.current.applicationContext
     val client = remember(context) { OnlineTileClient(context) }
     val z = zoom.coerceIn(0, 19)
-    var center by remember(latitude, longitude, z) {
+    var center by remember(z) {
         mutableStateOf(OnlineMapProjection.project(latitude, longitude, z))
+    }
+    LaunchedEffect(latitude, longitude, z) {
+        val target = OnlineMapProjection.project(latitude, longitude, z)
+        if (kotlin.math.abs(target.x - center.x) > 0.01 || kotlin.math.abs(target.y - center.y) > 0.01) center = target
     }
     val latestCallback by rememberUpdatedState(onCenterChanged)
     val latestZoom by rememberUpdatedState(onZoomChanged)
@@ -89,8 +93,8 @@ internal fun OnlineRasterSurface(
                 latestPoints.map { point ->
                     val pixel = OnlineMapProjection.project(point.coordinates.latitude, point.coordinates.longitude, z)
                     val relative = OnlineMapProjection.relative(pixel, center, z)
-                    val dx = size.width / 2.0 + relative.x - tap.x
-                    val dy = size.height / 2.0 + relative.y - tap.y
+                    val dx = this.size.width / 2.0 + relative.x - tap.x
+                    val dy = this.size.height / 2.0 + relative.y - tap.y
                     point to (dx * dx + dy * dy)
                 }.minByOrNull { it.second }?.takeIf { it.second <= radius * radius }
                     ?.let { latestSelection(it.first.placeId) }
