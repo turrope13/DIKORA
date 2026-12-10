@@ -734,7 +734,7 @@ fun KnowledgeScreen(
                     onReorder = { ordered -> performCollectionMutation({ collectionsRepository.reorderArticles(selectedCollection.id, ordered) }) }
                 )
                 collections == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    DikoraLoadingState("Открываем подборку")
+                    DikoraLoadingState(label = "Открываем подборку")
                 }
                 else -> CollectionLoadFailure(
                     message = "Подборка больше не найдена.",
@@ -743,7 +743,7 @@ fun KnowledgeScreen(
             }
         } else when {
             entries == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (loadError == null) DikoraLoadingState("Открываем библиотеку")
+                if (loadError == null) DikoraLoadingState(label = "Открываем библиотеку")
                 else DikoraErrorState(loadError.orEmpty(), onRetry = ::reload, modifier = Modifier.padding(DikoraTokens.pageGutter))
             }
             else -> LazyColumn(
