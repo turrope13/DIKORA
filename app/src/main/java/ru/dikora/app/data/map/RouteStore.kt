@@ -26,6 +26,21 @@ class RouteStore(context: Context) {
         runCatching { write(read().filterNot { it.id == id }) }
     }
 
+    fun linkedRouteId(planId: String): Result<String?> = synchronized(lock) {
+        runCatching { prefs.getString("plan_route:" + planId, null) }
+    }
+
+    fun linkPlan(planId: String, routeId: String?): Result<Unit> = synchronized(lock) {
+        runCatching {
+            require(planId.isNotBlank())
+            require(routeId == null || read().any { it.id == routeId }) { "Маршрут не найден" }
+            val editor = prefs.edit()
+            if (routeId == null) editor.remove("plan_route:" + planId)
+            else editor.putString("plan_route:" + planId, routeId)
+            check(editor.commit()) { "Запись связи не подтверждена" }
+        }
+    }
+
     private fun read(): List<SavedRoute> {
         val raw = prefs.getString("routes", null) ?: return emptyList()
         val root = JSONObject(raw)
