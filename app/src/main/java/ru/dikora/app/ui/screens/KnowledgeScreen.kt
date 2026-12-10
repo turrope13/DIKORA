@@ -861,20 +861,28 @@ fun KnowledgeScreen(
                                     ) {
                                         val coverPath = cover?.imageAssetPath
                                         if (coverPath != null) {
-                                            DikoraAssetImage(assetPath = coverPath, contentDescription = cover?.title,
-                                                modifier = Modifier.fillMaxWidth().height(116.dp), contentScale = ContentScale.Crop,
-                                                shape = RoundedCornerShape(16.dp), fallbackIcon = categoryIcon(section.categories.first()))
-                                        } else {
-                                            Box(Modifier.fillMaxWidth().height(116.dp).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-                                                Icon(categoryIcon(section.categories.first()), null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(44.dp))
+                                            Box(Modifier.fillMaxWidth().heightIn(min = 176.dp)) {
+                                                DikoraAssetImage(assetPath = coverPath, contentDescription = null,
+                                                    modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop,
+                                                    shape = RoundedCornerShape(22.dp), fallbackIcon = categoryIcon(section.categories.first()))
+                                                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33102216), Color(0xF5102B1C)))))
+                                                Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                    Icon(categoryIcon(section.categories.first()), null, tint = Color.White, modifier = Modifier.size(26.dp))
+                                                    Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                                                    Text("Материалов: ${activeEntries.size}", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                                                    val favorites = activeEntries.count { it.personal.isFavorite }
+                                                    if (favorites > 0) Text("В избранном: $favorites", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                                                }
                                             }
-                                        }
-                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            Text(section.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text("Материалов: ${activeEntries.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                                            val favorites = activeEntries.count { it.personal.isFavorite }
-                                            if (favorites > 0) Text("В избранном: $favorites", style = MaterialTheme.typography.labelSmall)
+                                        } else {
+                                            Column(Modifier.fillMaxWidth().heightIn(min = 176.dp).background(MaterialTheme.colorScheme.secondaryContainer).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Icon(categoryIcon(section.categories.first()), null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(36.dp))
+                                                Text(section.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                Text(section.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                Text("Материалов: ${activeEntries.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                                val favorites = activeEntries.count { it.personal.isFavorite }
+                                                if (favorites > 0) Text("В избранном: $favorites", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                            }
                                         }
                                     }
                                 }
