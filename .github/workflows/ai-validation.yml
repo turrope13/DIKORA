@@ -86,7 +86,7 @@ jobs:
               line=${line//$'\r'/}
               line=${line//$'\n'/'%0A'}
               echo "::error title=Gradle Test Failure::$line"
-            done
+            done || true
           fi
 
       - name: Parse and Report Unit Test Results
@@ -151,6 +151,7 @@ jobs:
           PY
 
       - name: Run Android Lint (:app:lintDebug)
+        if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}
         id: android_lint
         shell: bash
         run: |
@@ -168,7 +169,7 @@ jobs:
               line=${line//$'\r'/}
               line=${line//$'\n'/'%0A'}
               echo "::error title=Gradle Lint Failure::$line"
-            done
+            done || true
           fi
 
       - name: Parse and Report Android Lint Results
@@ -250,8 +251,13 @@ jobs:
           retention-days: 14
 
       - name: Verify Final Step Status
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
+          if [ "${TEST_EXIT_CODE:-missing}" = "missing" ] || [ "${LINT_EXIT_CODE:-missing}" = "missing" ]; then
+            echo "::error::Validation did not complete both required Gradle checks."
+            exit 1
+          fi
           if [ "$TEST_EXIT_CODE" != "0" ]; then
             echo "::error::Unit tests failed with exit code $TEST_EXIT_CODE"
             exit "$TEST_EXIT_CODE"
