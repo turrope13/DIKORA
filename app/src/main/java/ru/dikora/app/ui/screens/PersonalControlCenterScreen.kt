@@ -205,6 +205,33 @@ internal fun PersonalControlCenterScreen(
                         catch (e: Exception) { Result.failure(e) }
                     }
                     val eventSnapshot = events?.getOrNull()
+                    val zone = java.time.ZoneId.systemDefault()
+                    val years = remember(snapshot, zone) { ru.dikora.app.data.journal.availableReviewYears(snapshot, zone) }
+                    var selectedYear by remember { mutableStateOf<Int?>(null) }
+                    val year = selectedYear?.takeIf { it in years } ?: years.firstOrNull()
+                    if (year != null) {
+                        val review = remember(year, snapshot, eventSnapshot, zone) {
+                            ru.dikora.app.data.journal.calculateYearReview(year, snapshot, eventSnapshot.orEmpty(), zone)
+                        }
+                        val index = years.indexOf(year)
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Мой год с DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedButton(onClick = { selectedYear = years[index + 1] }, enabled = index + 1 < years.size) { Text("Ранее") }
+                                Text(year.toString(), style = MaterialTheme.typography.titleLarge)
+                                OutlinedButton(onClick = { selectedYear = years[index - 1] }, enabled = index > 0) { Text("Позже") }
+                            }
+                            Text("Выезды: ${review.statistics.totalOutings} · Завершено: ${review.statistics.completedOutings}")
+                            val maximum = review.monthlyCounts.maxOrNull()?.coerceAtLeast(1) ?: 1
+                            review.monthlyCounts.forEachIndexed { monthIndex, count ->
+                                val label = java.time.Month.of(monthIndex + 1).getDisplayName(java.time.format.TextStyle.FULL_STANDALONE, java.util.Locale.forLanguageTag("ru"))
+                                Text("$label · $count", style = MaterialTheme.typography.bodySmall)
+                                androidx.compose.material3.LinearProgressIndicator(progress = { count.toFloat() / maximum }, modifier = Modifier.fillMaxWidth())
+                            }
+                            if (eventSnapshot != null) Text("Записанный улов: ${review.statistics.recordedFishCount}")
+                            else Text("Данные улова пока недоступны")
+                        }
+                    }
                     if (eventSnapshot != null) {
                         val fishing = remember(snapshot, eventSnapshot) { ru.dikora.app.data.journal.calculateJournalStatistics(snapshot, eventSnapshot, java.time.ZoneId.systemDefault()) }
                         CenterRow("Записанный улов", fishing.recordedFishCount.toString(), "Сумма указанных количеств")
