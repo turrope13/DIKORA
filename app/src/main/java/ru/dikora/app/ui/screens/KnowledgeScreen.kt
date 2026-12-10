@@ -429,7 +429,8 @@ fun KnowledgeScreen(
         }
     }
 
-    val allEntries = entries.orEmpty()
+    // Stable article identity is required by lazy list keys and personal records.
+    val allEntries = remember(entries) { entries.orEmpty().distinctBy { it.article.id } }
     LaunchedEffect(initialArticleId, entries, loadError) {
         val target = initialArticleId ?: return@LaunchedEffect
         val loadedEntries = entries ?: return@LaunchedEffect
