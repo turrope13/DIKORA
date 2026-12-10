@@ -34,6 +34,7 @@ internal fun OnlineRasterSurface(
     userPosition: MapUserPosition? = null,
     onZoomChanged: (Int) -> Unit = {},
     onPlaceSelected: (String) -> Unit = {},
+    onRendererError: (String) -> Unit = {},
     onCenterChanged: (Double, Double) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current.applicationContext
@@ -53,7 +54,9 @@ internal fun OnlineRasterSurface(
     val keys = tiles.map { it.tile }.distinct()
     val images = remember { mutableStateMapOf<OnlineTileCoordinates, ImageBitmap>() }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(keys) {
+    var retry by remember { mutableIntStateOf(0) }
+    val latestError by rememberUpdatedState(onRendererError)
+    LaunchedEffect(keys, retry) {
         images.keys.toList().filterNot { it in keys }.forEach { images.remove(it) }
         failed = false
         for (tile in keys) {
@@ -71,6 +74,7 @@ internal fun OnlineRasterSurface(
                 throw cancelled
             } catch (_: Exception) {
                 failed = true
+                latestError("Не удалось загрузить онлайн-карту")
                 break
             }
         }
@@ -134,7 +138,10 @@ internal fun OnlineRasterSurface(
                 style = MaterialTheme.typography.labelSmall)
         }
         if (failed) Surface(Modifier.align(Alignment.TopCenter)) {
-            Text("Не удалось загрузить карту", Modifier.padding(8.dp))
+            Column(Modifier.padding(8.dp)) {
+                Text("Не удалось загрузить карту")
+                androidx.compose.material3.TextButton(onClick = { retry++ }) { Text("Повторить") }
+            }
         }
     }
 }
