@@ -1,6 +1,7 @@
 package ru.dikora.app.data
 
 import android.content.Context
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -51,29 +52,31 @@ class LocalStore(context: Context) : PlaceStorage {
 
     override fun loadPlaces(): PlaceLoadResult = synchronized(PLACE_LOCK) { loadPlacesUnsafe() }
 
-    override fun updatePlaces(transform: (List<PlaceEntry>) -> List<PlaceEntry>): PlaceUpdateResult = synchronized(PLACE_LOCK) {
-        val current = when (val loaded = loadPlacesUnsafe()) {
-            is PlaceLoadResult.Success -> loaded.places
-            is PlaceLoadResult.Failure -> return@synchronized PlaceUpdateResult.Rejected(loaded.message)
-        }
-        val updated = try {
-            transform(current)
-        } catch (error: Exception) {
-            return@synchronized PlaceUpdateResult.Rejected(error.message ?: "Изменение места отклонено.")
-        }
-        try {
-            if (persistPlacesUnsafe(updated)) {
-                PlaceUpdateResult.Updated(updated)
-            } else {
-                val observed = loadPlacesUnsafe()
-                if (observed is PlaceLoadResult.Success && observed.places == updated) {
+    override fun updatePlaces(transform: (List<PlaceEntry>) -> List<PlaceEntry>): PlaceUpdateResult = withRestoreDocumentWrite({ PlaceUpdateResult.Rejected("Запись временно заблокирована.") }) {
+        synchronized(PLACE_LOCK) {
+            val current = when (val loaded = loadPlacesUnsafe()) {
+                is PlaceLoadResult.Success -> loaded.places
+                is PlaceLoadResult.Failure -> return@synchronized PlaceUpdateResult.Rejected(loaded.message)
+            }
+            val updated = try {
+                transform(current)
+            } catch (error: Exception) {
+                return@synchronized PlaceUpdateResult.Rejected(error.message ?: "Изменение места отклонено.")
+            }
+            try {
+                if (persistPlacesUnsafe(updated)) {
                     PlaceUpdateResult.Updated(updated)
                 } else {
-                    PlaceUpdateResult.WriteFailed("Не удалось подтвердить сохранение мест. Повтори попытку.")
+                    val observed = loadPlacesUnsafe()
+                    if (observed is PlaceLoadResult.Success && observed.places == updated) {
+                        PlaceUpdateResult.Updated(updated)
+                    } else {
+                        PlaceUpdateResult.WriteFailed("Не удалось подтвердить сохранение мест. Повтори попытку.")
+                    }
                 }
+            } catch (error: Exception) {
+                PlaceUpdateResult.Rejected(error.message ?: "Не удалось подготовить запись мест.")
             }
-        } catch (error: Exception) {
-            PlaceUpdateResult.Rejected(error.message ?: "Не удалось подготовить запись мест.")
         }
     }
 

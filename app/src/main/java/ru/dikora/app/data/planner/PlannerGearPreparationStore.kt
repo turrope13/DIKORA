@@ -1,6 +1,7 @@
 package ru.dikora.app.data.planner
 
 import android.content.Context
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -30,39 +31,41 @@ class PlannerGearPreparationStore(context: Context) {
         gearItemId: String,
         state: PlannerGearPreparationState,
         expectedState: PlannerGearPreparationState? = null
-    ): Result<Map<PlannerGearPreparationKey, PlannerGearPreparationState>> = synchronized(STORE_LOCK) {
-        if (planId.isBlank() || gearItemId.isBlank()) {
-            return@synchronized Result.failure(IllegalArgumentException("ID плана или предмета указан неверно."))
-        }
-        val current = when (val loaded = loadUnsafe()) {
-            is PlannerGearPreparationLoadResult.Success -> loaded.states
-            is PlannerGearPreparationLoadResult.Failure -> return@synchronized Result.failure(IllegalStateException(loaded.message))
-        }
-        val key = PlannerGearPreparationKey(planId, gearItemId)
-        val actual = current[key] ?: PlannerGearPreparationState()
-        if (expectedState != null && expectedState != actual) {
-            return@synchronized Result.failure(IllegalStateException("Отметки уже изменились. Обнови подготовку."))
-        }
-        val updated = if (!state.isChecked && !state.isPacked && !state.isSelected) current - key else current + (key to state)
-        if (updated == current) return@synchronized Result.success(current)
-        val encoded = JSONArray().apply {
-            updated.entries.sortedWith(compareBy({ it.key.planId }, { it.key.gearItemId })).forEach { (entryKey, entryState) ->
-                put(
-                    JSONObject()
-                        .put("planId", entryKey.planId)
-                        .put("gearItemId", entryKey.gearItemId)
-                        .put("isChecked", entryState.isChecked)
-                        .put("isPacked", entryState.isPacked)
-                        .put("isSelected", entryState.isSelected)
-                )
+    ): Result<Map<PlannerGearPreparationKey, PlannerGearPreparationState>> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(STORE_LOCK) {
+            if (planId.isBlank() || gearItemId.isBlank()) {
+                return@synchronized Result.failure(IllegalArgumentException("ID плана или предмета указан неверно."))
             }
-        }.toString()
-        val committed = runCatching { preferences.edit().putString(KEY_STATES, encoded).commit() }.getOrDefault(false)
-        if (committed) Result.success(updated)
-        else {
-            val observed = (loadUnsafe() as? PlannerGearPreparationLoadResult.Success)?.states
-            if (observed == updated) Result.success(updated)
-            else Result.failure(IllegalStateException("Не удалось подтвердить сохранение подготовки к выезду."))
+            val current = when (val loaded = loadUnsafe()) {
+                is PlannerGearPreparationLoadResult.Success -> loaded.states
+                is PlannerGearPreparationLoadResult.Failure -> return@synchronized Result.failure(IllegalStateException(loaded.message))
+            }
+            val key = PlannerGearPreparationKey(planId, gearItemId)
+            val actual = current[key] ?: PlannerGearPreparationState()
+            if (expectedState != null && expectedState != actual) {
+                return@synchronized Result.failure(IllegalStateException("Отметки уже изменились. Обнови подготовку."))
+            }
+            val updated = if (!state.isChecked && !state.isPacked && !state.isSelected) current - key else current + (key to state)
+            if (updated == current) return@synchronized Result.success(current)
+            val encoded = JSONArray().apply {
+                updated.entries.sortedWith(compareBy({ it.key.planId }, { it.key.gearItemId })).forEach { (entryKey, entryState) ->
+                    put(
+                        JSONObject()
+                            .put("planId", entryKey.planId)
+                            .put("gearItemId", entryKey.gearItemId)
+                            .put("isChecked", entryState.isChecked)
+                            .put("isPacked", entryState.isPacked)
+                            .put("isSelected", entryState.isSelected)
+                    )
+                }
+            }.toString()
+            val committed = runCatching { preferences.edit().putString(KEY_STATES, encoded).commit() }.getOrDefault(false)
+            if (committed) Result.success(updated)
+            else {
+                val observed = (loadUnsafe() as? PlannerGearPreparationLoadResult.Success)?.states
+                if (observed == updated) Result.success(updated)
+                else Result.failure(IllegalStateException("Не удалось подтвердить сохранение подготовки к выезду."))
+            }
         }
     }
 

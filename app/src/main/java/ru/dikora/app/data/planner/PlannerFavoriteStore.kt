@@ -1,6 +1,7 @@
 package ru.dikora.app.data.planner
 
 import android.content.Context
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 
 /** Local sidecar for user-curated plan IDs; the persisted plans_v1 document stays unchanged. */
@@ -21,17 +22,19 @@ class PlannerFavoriteStore(context: Context) {
         }
     }
 
-    fun setFavorite(planId: String, favorite: Boolean): Result<Set<String>> = synchronized(STORE_LOCK) {
-        if (planId.isBlank()) return@synchronized Result.failure(IllegalArgumentException("ID плана указан неверно."))
-        val current = load().getOrElse { return@synchronized Result.failure(it) }
-        val updated = if (favorite) current + planId else current - planId
-        val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
-        val committed = runCatching { preferences.edit().putString(KEY_PLAN_IDS, encoded).commit() }.getOrDefault(false)
-        if (committed) Result.success(updated)
-        else {
-            val observed = load().getOrNull()
-            if (observed == updated) Result.success(updated)
-            else Result.failure(IllegalStateException("Не удалось подтвердить сохранение избранного плана."))
+    fun setFavorite(planId: String, favorite: Boolean): Result<Set<String>> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+        synchronized(STORE_LOCK) {
+            if (planId.isBlank()) return@synchronized Result.failure(IllegalArgumentException("ID плана указан неверно."))
+            val current = load().getOrElse { return@synchronized Result.failure(it) }
+            val updated = if (favorite) current + planId else current - planId
+            val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
+            val committed = runCatching { preferences.edit().putString(KEY_PLAN_IDS, encoded).commit() }.getOrDefault(false)
+            if (committed) Result.success(updated)
+            else {
+                val observed = load().getOrNull()
+                if (observed == updated) Result.success(updated)
+                else Result.failure(IllegalStateException("Не удалось подтвердить сохранение избранного плана."))
+            }
         }
     }
 

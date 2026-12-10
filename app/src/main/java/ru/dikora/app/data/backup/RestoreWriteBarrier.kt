@@ -67,3 +67,9 @@ internal suspend fun <T> withRestoreWriter(block: suspend () -> T): T {
 
 internal suspend fun <T> Mutex.withRestoreWriterLock(block: suspend () -> T): T =
     withRestoreWriter { withLock { block() } }
+
+/** Reject before entering a document lock; nested ordinary leases remain safe. */
+internal fun <T> withRestoreDocumentWrite(rejected: () -> T, block: () -> T): T {
+    val lease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return rejected()
+    return lease.use { block() }
+}

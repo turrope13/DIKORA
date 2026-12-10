@@ -1,6 +1,7 @@
 package ru.dikora.app.data
 
 import android.content.Context
+import ru.dikora.app.data.backup.withRestoreDocumentWrite
 
 /** Stable-ID edge between a MAP place and a JOURNAL outing. No outing/place payloads are duplicated. */
 data class PlaceVisitLink(
@@ -47,87 +48,97 @@ class PlaceVisitStore(context: Context) {
         currentUpdatedAt: Long?,
         nextUpdatedAt: Long,
         placeId: String?
-    ): PlaceVisitMutationResult = synchronized(STORE_LOCK) {
-        if (outingId.isBlank() || nextUpdatedAt <= 0L || (currentUpdatedAt != null && nextUpdatedAt <= currentUpdatedAt)) {
-            return@synchronized PlaceVisitMutationResult.Failure("Некорректные данные связи места с выездом.")
-        }
-        if (placeId != null && placeId.isBlank()) {
-            return@synchronized PlaceVisitMutationResult.Failure("ID места не может быть пустым.")
-        }
-        val links = when (val result = loadUnsafe()) {
-            is PlaceVisitLoadResult.Success -> result.links
-            is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
-        }
+    ): PlaceVisitMutationResult = withRestoreDocumentWrite({ PlaceVisitMutationResult.Failure("Запись временно заблокирована.") }) {
+        synchronized(STORE_LOCK) {
+            if (outingId.isBlank() || nextUpdatedAt <= 0L || (currentUpdatedAt != null && nextUpdatedAt <= currentUpdatedAt)) {
+                return@synchronized PlaceVisitMutationResult.Failure("Некорректные данные связи места с выездом.")
+            }
+            if (placeId != null && placeId.isBlank()) {
+                return@synchronized PlaceVisitMutationResult.Failure("ID места не может быть пустым.")
+            }
+            val links = when (val result = loadUnsafe()) {
+                is PlaceVisitLoadResult.Success -> result.links
+                is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
+            }
 
-        val previousPending = links.firstOrNull { it.outingId == outingId && it.pendingUpdatedAt != null }
-        val previousActive = links.firstOrNull { it.outingId == outingId && it.pendingUpdatedAt == null }
-        val retained = links.filterNot { it.outingId == outingId }
-        val active = when {
-            previousPending != null && currentUpdatedAt != null && previousPending.pendingUpdatedAt == currentUpdatedAt ->
-                previousPending.placeId?.let { PlaceVisitLink(outingId, it) }
-            else -> previousActive
+            val previousPending = links.firstOrNull { it.outingId == outingId && it.pendingUpdatedAt != null }
+            val previousActive = links.firstOrNull { it.outingId == outingId && it.pendingUpdatedAt == null }
+            val retained = links.filterNot { it.outingId == outingId }
+            val active = when {
+                previousPending != null && currentUpdatedAt != null && previousPending.pendingUpdatedAt == currentUpdatedAt ->
+                    previousPending.placeId?.let { PlaceVisitLink(outingId, it) }
+                else -> previousActive
+            }
+            val updated = buildList {
+                addAll(retained)
+                active?.let(::add)
+                add(PlaceVisitLink(outingId, placeId, nextUpdatedAt))
+            }
+            persistUnsafe(updated)
         }
-        val updated = buildList {
-            addAll(retained)
-            active?.let(::add)
-            add(PlaceVisitLink(outingId, placeId, nextUpdatedAt))
-        }
-        persistUnsafe(updated)
     }
 
     /** Resolves a crash-left pending edge against the exact version currently stored in Room. */
-    fun reconcileOuting(outingId: String, currentUpdatedAt: Long): PlaceVisitMutationResult = synchronized(STORE_LOCK) {
-        val links = when (val result = loadUnsafe()) {
-            is PlaceVisitLoadResult.Success -> result.links
-            is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
-        }
-        val pending = links.firstOrNull { it.outingId == outingId && it.pendingUpdatedAt != null }
-            ?: return@synchronized PlaceVisitMutationResult.Updated
-        val updated = buildList {
-            addAll(links.filterNot { it.outingId == outingId })
-            if (pending.pendingUpdatedAt == currentUpdatedAt) {
-                pending.placeId?.let { add(PlaceVisitLink(outingId, it)) }
-            } else {
-                links.firstOrNull { it.outingId == outingId && it.pendingUpdatedAt == null }?.let(::add)
+    fun reconcileOuting(outingId: String, currentUpdatedAt: Long): PlaceVisitMutationResult = withRestoreDocumentWrite({ PlaceVisitMutationResult.Failure("Запись временно заблокирована.") }) {
+        synchronized(STORE_LOCK) {
+            val links = when (val result = loadUnsafe()) {
+                is PlaceVisitLoadResult.Success -> result.links
+                is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
             }
+            val pending = links.firstOrNull { it.outingId == outingId && it.pendingUpdatedAt != null }
+                ?: return@synchronized PlaceVisitMutationResult.Updated
+            val updated = buildList {
+                addAll(links.filterNot { it.outingId == outingId })
+                if (pending.pendingUpdatedAt == currentUpdatedAt) {
+                    pending.placeId?.let { add(PlaceVisitLink(outingId, it)) }
+                } else {
+                    links.firstOrNull { it.outingId == outingId && it.pendingUpdatedAt == null }?.let(::add)
+                }
+            }
+            persistUnsafe(updated)
         }
-        persistUnsafe(updated)
     }
 
     /** Promotes a matching pending edge; safe to retry after process death. */
-    fun finishChange(outingId: String, expectedUpdatedAt: Long): PlaceVisitMutationResult = synchronized(STORE_LOCK) {
-        val links = when (val result = loadUnsafe()) {
-            is PlaceVisitLoadResult.Success -> result.links
-            is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
+    fun finishChange(outingId: String, expectedUpdatedAt: Long): PlaceVisitMutationResult = withRestoreDocumentWrite({ PlaceVisitMutationResult.Failure("Запись временно заблокирована.") }) {
+        synchronized(STORE_LOCK) {
+            val links = when (val result = loadUnsafe()) {
+                is PlaceVisitLoadResult.Success -> result.links
+                is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
+            }
+            val pending = links.firstOrNull {
+                it.outingId == outingId && it.pendingUpdatedAt == expectedUpdatedAt
+            } ?: return@synchronized PlaceVisitMutationResult.Updated
+            val updated = buildList {
+                addAll(links.filterNot { it.outingId == outingId })
+                pending.placeId?.let { add(PlaceVisitLink(outingId, it)) }
+            }
+            persistUnsafe(updated)
         }
-        val pending = links.firstOrNull {
-            it.outingId == outingId && it.pendingUpdatedAt == expectedUpdatedAt
-        } ?: return@synchronized PlaceVisitMutationResult.Updated
-        val updated = buildList {
-            addAll(links.filterNot { it.outingId == outingId })
-            pending.placeId?.let { add(PlaceVisitLink(outingId, it)) }
-        }
-        persistUnsafe(updated)
     }
 
     /** Removes only the uncommitted pending edge; the last committed edge remains intact. */
-    fun rollbackChange(outingId: String, expectedUpdatedAt: Long): PlaceVisitMutationResult = synchronized(STORE_LOCK) {
-        val links = when (val result = loadUnsafe()) {
-            is PlaceVisitLoadResult.Success -> result.links
-            is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
+    fun rollbackChange(outingId: String, expectedUpdatedAt: Long): PlaceVisitMutationResult = withRestoreDocumentWrite({ PlaceVisitMutationResult.Failure("Запись временно заблокирована.") }) {
+        synchronized(STORE_LOCK) {
+            val links = when (val result = loadUnsafe()) {
+                is PlaceVisitLoadResult.Success -> result.links
+                is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
+            }
+            persistUnsafe(links.filterNot {
+                it.outingId == outingId && it.pendingUpdatedAt == expectedUpdatedAt
+            })
         }
-        persistUnsafe(links.filterNot {
-            it.outingId == outingId && it.pendingUpdatedAt == expectedUpdatedAt
-        })
     }
 
     /** Called after Room deletion. A leftover edge is harmless because history joins only live outings. */
-    fun removeOuting(outingId: String): PlaceVisitMutationResult = synchronized(STORE_LOCK) {
-        val links = when (val result = loadUnsafe()) {
-            is PlaceVisitLoadResult.Success -> result.links
-            is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
+    fun removeOuting(outingId: String): PlaceVisitMutationResult = withRestoreDocumentWrite({ PlaceVisitMutationResult.Failure("Запись временно заблокирована.") }) {
+        synchronized(STORE_LOCK) {
+            val links = when (val result = loadUnsafe()) {
+                is PlaceVisitLoadResult.Success -> result.links
+                is PlaceVisitLoadResult.Failure -> return@synchronized PlaceVisitMutationResult.Failure(result.message)
+            }
+            persistUnsafe(links.filterNot { it.outingId == outingId })
         }
-        persistUnsafe(links.filterNot { it.outingId == outingId })
     }
 
     /** Returns only links whose place and outing still exist; stale IDs cannot create history rows. */
