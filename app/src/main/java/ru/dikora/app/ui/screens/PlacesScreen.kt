@@ -211,6 +211,8 @@ fun PlacesScreen(
     var mapPendingVerification by remember { mutableStateOf<OfflineMapCatalogEntry?>(null) }
     var showMapCatalog by remember { mutableStateOf(false) }
     var showLayerControls by remember { mutableStateOf(false) }
+    var nearbyOrigin by remember { mutableStateOf<PlaceCoordinates?>(null) }
+    var nearbyOriginLabel by remember { mutableStateOf("") }
     var showPlaceLayer by rememberSaveable { mutableStateOf(true) }
     var showUserLayer by rememberSaveable { mutableStateOf(true) }
     var mapUserPosition by remember { mutableStateOf<MapUserPosition?>(null) }
@@ -688,6 +690,16 @@ fun PlacesScreen(
                     }
                     mapRendererMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     mapImportMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    OutlinedButton(onClick = {
+                        nearbyOrigin = mapViewport?.center
+                        nearbyOriginLabel = "Центр карты"
+                    }, enabled = mapViewport != null && loadResult is PlaceLoadResult.Success, modifier = Modifier.fillMaxWidth()) { Text("Ближайшие места к центру карты") }
+                    mapUserPosition?.let { position ->
+                        OutlinedButton(onClick = {
+                            nearbyOrigin = position.coordinates
+                            nearbyOriginLabel = "Последний GPS-фикс · "
+                        }, enabled = loadResult is PlaceLoadResult.Success, modifier = Modifier.fillMaxWidth()) { Text("Ближайшие места к GPS-позиции") }
+                    }
                     if (mapUserPosition != null) {
                         TextButton(onClick = {
                             val position = mapUserPosition ?: return@TextButton
@@ -860,6 +872,14 @@ fun PlacesScreen(
                 }
             }
         )
+    }
+    nearbyOrigin?.let { origin ->
+        NearbySavedPlacesDialog(origin, nearbyOriginLabel, places, onDismiss = { nearbyOrigin = null }) { place ->
+            nearbyOrigin = null
+            selectedPlaceId = place.id
+            showPlaceDetail = true
+            scope.launch { visitLinks = withContext(Dispatchers.IO) { placeVisitStore.load() } }
+        }
     }
     if (showLayerControls) {
         AlertDialog(
