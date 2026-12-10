@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -1258,7 +1259,9 @@ fun DikoraBottomNavigation(
     onSelectTab: (ru.dikora.app.AppTab) -> Unit,
     modifier: Modifier = Modifier,
     onOpenKnowledge: (() -> Unit)? = null,
-    knowledgeSelected: Boolean = false
+    knowledgeSelected: Boolean = false,
+    onOpenAi: (() -> Unit)? = null,
+    aiSelected: Boolean = false
 ) {
     val forest = DikoraPalette.ForestGreen
     val active = Color(0xFFE1EED7)
@@ -1276,23 +1279,23 @@ fun DikoraBottomNavigation(
             containerColor = forest,
             tonalElevation = 0.dp
         ) {
-            val tabs = listOf(ru.dikora.app.AppTab.HOME, ru.dikora.app.AppTab.PLACES, ru.dikora.app.AppTab.DIARY, ru.dikora.app.AppTab.PROFILE)
+            val tabs = if (onOpenAi != null) listOf(ru.dikora.app.AppTab.HOME, ru.dikora.app.AppTab.PLACES, ru.dikora.app.AppTab.PROFILE) else listOf(ru.dikora.app.AppTab.HOME, ru.dikora.app.AppTab.PLACES, ru.dikora.app.AppTab.DIARY, ru.dikora.app.AppTab.PROFILE)
             tabs.forEach { tab ->
-                val selected = !knowledgeSelected && selectedTab == tab
+                val selected = !knowledgeSelected && !aiSelected && selectedTab == tab
                 NavigationBarItem(
                     selected = selected,
                     alwaysShowLabel = !compactLabels,
                     onClick = { onSelectTab(tab) },
                     icon = { Icon(tab.icon, contentDescription = if (compactLabels && !selected) when (tab) {
                         ru.dikora.app.AppTab.PLACES -> "Карты"
-                        ru.dikora.app.AppTab.PROFILE -> "Ещё"
+                        ru.dikora.app.AppTab.PROFILE -> "Профиль"
                         else -> tab.title
                     } else null) },
                     label = {
                         Text(
                             when (tab) {
                                 ru.dikora.app.AppTab.PLACES -> "Карты"
-                                ru.dikora.app.AppTab.PROFILE -> "Ещё"
+                                ru.dikora.app.AppTab.PROFILE -> "Профиль"
                                 else -> tab.title
                             },
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
@@ -1310,6 +1313,19 @@ fun DikoraBottomNavigation(
                         unselectedTextColor = inactive
                     )
                 )
+                if (tab == ru.dikora.app.AppTab.PLACES && onOpenAi != null) {
+                    NavigationBarItem(
+                        selected = aiSelected,
+                        alwaysShowLabel = !compactLabels,
+                        onClick = onOpenAi,
+                        icon = { Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, contentDescription = "ИИ") },
+                        label = { Text("ИИ", style = MaterialTheme.typography.labelMedium) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = forest, selectedTextColor = active, indicatorColor = active,
+                            unselectedIconColor = inactive, unselectedTextColor = inactive
+                        )
+                    )
+                }
                 if (tab == ru.dikora.app.AppTab.HOME && onOpenKnowledge != null) {
                     NavigationBarItem(
                         selected = knowledgeSelected,
