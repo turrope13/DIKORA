@@ -1,0 +1,38 @@
+package ru.dikora.app.data.journal
+
+/** Aggregate-only report; deliberately excludes titles, coordinates, notes and identifiers. */
+fun formatYearReviewReport(review: YearReview, catchDataAvailable: Boolean): String = buildString {
+    appendLine("DIKORA — годовой отчёт")
+    appendLine("Год: ${review.year}")
+    appendLine("Всего выездов: ${review.statistics.totalOutings}")
+    appendLine("Завершено: ${review.statistics.completedOutings}")
+    appendLine()
+    appendLine("Выезды по месяцам:")
+    review.monthlyCounts.forEachIndexed { index, count ->
+        appendLine("${(index + 1).toString().padStart(2, '0')}: $count")
+    }
+    appendLine()
+    if (catchDataAvailable) {
+        appendLine("Записанный улов: ${review.statistics.recordedFishCount}")
+        appendLine("Записи без корректного количества: ${review.statistics.fishingResultsWithoutValidCount}")
+    } else {
+        appendLine("Данные улова недоступны")
+    }
+    appendLine("Статистика по датам начала выездов; не оценка безопасности или успешности.")
+}
+
+/** Stable machine-readable aggregate rows; no user-controlled text fields. */
+fun formatYearReviewCsv(review: YearReview, catchDataAvailable: Boolean): String = buildString {
+    append("year,metric,month,value\r\n")
+    fun row(metric: String, month: String, value: String) {
+        append("${review.year},$metric,$month,$value\r\n")
+    }
+    row("total_outings", "", review.statistics.totalOutings.toString())
+    row("completed_outings", "", review.statistics.completedOutings.toString())
+    review.monthlyCounts.forEachIndexed { index, count -> row("monthly_outings", (index + 1).toString(), count.toString()) }
+    row("catch_data_available", "", if (catchDataAvailable) "1" else "0")
+    if (catchDataAvailable) {
+        row("recorded_fish_count", "", review.statistics.recordedFishCount.toString())
+        row("invalid_count_entries", "", review.statistics.fishingResultsWithoutValidCount.toString())
+    }
+}

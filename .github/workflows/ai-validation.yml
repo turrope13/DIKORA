@@ -1,6 +1,19 @@
 name: Android AI Validation — Tests and Lint (No APK)
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - 'gradlew'
+      - '.github/workflows/ai-validation.yml'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -8,7 +21,8 @@ permissions:
 
 concurrency:
   group: dikora-ai-validation-${{ github.ref }}
-  cancel-in-progress: true
+  # Finish the running validation; GitHub keeps only the newest pending run.
+  cancel-in-progress: false
 
 jobs:
   validate-ai-tests-and-lint:
@@ -53,15 +67,9 @@ jobs:
         run: |
           echo "=== Verifying Gradle tasks to ensure NO APK is packaged ==="
           echo "=== Full Gradle task graph (--dry-run) ==="
-          ./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug
           echo "=== Checking for forbidden APK/AAB packaging tasks ==="
-          FORBIDDEN=$(./gradlew --dry-run :app:testDebugUnitTest :app:lintDebug | grep -E '(:app:assemble|:app:package(Debug|Release)$|:app:bundle(Debug|Release)$)' || true)
-          if [ -n "$FORBIDDEN" ]; then
-            echo "::error::Forbidden task detected in task graph: $FORBIDDEN"
-            exit 1
-          else
-            echo "CONFIRMED: Task graph contains only unit test and lint verification. Zero APK/AAB tasks."
-          fi
+          ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+            --dry-run --console=plain :app:testDebugUnitTest :app:lintDebug
 
       - name: Run Unit Tests (:app:testDebugUnitTest)
         id: unit_tests
@@ -70,7 +78,8 @@ jobs:
           echo "=== Executing :app:testDebugUnitTest ==="
           mkdir -p "$RUNNER_TEMP/logs"
           set +e
-          ./gradlew --no-daemon :app:testDebugUnitTest --continue --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/testDebugUnitTest.log"
+          ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+            --no-daemon :app:testDebugUnitTest --continue --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/testDebugUnitTest.log"
           test_exit=${PIPESTATUS[0]}
           set -e
           echo "TEST_EXIT_CODE=$test_exit" >> "$GITHUB_ENV"
@@ -80,7 +89,7 @@ jobs:
               line=${line//$'\r'/}
               line=${line//$'\n'/'%0A'}
               echo "::error title=Gradle Test Failure::$line"
-            done
+            done || true
           fi
 
       - name: Parse and Report Unit Test Results
@@ -97,6 +106,7 @@ jobs:
           total_errors = 0
           total_skipped = 0
           failed_cases = []
+          parse_errors = []
 
           for f in sorted(xml_files):
               try:
@@ -115,7 +125,13 @@ jobs:
                           msg = (failure.attrib.get('message') if failure is not None else error.attrib.get('message', ''))
                           failed_cases.append(f"{classname}#{name}: {msg}")
               except Exception as e:
+                  parse_errors.append(f"{f}: {e}")
                   print(f"Error parsing {f}: {e}")
+
+          if parse_errors:
+              raise SystemExit("Invalid unit test XML; validation cannot pass.")
+          if total_tests == 0:
+              raise SystemExit("No unit test results found; validation cannot pass.")
 
           passed = total_tests - (total_failures + total_errors + total_skipped)
           summary_msg = f"Unit Tests: {total_tests} total, {passed} passed, {total_failures + total_errors} failed, {total_skipped} skipped."
@@ -142,13 +158,15 @@ jobs:
           PY
 
       - name: Run Android Lint (:app:lintDebug)
+        if: ${{ !cancelled() && steps.unit_tests.outcome != 'skipped' }}
         id: android_lint
         shell: bash
         run: |
           echo "=== Executing :app:lintDebug ==="
           mkdir -p "$RUNNER_TEMP/logs"
           set +e
-          ./gradlew --no-daemon :app:lintDebug --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/lintDebug.log"
+          ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+            --no-daemon :app:lintDebug --stacktrace --console=plain 2>&1 | tee "$RUNNER_TEMP/logs/lintDebug.log"
           lint_exit=${PIPESTATUS[0]}
           set -e
           echo "LINT_EXIT_CODE=$lint_exit" >> "$GITHUB_ENV"
@@ -158,10 +176,11 @@ jobs:
               line=${line//$'\r'/}
               line=${line//$'\n'/'%0A'}
               echo "::error title=Gradle Lint Failure::$line"
-            done
+            done || true
           fi
 
       - name: Parse and Report Android Lint Results
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -195,28 +214,36 @@ jobs:
                           msg = f"[{err.attrib.get('id')}] {err.attrib.get('message')} ({loc_str})"
                           print(f"::error title=Lint Error::{msg}")
                   if warnings:
-                      print("LINT TOP WARNINGS:")
-                      for w in warnings[:15]:
-                          print(f"::warning title=Lint Warning::[{w.attrib.get('id')}] {w.attrib.get('message')}")
+                      print("LINT WARNINGS:")
+                      for w in warnings:
+                          loc = w.find('location')
+                          loc_str = f"{loc.attrib.get('file', '')}:{loc.attrib.get('line', '')}" if loc is not None else ""
+                          msg = f"[{w.attrib.get('id')}] {w.attrib.get('message')} ({loc_str})"
+                          print(msg)
+                      if summary_file:
+                          from collections import Counter
+                          with open(summary_file, 'a') as sf:
+                              sf.write("#### Warnings by rule\n\n")
+                              for rule, count in Counter(w.attrib.get('id', 'Unknown') for w in warnings).most_common():
+                                  sf.write(f"- {rule}: {count}\n")
               except Exception as e:
-                  print(f"Error parsing lint XML: {e}")
+                  raise SystemExit(f"Error parsing lint XML: {e}")
           else:
-              print(f"Lint XML report not found at {lint_xml}")
+              raise SystemExit(f"Lint XML report not found at {lint_xml}")
           PY
 
       - name: Confirm ZERO APK or AAB files created
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           echo "=== Verifying that NO APK or AAB was packaged ==="
-          if [ -d "app/build/outputs" ]; then
-            APKS=$(find app/build/outputs -type f \( -name "*.apk" -o -name "*.aab" \) || true)
-            if [ -n "$APKS" ]; then
-              echo "::error::CRITICAL VIOLATION: APK or AAB was created!"
-              echo "$APKS"
-              exit 1
-            fi
+          APKS=$(find . -type f \( -name "*.apk" -o -name "*.aab" \))
+          if [ -n "$APKS" ]; then
+            echo "::error::CRITICAL VIOLATION: APK or AAB was created!"
+            echo "$APKS"
+            exit 1
           fi
-          echo "CONFIRMED: Zero APK or AAB binaries exist in app/build/outputs."
+          echo "CONFIRMED: Zero APK or AAB binaries exist in the checkout."
 
       - name: Package Diagnostics and Reports
         if: always()
@@ -225,6 +252,9 @@ jobs:
           mkdir -p artifacts/reports
           if [ -d "app/build/reports" ]; then
             cp -r app/build/reports/* artifacts/reports/ 2>/dev/null || true
+          fi
+          if [ -d "app/build/test-results" ]; then
+            cp -r app/build/test-results artifacts/
           fi
           if [ -d "$RUNNER_TEMP/logs" ]; then
             mkdir -p artifacts/logs
@@ -240,8 +270,13 @@ jobs:
           retention-days: 14
 
       - name: Verify Final Step Status
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
+          if [ "${TEST_EXIT_CODE:-missing}" = "missing" ] || [ "${LINT_EXIT_CODE:-missing}" = "missing" ]; then
+            echo "::error::Validation did not complete both required Gradle checks."
+            exit 1
+          fi
           if [ "$TEST_EXIT_CODE" != "0" ]; then
             echo "::error::Unit tests failed with exit code $TEST_EXIT_CODE"
             exit "$TEST_EXIT_CODE"

@@ -1,0 +1,43 @@
+package ru.dikora.app.data.gear
+
+import android.content.Context
+import org.json.JSONArray
+
+/** Sidecar favorites preserve the existing snapshot_v1 representation and every stable item ID. */
+class GearFavoriteStore(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+
+    fun load(): Result<Set<String>> = synchronized(STORE_LOCK) {
+        runCatching {
+            val raw = preferences.getString(KEY_FAVORITE_IDS, null) ?: return@runCatching emptySet()
+            val array = JSONArray(raw)
+            buildSet {
+                for (index in 0 until array.length()) {
+                    val id = (array.opt(index) as? String)?.takeIf(String::isNotBlank)
+                        ?: error("В избранном GEAR есть некорректный ID.")
+                    add(id)
+                }
+            }
+        }
+    }
+
+    fun setFavorite(itemId: String, favorite: Boolean): Result<Set<String>> = synchronized(STORE_LOCK) {
+        if (itemId.isBlank()) return@synchronized Result.failure(IllegalArgumentException("ID предмета указан неверно."))
+        val current = load().getOrElse { return@synchronized Result.failure(it) }
+        val updated = if (favorite) current + itemId else current - itemId
+        val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
+        val saved = runCatching { preferences.edit().putString(KEY_FAVORITE_IDS, encoded).commit() }.getOrDefault(false)
+        if (saved) Result.success(updated)
+        else {
+            val observed = load().getOrNull()
+            if (observed == updated) Result.success(updated)
+            else Result.failure(IllegalStateException("Не удалось подтвердить сохранение избранного GEAR."))
+        }
+    }
+
+    private companion object {
+        const val PREFERENCES_NAME = "dikora_gear"
+        const val KEY_FAVORITE_IDS = "favorite_item_ids_v1"
+        val STORE_LOCK = Any()
+    }
+}

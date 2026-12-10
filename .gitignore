@@ -1,0 +1,13 @@
+# Gradle / Android build artifacts
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.iml
+.idea/
+.DS_Store
+recovery/
+app/src/main/cpp/llama.cpp/
+app/src/main/cpp/build*/
+.cxx/
+

@@ -1,0 +1,61 @@
+name: Сообщить об ошибке
+description: Сообщить о сбое или неправильном поведении DIKORA
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Не прикладывайте пароли, access tokens, keystore, персональные данные или приватные фотографии.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Что произошло?
+      description: Кратко опишите ошибку.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть...
+        2. Нажать...
+        3. Ошибка...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Ожидаемое поведение
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Фактическое поведение
+    validations:
+      required: true
+  - type: input
+    id: app-version
+    attributes:
+      label: Версия приложения / commit
+      placeholder: Например, 1.1.0 или короткий SHA
+    validations:
+      required: false
+  - type: input
+    id: device
+    attributes:
+      label: Устройство и версия Android
+      placeholder: Модель, Android API/версия
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи (если есть)
+      description: Удалите из логов личные данные и секреты перед отправкой.
+      render: text
+    validations:
+      required: false

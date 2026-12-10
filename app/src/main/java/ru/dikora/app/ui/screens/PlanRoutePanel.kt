@@ -1,0 +1,70 @@
+package ru.dikora.app.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.dikora.app.data.map.RouteStore
+import ru.dikora.app.data.map.SavedRoute
+import java.util.Locale
+
+@Composable
+fun PlanRoutePanel(planId: String, editable: Boolean = false) {
+    val context = LocalContext.current
+    val store = remember(context) { RouteStore(context) }
+    val scope = rememberCoroutineScope()
+    var routes by remember(planId) { mutableStateOf<List<SavedRoute>?>(null) }
+    var linkedId by remember(planId) { mutableStateOf<String?>(null) }
+    var error by remember(planId) { mutableStateOf<String?>(null) }
+    var busy by remember(planId) { mutableStateOf(false) }
+    var choosing by remember(planId) { mutableStateOf(false) }
+    LaunchedEffect(store, planId) {
+        try {
+            val result = withContext(Dispatchers.IO) { store.load().getOrThrow() to store.linkedRouteId(planId).getOrThrow() }
+            routes = result.first
+            linkedId = result.second
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: "Ошибка чтения маршрутов" }
+    }
+    fun select(id: String?) {
+        busy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { store.linkPlan(planId,id).getOrThrow() }
+                linkedId = id; choosing = false; error = null
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { error = e.message ?: "Ошибка сохранения связи" }
+            finally { busy = false }
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("МАРШРУТ · ROUTE STUDIO", style = MaterialTheme.typography.titleSmall)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            val route = routes?.singleOrNull { it.id == linkedId }
+            when {
+                routes == null -> Text(if (error == null) "Загрузка…" else "Маршруты недоступны")
+                linkedId == null -> Text("Маршрут не выбран")
+                route == null -> Text("Связанный маршрут отсутствует", color = MaterialTheme.colorScheme.error)
+                else -> {
+                    Text(route.title)
+                    Text("${route.stops.size} остановок · " + (route.geometry().completeMeters?.let { String.format(Locale.ROOT,"%.2f км по прямой",it/1000) } ?: "Длина не подтверждена"))
+                    RoutePreview(route)
+                    route.stops.forEachIndexed { index, stop -> Text("${index+1}. ${stop.title}") }
+                }
+            }
+            if (editable && routes != null) {
+                TextButton(enabled = !busy, onClick = { choosing = !choosing }) { Text("Выбрать маршрут") }
+                if (choosing) routes.orEmpty().forEach { item ->
+                    TextButton(enabled = !busy, onClick = { select(item.id) }) { Text(item.title) }
+                }
+                if (linkedId != null) TextButton(enabled = !busy, onClick = { select(null) }) { Text("Убрать связь") }
+            }
+        }
+    }
+}

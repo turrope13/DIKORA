@@ -1,0 +1,372 @@
+name: Android Verification & Testing (No APK Assemble)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dikora-rc-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-verify:
+    name: Compile Kotlin, Test and Lint (No APK Assemble)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: true
+
+      - name: Install Android Platform 35, Build Tools, NDK and CMake
+        run: |
+          set -e
+          echo "=== Installing required SDK platforms, build-tools, cmake and NDK ==="
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;26.3.11579264"
+
+          TARGET_NDK="$ANDROID_SDK_ROOT/ndk/26.3.11579264"
+          if [ ! -d "$TARGET_NDK" ]; then
+            echo "ERROR: NDK 26.3.11579264 not found at $TARGET_NDK"
+            exit 1
+          fi
+          echo "ANDROID_NDK_ROOT=$TARGET_NDK" >> $GITHUB_ENV
+          echo "ndk.dir=$TARGET_NDK" >> local.properties
+          cat local.properties
+
+      - name: Verify Gradle Wrapper 8.9
+        run: |
+          set -e
+          echo "=== Verifying Gradle Wrapper files ==="
+          test -x ./gradlew
+          test -f ./gradle/wrapper/gradle-wrapper.jar
+          test -f ./gradle/wrapper/gradle-wrapper.properties
+          ./gradlew --version
+
+      - name: Pre-cache Robolectric Android-All JARs
+        run: |
+          set -e
+          echo "=== Pre-caching Robolectric JARs into local Maven repository ==="
+          BASE_M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+
+          download_artifact() {
+            local version="$1"
+            local target_dir="$BASE_M2/$version"
+            mkdir -p "$target_dir"
+            local jar_file="$target_dir/android-all-instrumented-$version.jar"
+            local pom_file="$target_dir/android-all-instrumented-$version.pom"
+            local base_url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$version"
+
+            echo "Pre-fetching $version..."
+            if [ ! -f "$jar_file" ] || [ $(wc -c < "$jar_file" 2>/dev/null || echo 0) -lt 1000000 ]; then
+              curl -4 -fSL --connect-timeout 10 --max-time 45 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar" || echo "Warning: jar download failed for $version"
+            fi
+            if [ ! -f "$pom_file" ]; then
+              curl -4 -fSL --connect-timeout 10 --max-time 15 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || echo "Warning: pom download failed for $version"
+            fi
+          }
+
+          download_artifact "14-robolectric-10818077-i7" &
+          download_artifact "8.0.0_r4-robolectric-r1-i7" &
+          download_artifact "8.1.0-robolectric-4611349-i7" &
+          wait
+
+          echo "=== Cached Robolectric artifacts in ~/.m2 ==="
+          find "$BASE_M2" -type f -exec ls -lh {} +
+
+      - name: Verify Gradle task graph (ensure NO assemble or APK task is invoked)
+        run: |
+          echo "=== Verifying Gradle Task Graph via --dry-run ==="
+          TASK_GRAPH=$(./gradlew --dry-run --console=plain :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug)
+          printf '%s\n' "$TASK_GRAPH"
+          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package[^[:space:]]*(Debug|Release)|bundle[^[:space:]]*(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
+          if [ -n "$FORBIDDEN" ]; then
+            echo "::error title=Forbidden Task Detected::Forbidden assemble/package/bundle task in graph: $FORBIDDEN"
+            exit 1
+          fi
+          echo "CONFIRMED: Task graph contains NO assemble/package/bundle tasks."
+
+      - name: Execute Verification Pipeline (Kotlin Compile -> Unit Tests -> Lint [NO APK])
+        run: |
+          mkdir -p "$RUNNER_TEMP"
+          set +e
+          ./gradlew --no-daemon --stacktrace --continue --console=plain \
+            :app:compileDebugKotlin \
+            :app:testDebugUnitTest \
+            :app:lintDebug 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
+          BUILD_EXIT=${PIPESTATUS[0]}
+          set -e
+          echo "BUILD_EXIT_CODE=$BUILD_EXIT" >> $GITHUB_ENV
+
+          echo "=== Inspecting Unit Test XML Results ==="
+          python3 - <<'PY'
+          import glob, os
+          import xml.etree.ElementTree as ET
+
+          xml_files = glob.glob("app/build/test-results/**/*.xml", recursive=True)
+          total_tests = 0
+          total_failures = 0
+          total_errors = 0
+          total_skipped = 0
+          failed_cases = []
+
+          for f in sorted(xml_files):
+              try:
+                  tree = ET.parse(f)
+                  root = tree.getroot()
+                  total_tests += int(root.attrib.get('tests', 0))
+                  total_failures += int(root.attrib.get('failures', 0))
+                  total_errors += int(root.attrib.get('errors', 0))
+                  total_skipped += int(root.attrib.get('skipped', 0))
+                  for testcase in root.findall('testcase'):
+                      failure = testcase.find('failure')
+                      error = testcase.find('error')
+                      if failure is not None or error is not None:
+                          classname = testcase.attrib.get('classname', 'unknown')
+                          name = testcase.attrib.get('name', 'unknown')
+                          msg = (failure.attrib.get('message') if failure is not None else error.attrib.get('message', ''))
+                          text = (failure.text if failure is not None and failure.text else (error.text if error is not None else ''))
+                          first_stack = text.strip().split('\n')[0] if text else ''
+                          failed_cases.append(f"{classname}#{name}: {msg} -> {first_stack}")
+              except Exception as e:
+                  print(f"Error parsing {f}: {e}")
+
+          passed = total_tests - (total_failures + total_errors + total_skipped)
+          print(f"::notice title=Unit Test Count::Total: {total_tests}, Passed: {passed}, Failed: {total_failures + total_errors}, Skipped: {total_skipped}")
+
+          if failed_cases:
+              print(f"::error title=Unit Tests Failed::{len(failed_cases)} test(s) failed!")
+              for fc in failed_cases:
+                  fc_clean = fc.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                  print(f"::error title=Test Failure::{fc_clean}")
+          PY
+
+          echo "=== Inspecting Android Lint Results ==="
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          lint_xml = "app/build/reports/lint-results-debug.xml"
+          if os.path.exists(lint_xml):
+              try:
+                  tree = ET.parse(lint_xml)
+                  root = tree.getroot()
+                  issues = root.findall('issue')
+                  errors = [i for i in issues if i.attrib.get('severity') in ('Error', 'Fatal')]
+                  warnings = [i for i in issues if i.attrib.get('severity') == 'Warning']
+                  print(f"::notice title=Lint Result::Total: {len(issues)}, Errors: {len(errors)}, Warnings: {len(warnings)}")
+                  if errors:
+                      print(f"::error title=Lint Failed::{len(errors)} lint error(s) found!")
+                      for err in errors[:20]:
+                          loc = err.find('location')
+                          loc_str = f"{loc.attrib.get('file', '')}:{loc.attrib.get('line', '')}" if loc is not None else ""
+                          msg = f"[{err.attrib.get('id')}] {err.attrib.get('message')} ({loc_str})"
+                          msg_clean = msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+                          print(f"::error title=Lint Error::{msg_clean}")
+              except Exception as e:
+                  print(f"Error parsing lint XML: {e}")
+          PY
+
+          if [ "$BUILD_EXIT" -ne 0 ]; then
+            echo "::error title=Gradle Build Failed::Gradle returned exit code $BUILD_EXIT"
+            echo "=== Gradle Root Cause ==="
+            grep -C 2 -E '(^e: |Execution failed for task|\* What went wrong:)' "$RUNNER_TEMP/gradle-build.log" | head -n 40 | while IFS= read -r line; do
+              line=${line//'%'/'%25'}
+              line=${line//$'\r'/}
+              line=${line//$'\n'/'%0A'}
+              echo "::error title=Gradle Error::$line"
+            done
+            echo "### Gradle Build Log Tail" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            tail -n 80 "$RUNNER_TEMP/gradle-build.log" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: Verify Real Qwen2.5 GGUF Inference on Host (Download -> SHA-256 -> llama.cpp -> Generate -> Cleanup)
+        run: |
+          set -e
+          if [ "${BUILD_EXIT_CODE:-0}" -ne 0 ]; then
+            echo "::error title=Qwen Error::Previous Gradle build failed with exit code $BUILD_EXIT_CODE. Aborting host inference."
+            exit 1
+          fi
+
+          echo "=========================================================="
+          echo "=== STAGE 86: REAL QWEN HOST INFERENCE ON GITHUB RUNNER ==="
+          echo "=========================================================="
+
+          MODEL_DIR="$RUNNER_TEMP/qwen_model"
+          mkdir -p "$MODEL_DIR"
+          MODEL_FILE="$MODEL_DIR/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+          HF_URL="https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+          EXPECTED_SIZE=491400032
+          EXPECTED_SHA256="74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+
+          echo "[1/7] Downloading official Qwen2.5-0.5B-Instruct GGUF from Hugging Face..."
+          START_DL=$(date +%s)
+          curl -4 -fSL -H "User-Agent: Mozilla/5.0 (X11; Linux x86_64) DIKORA/1.1.0" --retry 3 --connect-timeout 20 --max-time 300 -o "$MODEL_FILE" "$HF_URL" || {
+            echo "::error title=Qwen Download Error::Failed to download official model from Hugging Face: $HF_URL"
+            exit 1
+          }
+          END_DL=$(date +%s)
+          echo "::notice title=Qwen Download::Finished in $((END_DL - START_DL))s."
+
+          echo "[2/7] Verifying exact file size..."
+          ACTUAL_SIZE=$(stat -c%s "$MODEL_FILE" || echo 0)
+          echo "Expected: $EXPECTED_SIZE bytes | Actual: $ACTUAL_SIZE bytes"
+          if [ "$ACTUAL_SIZE" -ne "$EXPECTED_SIZE" ]; then
+            echo "::error title=Qwen Size Error::File size mismatch: expected $EXPECTED_SIZE, got $ACTUAL_SIZE"
+            exit 1
+          fi
+          echo "::notice title=Qwen Size::Verified exact size $ACTUAL_SIZE bytes"
+
+          echo "[3/7] Verifying GGUF magic bytes (0x46554747)..."
+          MAGIC=$(head -c 4 "$MODEL_FILE")
+          if [ "$MAGIC" != "GGUF" ]; then
+            echo "::error title=Qwen Header Error::Invalid GGUF magic header: '$MAGIC'"
+            exit 1
+          fi
+          echo "::notice title=Qwen Header::Valid GGUF magic header '$MAGIC'"
+
+          echo "[4/7] Verifying SHA-256 checksum..."
+          echo "$EXPECTED_SHA256  $MODEL_FILE" | sha256sum -c - || {
+            echo "::error title=Qwen SHA Error::SHA-256 checksum mismatch"
+            exit 1
+          }
+          echo "::notice title=Qwen Integrity::SHA-256 verified successfully ($EXPECTED_SHA256)"
+
+          echo "[5/7] Building host llama-cli binary..."
+          BUILD_DIR="$RUNNER_TEMP/llama_host_build"
+          mkdir -p "$BUILD_DIR"
+          git clone --depth 1 --branch b4445 https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama_src"
+          cmake -B "$BUILD_DIR" -S "$RUNNER_TEMP/llama_src" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_COMMON=ON \
+            -DLLAMA_BUILD_EXAMPLES=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DGGML_NATIVE=OFF
+          cmake --build "$BUILD_DIR" --target llama-cli -j$(nproc)
+
+          LLAMA_CLI="$BUILD_DIR/bin/llama-cli"
+          if [ ! -x "$LLAMA_CLI" ]; then
+            LLAMA_CLI=$(find "$BUILD_DIR" -name "llama-cli" -type f -perm -100 | head -n 1)
+          fi
+          if [ -z "$LLAMA_CLI" ] || [ ! -x "$LLAMA_CLI" ]; then
+            echo "::error title=Qwen Build Error::Could not locate built llama-cli executable!"
+            exit 1
+          fi
+          echo "Host llama-cli built successfully at: $LLAMA_CLI"
+          export LD_LIBRARY_PATH="$BUILD_DIR/src:$BUILD_DIR/ggml/src:${LD_LIBRARY_PATH:-}"
+          "$LLAMA_CLI" --version || true
+          echo "::notice title=Qwen llama-cli::Built and tested successfully"
+
+          echo "[6/7] Executing REAL Russian inference queries..."
+
+          echo "## 🧠 Real Qwen2.5 Host Inference Results" >> $GITHUB_STEP_SUMMARY
+          echo "| # | Query | Generated Russian Tokens | Time (ms) |" >> $GITHUB_STEP_SUMMARY
+          echo "|---|---|---|---|" >> $GITHUB_STEP_SUMMARY
+
+          run_query() {
+            local label="$1"
+            local prompt="$2"
+            local context="${3:-}"
+            echo "----------------------------------------------------"
+            echo "Query $label: $prompt"
+            if [ -n "$context" ]; then
+              echo "Context: $context"
+            fi
+            echo "----------------------------------------------------"
+            local output_file="$MODEL_DIR/out_${label}.txt"
+            local raw_log="$MODEL_DIR/log_${label}.txt"
+            local full_prompt="Ты — бортовой ассистент DIKORA. Эксперт по снаряжению, рыбалке и охоте. Отвечай только по-русски, кратко и по делу."
+            if [ -n "$context" ]; then
+              full_prompt="${full_prompt} Контекст: ${context}."
+            fi
+            full_prompt="${full_prompt} Вопрос: ${prompt}"
+            START_INFER=$(date +%s%N)
+            set +e
+            "$LLAMA_CLI" \
+              -m "$MODEL_FILE" \
+              -p "$full_prompt" \
+              -n 64 \
+              -c 512 \
+              --threads 2 \
+              --temp 0.2 \
+              --top-p 0.9 \
+              --repeat-penalty 1.15 \
+              --repeat-last-n 64 \
+              --simple-io \
+              --no-display-prompt \
+              > "$output_file" 2> "$raw_log"
+            CLI_EXIT=$?
+            set -e
+            END_INFER=$(date +%s%N)
+            DIFF_MS=$(( (END_INFER - START_INFER) / 1000000 ))
+            echo "Inference duration: ${DIFF_MS} ms (Exit code: $CLI_EXIT)"
+
+            if [ "$CLI_EXIT" -ne 0 ]; then
+              local err_msg=$(tail -n 10 "$raw_log" | tr '\n' ' ' | cut -c 1-200)
+              echo "::error title=Qwen Inference Error Q$label::llama-cli failed ($CLI_EXIT): $err_msg"
+              cat "$raw_log"
+              exit "$CLI_EXIT"
+            fi
+
+            echo "=== Generated Output ==="
+            cat "$output_file"
+            echo ""
+
+            local clean_text=$(cat "$output_file" | tr '\n' ' ' | sed 's/|/\\|/g' | cut -c 1-200)
+            echo "| $label | $prompt | $clean_text | ${DIFF_MS} ms |" >> $GITHUB_STEP_SUMMARY
+            echo "::notice title=Qwen Output Q$label::Generated (${DIFF_MS} ms): $clean_text"
+
+            if ! python3 -c "import sys; text = open(sys.argv[1], encoding='utf-8', errors='ignore').read(); sys.exit(0 if any('а' <= c.lower() <= 'я' or c.lower() == 'ё' for c in text) else 1)" "$output_file"; then
+              local out_preview=$(cat "$output_file" | tr '\n' ' ' | cut -c 1-150)
+              echo "::error title=Qwen Output Error Q$label::Generated text contains no Russian letters: $out_preview"
+              cat "$raw_log"
+              exit 1
+            fi
+            echo "Query $label successfully generated Russian response."
+          }
+
+          run_query "1" "Объясни по-русски три отличия спиннинга от поплавочной удочки." "Снаряжение: спиннинг для активной проводки хищника, поплавочная снасть для статичной ловли мирной рыбы с сигнализатором поклевки"
+          run_query "2" "Я ловлю щуку осенью. Какие приманки можно рассмотреть?" "Рыбалка на щуку осенью: глубоководные воблеры, джиг с крупным силиконом, тяжелые колебалки, обязателен стальной или титановый поводок"
+          run_query "3" "Составь чек-лист для трёхдневной рыбалки." "Базовое снаряжение: двухслойная палатка, спальник по сезону, газовая горелка, котелок, фильтр для воды, аптечка, фонарь, снасти"
+          run_query "4" "Какие меры безопасности важны на зимней рыбалке?" "Безопасность на льду: безопасный монолитный лед от 7-10 см, пешня для проверки льда, спасалки на шее, спасательный жилет, не выходить в темноте"
+          run_query "5" "А на что её ловить?" "Предыдущая тема диалога: осенняя ловля щуки на спиннинг"
+
+          echo "[7/7] Strict cleanup: deleting model and temporary build files..."
+          rm -rf "$MODEL_DIR" "$BUILD_DIR" "$RUNNER_TEMP/llama_src"
+          echo "::notice title=Qwen Cleanup::All model weights and temporary host build files removed"
+          echo "=== Real Qwen Host Inference Verification Completed Successfully and Cleaned Up ==="
+
+      - name: Upload Test and Lint Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dikora-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          retention-days: 14
+
+      - name: Validate Final Pipeline Exit Code
+        run: |
+          if [ "$BUILD_EXIT_CODE" -ne 0 ]; then
+            echo "::error title=Pipeline Failure::Build or tests completed with exit code $BUILD_EXIT_CODE"
+            exit "$BUILD_EXIT_CODE"
+          fi
+          echo "Pipeline finished successfully!"

@@ -1,0 +1,199 @@
+package ru.dikora.app.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import ru.dikora.app.data.PlaceEntry
+import ru.dikora.app.data.PlaceCoordinates
+import ru.dikora.app.data.map.*
+import java.util.UUID
+import java.util.Locale
+
+@Composable
+fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember(context) { RouteStore(context) }
+    val scope = rememberCoroutineScope()
+    var routes by remember { mutableStateOf<List<SavedRoute>?>(null) }
+    var draft by remember { mutableStateOf<SavedRoute?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<SavedRoute?>(null) }
+    var placeQuery by remember { mutableStateOf("") }
+    var exportMessage by remember { mutableStateOf<String?>(null) }
+    val exportPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val bytes = store.exportSnapshot().getOrThrow().toString().toByteArray(Charsets.UTF_8)
+                        require(bytes.size <= 4 * 1024 * 1024) { "Снимок превышает лимит импорта 4 МБ" }
+                        val output = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                        output.use { it.write(bytes); it.flush() }
+                    }
+                    exportMessage = "Файл маршрутов записан"
+                    error = null
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { error = e.message ?: "Ошибка экспорта"; exportMessage = null }
+                finally { busy = false }
+            }
+        }
+    }
+    var importSnapshot by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var importPreview by remember { mutableStateOf<RouteImportPreview?>(null) }
+    val importPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                try {
+                    val snapshot = withContext(Dispatchers.IO) {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                require(out.size() + n <= 4 * 1024 * 1024) { "Файл слишком большой" }
+                                out.write(buffer, 0, n)
+                            }
+                            out.toByteArray()
+                        } ?: throw IllegalStateException("Не удалось открыть файл")
+                        val decoded = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+                        val root = org.json.JSONObject(decoded)
+                        root.optJSONObject("routeStudioSnapshot") ?: root
+                    }
+                    importPreview = withContext(Dispatchers.IO) { store.previewImport(snapshot).getOrThrow() }
+                    importSnapshot = snapshot
+                    error = null
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { error = e.message ?: "Ошибка импорта" }
+                finally { busy = false }
+            }
+        }
+    }
+    LaunchedEffect(store) {
+        withContext(Dispatchers.IO) { store.load() }.fold({ routes = it }, { error = it.message ?: "Ошибка чтения" })
+    }
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Маршруты") }, text = {
+        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            exportMessage?.let { Text(it) }
+            val current = draft
+            if (current == null) {
+                if (routes == null && error == null) CircularProgressIndicator()
+                routes.orEmpty().forEach { route ->
+                    Row {
+                        TextButton(onClick = { draft = route; error = null }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(route.title) }
+                        TextButton(onClick = { pendingDelete = route }, enabled = !busy) { Text("Удалить") }
+                    }
+                }
+                OutlinedButton(onClick = { exportMessage = null; exportPicker.launch("dikora-routes.json") }, enabled = !busy && routes != null) { Text("Экспорт JSON маршрутов") }
+                OutlinedButton(onClick = { importPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !busy && routes != null) { Text("Проверить JSON маршрутов") }
+                Button(onClick = { draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList()) }, enabled = routes != null && !busy) { Text("Новый маршрут") }
+            } else {
+                OutlinedTextField(current.title, { draft = current.copy(title = it) }, label = { Text("Название") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                Row { Checkbox(current.returnToStart, { draft = current.copy(returnToStart = it) }, enabled = !busy); Text("Вернуться к старту", Modifier.padding(top = 12.dp)) }
+                val geometry = current.geometry()
+                Text(geometry.completeMeters?.let { String.format(Locale.ROOT, "%.2f км по прямой", it / 1000) } ?: "Полная длина пока неизвестна")
+                RoutePreview(current)
+                current.stops.forEachIndexed { index, stop ->
+                    Text("${index + 1}. ${stop.title}")
+                    Row {
+                        TextButton(enabled = !busy && index > 0, onClick = { draft = current.copy(stops = current.stops.toMutableList().apply { add(index-1, removeAt(index)) }) }) { Text("Выше") }
+                        TextButton(enabled = !busy && index < current.stops.lastIndex, onClick = { draft = current.copy(stops = current.stops.toMutableList().apply { add(index+1, removeAt(index)) }) }) { Text("Ниже") }
+                        TextButton(enabled = !busy, onClick = { draft = current.copy(stops = current.stops.filterNot { it.id == stop.id }) }) { Text("Убрать") }
+                    }
+                }
+                Text("Добавить сохранённое место")
+                OutlinedTextField(placeQuery, { placeQuery = it }, label = { Text("Поиск места") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                places.filter { it.name.contains(placeQuery.trim(), ignoreCase = true) }.take(50).forEach { place ->
+                    TextButton(enabled = !busy && current.stops.size < 500, onClick = {
+                        val lat = place.latitude
+                        val lon = place.longitude
+                        val point = if (lat != null && lon != null) PlaceCoordinates(lat,lon) else null
+                        draft = current.copy(stops = current.stops + RouteStop(UUID.randomUUID().toString(), place.name, point))
+                    }) { Text(place.name) }
+                }
+            }
+        }
+    }, confirmButton = {
+        val current = draft
+        if (current != null) Button(enabled = !busy && current.title.isNotBlank() && current.stops.size >= 2, onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) { store.save(current).getOrThrow(); store.load().getOrThrow() }
+                    routes = result; draft = null; error = null
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { error = e.message ?: "Ошибка сохранения" }
+                finally { busy = false }
+            }
+        }) { Text("Сохранить") }
+    }, dismissButton = { TextButton(enabled = !busy, onClick = { if (draft != null) draft = null else onDismiss() }) { Text(if (draft != null) "Отмена" else "Закрыть") } })
+    importPreview?.let { preview ->
+        AlertDialog(onDismissRequest = { if (!busy) { importPreview = null; importSnapshot = null } },
+            title = { Text("Предварительный анализ") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Новые: ${preview.newRoutes}")
+                Text("Идентичные: ${preview.identicalRoutes}")
+                Text("Конфликты маршрутов: ${preview.conflictingRouteIds.size}")
+                Text("Отсутствующие маршруты связей: ${preview.danglingPlanIds.size}")
+                Text("Конфликты связей: ${preview.conflictingPlanIds.size}")
+                Text("До подтверждения локальные данные не изменены.")
+                if ((importSnapshot?.getJSONObject("planLinks")?.length() ?: 0) > 0) Text("Импорт связей экспедиций пока недоступен. Этот файл можно только проверить.")
+            } },
+            confirmButton = {
+                val snapshot = importSnapshot
+                val canImport = snapshot != null && snapshot.getJSONObject("planLinks").length() == 0 &&
+                    preview.conflictingRouteIds.isEmpty() && preview.danglingPlanIds.isEmpty() &&
+                    preview.conflictingPlanIds.isEmpty() && preview.newRoutes > 0
+                Button(enabled = !busy && canImport, onClick = {
+                    val selected = snapshot ?: return@Button
+                    busy = true
+                    scope.launch {
+                        try {
+                            routes = withContext(Dispatchers.IO) {
+                                store.mergeImport(selected, emptySet()).getOrThrow()
+                                store.load().getOrThrow()
+                            }
+                            importPreview = null; importSnapshot = null; error = null
+                            exportMessage = "Маршруты импортированы"
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: Exception) { error = e.message ?: "Ошибка импорта"; importPreview = null; importSnapshot = null }
+                        finally { busy = false }
+                    }
+                }) { Text("Добавить маршруты") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { importPreview = null; importSnapshot = null }) { Text("Закрыть") } })
+    }
+    pendingDelete?.let { route ->
+        AlertDialog(onDismissRequest = { if (!busy) pendingDelete = null }, title = { Text("Удалить маршрут?") },
+            text = { Text(route.title + " · сохранённые места MAP не удаляются.") },
+            confirmButton = { TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        routes = withContext(Dispatchers.IO) { store.delete(route.id).getOrThrow(); store.load().getOrThrow() }
+                        pendingDelete = null; error = null
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { error = e.message ?: "Ошибка удаления"; pendingDelete = null }
+                    finally { busy = false }
+                }
+            }) { Text("Удалить") } },
+            dismissButton = { TextButton(enabled = !busy, onClick = { pendingDelete = null }) { Text("Отмена") } })
+    }
+}

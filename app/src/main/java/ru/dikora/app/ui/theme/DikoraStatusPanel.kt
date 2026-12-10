@@ -1,0 +1,50 @@
+package ru.dikora.app.ui.theme
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+
+enum class DikoraStatusTone { POSITIVE, ATTENTION, NEUTRAL, ERROR }
+
+@Composable
+fun DikoraStatusPanel(title: String, subtitle: String, tone: DikoraStatusTone, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val (background, foreground) = when (tone) {
+        DikoraStatusTone.POSITIVE -> colors.primaryContainer to colors.onPrimaryContainer
+        DikoraStatusTone.ATTENTION -> colors.tertiaryContainer to colors.onTertiaryContainer
+        DikoraStatusTone.NEUTRAL -> colors.surfaceVariant to colors.onSurfaceVariant
+        DikoraStatusTone.ERROR -> colors.errorContainer to colors.onErrorContainer
+    }
+    val icon = when (tone) {
+        DikoraStatusTone.POSITIVE -> Icons.Filled.CheckCircle
+        DikoraStatusTone.ATTENTION -> Icons.Filled.Warning
+        DikoraStatusTone.NEUTRAL -> Icons.Filled.Info
+        DikoraStatusTone.ERROR -> Icons.Filled.Error
+    }
+    val statusLabel = when (tone) {
+        DikoraStatusTone.POSITIVE -> "Готово"
+        DikoraStatusTone.ATTENTION -> "Требует внимания"
+        DikoraStatusTone.NEUTRAL -> "Информация"
+        DikoraStatusTone.ERROR -> "Ошибка"
+    }
+    val largeText = LocalDensity.current.fontScale >= 1.3f
+    Surface(modifier = modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, color = background, contentColor = foreground) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(icon, contentDescription = statusLabel, modifier = Modifier.size(if (largeText) 28.dp else 24.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
