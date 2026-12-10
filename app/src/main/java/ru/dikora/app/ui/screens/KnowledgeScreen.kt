@@ -160,7 +160,7 @@ fun KnowledgeScreen(
     var loadError by remember(repository) { mutableStateOf<String?>(null) }
     var selectedArticleId by rememberSaveable { mutableStateOf<String?>(null) }
     var initialArticleNotice by remember { mutableStateOf<String?>(null) }
-    var articleTrail by remember { mutableStateOf<List<String>>(emptyList()) }
+    var articleTrail by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var articleNavigationInProgress by remember { mutableStateOf(false) }
     var selectedSection by rememberSaveable { mutableStateOf<KnowledgeBrowseSection?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -432,7 +432,7 @@ fun KnowledgeScreen(
         if (loadError != null) return@LaunchedEffect
         val entry = loadedEntries.firstOrNull { it.article.id == target }
         if (entry == null) {
-            initialArticleNotice = "Материал KNOWLEDGE больше недоступен. Сохранённый ID не изменён."
+            initialArticleNotice = "Материал энциклопедии больше недоступен. Сохранённый ID не изменён."
             onInitialArticleConsumed()
             return@LaunchedEffect
         }
@@ -527,8 +527,8 @@ fun KnowledgeScreen(
             title = when {
                 selectedEntry != null -> selectedEntry.article.category.label
                 selectedCollection != null -> selectedCollection.name
-                selectedSection != null -> selectedSection?.title ?: "DIKORA KNOWLEDGE"
-                else -> "DIKORA KNOWLEDGE"
+                selectedSection != null -> selectedSection?.title ?: "Энциклопедия"
+                else -> "Энциклопедия"
             },
             subtitle = when {
                 selectedEntry != null -> "Справочная карточка · офлайн"
