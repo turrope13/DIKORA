@@ -24,8 +24,7 @@ fun calculateJournalStatistics(
 ): JournalStatistics {
     val uniqueOutings = outings.distinctBy { it.id }
     val ids = uniqueOutings.mapTo(hashSetOf()) { it.id }
-    val results = events.filter { it.outingId in ids && it.type == JournalEventType.FISHING_RESULT }
-        .distinctBy { it.id }
+    val results = selectedFishingResults(events, ids)
     val species = results.filter { !it.fishSpecies.isNullOrBlank() }
         .groupBy { it.fishSpecies.orEmpty().trim().lowercase(Locale.ROOT).replace('ё', 'е') }
         .map { (_, entries) ->
