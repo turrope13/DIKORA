@@ -47,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -620,7 +621,7 @@ private fun AiProviderSettingsDialog(
                 )
                 val context = androidx.compose.ui.platform.LocalContext.current
                 val scope = rememberCoroutineScope()
-                var modelRefreshTrigger by remember { mutableStateOf(0) }
+                var modelRefreshTrigger by remember { mutableIntStateOf(0) }
                 val modelState = remember(modelRefreshTrigger) {
                     ru.dikora.app.data.ai.AiModelManager(context).getModelState(ru.dikora.app.data.ai.AiModelRegistry.QWEN_2_5_0_5B)
                 }
@@ -629,8 +630,8 @@ private fun AiProviderSettingsDialog(
                 var showVisionReport by remember { mutableStateOf(false) }
                 var isDownloading by remember { mutableStateOf(false) }
                 var downloadPercent by remember { mutableIntStateOf(0) }
-                var downloadBytesDownloaded by remember { mutableStateOf(0L) }
-                var downloadSpeedBytesPerSec by remember { mutableStateOf(0L) }
+                var downloadBytesDownloaded by remember { mutableLongStateOf(0L) }
+                var downloadSpeedBytesPerSec by remember { mutableLongStateOf(0L) }
                 val downloadMgr = remember { ru.dikora.app.data.ai.AiModelDownloadManager(ru.dikora.app.data.ai.AiModelManager(context)) }
                 var downloadJob by remember { mutableStateOf<Job?>(null) }
                 var diagnosticReport by remember { mutableStateOf<ru.dikora.app.data.ai.QwenDiagnosticReport?>(null) }
