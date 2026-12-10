@@ -834,6 +834,43 @@ private fun PlannerPlanDetailsDialog(
                 Text("Только ручные записи WEATHER с тем же MAP ID и внутри интервала плана. Прогноз не подключён.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val planEnd = plan.startsAt + plan.durationMinutes.toLong() * 60_000L
                 val weatherRows = if (plan.placeId == null) emptyList() else weatherObservations.filter { it.mapPlaceId == plan.placeId && it.observedAt in plan.startsAt..planEnd }.sortedBy(WeatherObservation::observedAt)
+                val expedition = ru.dikora.app.data.core.reviewExpedition(
+                    ru.dikora.app.data.core.ExpeditionReviewInput(
+                        destinationSelected = plan.placeId != null,
+                        destinationResolved = place != null && places.count { it.id == plan.placeId } == 1,
+                        coordinatesValid = place?.latitude?.let { lat -> place.longitude?.let { lon -> lat in -90.0..90.0 && lon in -180.0..180.0 } } == true,
+                        checklistTotal = plan.checklist.size,
+                        checklistDone = plan.checklist.count { it.isCompleted },
+                        equipmentConfigured = plan.gearKitIds.isNotEmpty() || selectedGearIdsForProgress.isNotEmpty(),
+                        equipmentReady = progress?.let { it.selectedGear > 0 && it.packedGear == it.selectedGear && it.checkedGear == it.selectedGear },
+                        safetyLinked = if (safetyLoadError != null) null else linkedSafetyPlans?.isNotEmpty(),
+                        weatherRecorded = if (weatherLoading || weatherLoadError != null) null else weatherRows.isNotEmpty()
+                    )
+                )
+                Card(shape = DikoraTokens.cardRadius, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("ЦЕНТР ЭКСПЕДИЦИИ", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("Заполнено разделов: ${expedition.readyCount} из ${expedition.areas.size}", style = MaterialTheme.typography.bodyMedium)
+                        expedition.areas.forEach { (area, state) ->
+                            val label = when (area) {
+                                ru.dikora.app.data.core.ExpeditionArea.DESTINATION -> "Место"
+                                ru.dikora.app.data.core.ExpeditionArea.COORDINATES -> "Координаты"
+                                ru.dikora.app.data.core.ExpeditionArea.CHECKLIST -> "Задачи"
+                                ru.dikora.app.data.core.ExpeditionArea.EQUIPMENT -> "Снаряжение"
+                                ru.dikora.app.data.core.ExpeditionArea.SAFETY -> "Связь с SAFETY"
+                                ru.dikora.app.data.core.ExpeditionArea.WEATHER -> "Погодные записи"
+                            }
+                            val status = when (state) {
+                                ru.dikora.app.data.core.ReviewState.READY -> "Заполнено"
+                                ru.dikora.app.data.core.ReviewState.ACTION_NEEDED -> "Требует внимания"
+                                ru.dikora.app.data.core.ReviewState.UNKNOWN -> "Нет подтверждения"
+                                ru.dikora.app.data.core.ReviewState.NOT_CONFIGURED -> "Не задано"
+                            }
+                            PlannerDetailLine(label, status)
+                        }
+                        Text("Это обзор заполненности данных, а не разрешение на выезд или оценка безопасности.", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
                 if (weatherLoadError != null) Text("Не удалось прочитать погодный дневник: $weatherLoadError", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 else if (weatherLoading) Text("Загружаем погодный дневник…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (weatherRows.isEmpty()) Text("Для выбранного места и периода погодных наблюдений нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
