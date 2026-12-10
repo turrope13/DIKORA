@@ -61,6 +61,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -137,7 +138,7 @@ fun WeatherScreen(
     val snackbar = remember { SnackbarHostState() }
     var snapshot by remember(repository) { mutableStateOf<WeatherSnapshot?>(null) }
     var loadError by remember(repository) { mutableStateOf<String?>(null) }
-    var retry by remember { mutableStateOf(0) }
+    var retry by remember { mutableIntStateOf(0) }
     var selectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedSection by rememberSaveable { mutableStateOf(WeatherSection.NOW) }
     var search by rememberSaveable { mutableStateOf("") }
