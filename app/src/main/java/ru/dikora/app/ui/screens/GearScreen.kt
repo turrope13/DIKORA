@@ -865,10 +865,10 @@ private fun GearItemEditorDialog(
     var notes by rememberSaveable(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
     var purchasedAt by rememberSaveable(initial?.id) { mutableStateOf(initial?.purchasedAt) }
     var showPurchaseDate by rememberSaveable { mutableStateOf(false) }
-    var photoUri by remember(initial?.id) { mutableStateOf<Uri?>(null) }
+    var photoUri by rememberSaveable(initial?.id) { mutableStateOf<Uri?>(null) }
     var photoRemoved by rememberSaveable(initial?.id) { mutableStateOf(false) }
     var selectedKitIds by rememberSaveable(initial?.id, stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(initialKitIds) }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { photoUri = uri; photoRemoved = false }
     }
     val availableCategories = GearCategory.entries.filter { it.isAvailableFor(direction) }
@@ -942,7 +942,7 @@ private fun GearItemEditorDialog(
                     Modifier.fillMaxWidth().height(160.dp)
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { photoPicker.launch("image/*") }) { Icon(Icons.Rounded.Image, null); Text(if (photoUri == null) "Выбрать фото" else "Заменить выбранное фото") }
+                    TextButton(onClick = { photoPicker.launch(arrayOf("image/*")) }) { Icon(Icons.Rounded.Image, null); Text(if (photoUri == null) "Выбрать фото" else "Заменить выбранное фото") }
                     if (initial?.photoFileName != null || photoUri != null) TextButton(onClick = { photoUri = null; photoRemoved = true }) { Text("Убрать") }
                 }
                 photoUri?.let { Text("Фото выбрано; оно будет скопировано в закрытое хранилище при сохранении.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
