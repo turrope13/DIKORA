@@ -69,13 +69,14 @@ class WeatherRepository(
         snapshot.copy(locations = snapshot.locations.filterNot { it.id == id }, forecasts = snapshot.forecasts.filterNot { it.locationId == id })
     }
 
-    fun saveObservation(draft: WeatherObservation): WeatherWriteResult {
-        val oldPhoto = (storage.load() as? WeatherLoadResult.Success)?.observations?.singleOrNull { it.id == draft.id }?.photoFileName
+    fun saveObservation(draft: WeatherObservation): WeatherWriteResult = synchronized(PHOTO_MUTATION_LOCK) {
+        var oldPhoto: String? = null
         val result = storage.update { snapshot ->
             val now = System.currentTimeMillis()
             val previousMatches = snapshot.observations.filter { it.id == draft.id }
             require(previousMatches.size <= 1) { "ID погодной записи неоднозначен." }
             val previous = previousMatches.singleOrNull()
+            oldPhoto = previous?.photoFileName
             val saved = draft.copy(
                 id = previous?.id ?: draft.id.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString(),
                 locationName = draft.locationName.trim(),
@@ -90,19 +91,26 @@ class WeatherRepository(
             } else snapshot.locations
             snapshot.copy(locations = locations, observations = updated.sortedByDescending(WeatherObservation::observedAt))
         }
-        if (result is WeatherWriteResult.Updated && oldPhoto != null && oldPhoto != draft.photoFileName) photoStore.delete(oldPhoto)
-        return result
+        if (result is WeatherWriteResult.Updated) {
+            oldPhoto?.takeIf { old -> result.snapshot.observations.none { it.photoFileName == old } }
+                ?.let(::discardPhoto)
+        }
+        result
     }
 
-    fun deleteObservation(id: String): WeatherWriteResult {
-        val before = (storage.load() as? WeatherLoadResult.Success)?.observations?.singleOrNull { it.id == id }
-            ?: return WeatherWriteResult.Failure("Погодная запись не найдена или хранилище недоступно.")
+    fun deleteObservation(id: String): WeatherWriteResult = synchronized(PHOTO_MUTATION_LOCK) {
+        var removedPhoto: String? = null
         val result = storage.update { snapshot ->
-            require(snapshot.observations.count { it.id == id } == 1) { "Удаление отклонено: ID записи неоднозначен." }
+            val matches = snapshot.observations.filter { it.id == id }
+            require(matches.size == 1) { "Удаление отклонено: запись отсутствует или ID неоднозначен." }
+            removedPhoto = matches.single().photoFileName
             snapshot.copy(observations = snapshot.observations.filterNot { it.id == id })
         }
-        if (result is WeatherWriteResult.Updated) before.photoFileName?.let(photoStore::delete)
-        return result
+        if (result is WeatherWriteResult.Updated) {
+            removedPhoto?.takeIf { old -> result.snapshot.observations.none { it.photoFileName == old } }
+                ?.let(::discardPhoto)
+        }
+        result
     }
 
     fun setObservationFavorite(id: String, favorite: Boolean): WeatherWriteResult = storage.update { snapshot ->
@@ -112,34 +120,57 @@ class WeatherRepository(
 
     fun copyPhoto(uri: Uri): Result<String> = runCatching { photoStore.copyFrom(uri) }
     fun photoFile(name: String): File = photoStore.file(name)
-    fun discardPhoto(name: String): Boolean {
-        val references = (storage.load() as? WeatherLoadResult.Success)?.observations.orEmpty().any { it.photoFileName == name }
-        return if (references) false else photoStore.delete(name)
+    fun discardPhoto(name: String): Boolean = synchronized(PHOTO_MUTATION_LOCK) {
+        val snapshot = storage.load() as? WeatherLoadResult.Success ?: return@synchronized false
+        if (snapshot.observations.any { it.photoFileName == name }) false else photoStore.delete(name)
+    }
+
+    private companion object {
+        // All repository instances serialize metadata changes that can add/remove photo references.
+        val PHOTO_MUTATION_LOCK = Any()
     }
 
     fun cachedForecast(locationId: String): WeatherForecast? =
         (storage.load() as? WeatherLoadResult.Success)?.forecasts?.singleOrNull { it.locationId == locationId }
 
-    fun saveForecast(forecast: WeatherForecast): WeatherWriteResult = storage.update { snapshot ->
-        require(snapshot.locations.any { it.id == forecast.locationId }) { "Нельзя сохранить прогноз для невыбранного места." }
+    fun saveForecast(forecast: WeatherForecast): WeatherWriteResult = saveForecastForLocation(forecast, null)
+
+    private fun saveForecastForLocation(forecast: WeatherForecast, requested: WeatherLocation?): WeatherWriteResult = storage.update { snapshot ->
+        val location = snapshot.locations.singleOrNull { it.id == forecast.locationId }
+            ?: error("Нельзя сохранить прогноз для невыбранного места.")
+        require(requested == null || sameForecastLocation(location, requested)) { "Место изменилось во время запроса прогноза." }
+        val previous = snapshot.forecasts.singleOrNull { it.locationId == forecast.locationId }
+        require(previous == null || previous.fetchedAt <= forecast.fetchedAt) { "Более свежий прогноз уже сохранён." }
         val updated = snapshot.forecasts.filterNot { it.locationId == forecast.locationId } + forecast
         snapshot.copy(forecasts = updated.sortedByDescending(WeatherForecast::fetchedAt))
     }
 
+    private fun sameForecastLocation(left: WeatherLocation, right: WeatherLocation): Boolean =
+        left.id == right.id && left.mapPlaceId == right.mapPlaceId &&
+            left.latitude == right.latitude && left.longitude == right.longitude &&
+            (left.latitude != null || left.name == right.name)
+
+    private fun cachedForRequest(requested: WeatherLocation): WeatherForecast? {
+        val snapshot = storage.load() as? WeatherLoadResult.Success ?: return null
+        val location = snapshot.locations.singleOrNull { it.id == requested.id } ?: return null
+        if (!sameForecastLocation(location, requested)) return null
+        return snapshot.forecasts.singleOrNull { it.locationId == requested.id }
+    }
+
     suspend fun fetchForecast(location: WeatherLocation): WeatherForecastResult = try {
         when (val result = forecastProvider.fetch(location)) {
-            is WeatherForecastResult.Available -> when (val saved = saveForecast(result.forecast)) {
+            is WeatherForecastResult.Available -> when (val saved = saveForecastForLocation(result.forecast, location)) {
                 is WeatherWriteResult.Updated -> result
                 is WeatherWriteResult.Failure -> WeatherForecastResult.Failure("Прогноз получен, но его локальное сохранение не подтверждено: ${saved.message}")
             }
-            WeatherForecastResult.NotConfigured -> cachedForecast(location.id)?.let { WeatherForecastResult.Available(it) } ?: result
-            is WeatherForecastResult.Unavailable -> cachedForecast(location.id)?.let { WeatherForecastResult.Available(it) } ?: result
-            is WeatherForecastResult.Failure -> cachedForecast(location.id)?.let { WeatherForecastResult.Available(it) } ?: result
+            WeatherForecastResult.NotConfigured -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it) } ?: result
+            is WeatherForecastResult.Unavailable -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it) } ?: result
+            is WeatherForecastResult.Failure -> cachedForRequest(location)?.let { WeatherForecastResult.Available(it) } ?: result
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (error: Exception) {
-        cachedForecast(location.id)?.let { WeatherForecastResult.Available(it) }
+        cachedForRequest(location)?.let { WeatherForecastResult.Available(it) }
             ?: WeatherForecastResult.Failure(error.message ?: "Не удалось получить прогноз.")
     }
 
