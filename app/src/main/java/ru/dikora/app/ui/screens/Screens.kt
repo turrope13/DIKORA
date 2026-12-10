@@ -333,7 +333,16 @@ fun HomeScreen(
         plan.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) &&
             Instant.ofEpochMilli(plan.startsAt).atZone(ZoneId.systemDefault()).toLocalDate() == localToday
     }.sortedBy { it.startsAt }
-    val now = System.currentTimeMillis()
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(15_000L)
+        }
+    }
+    val overduePlans = (safetyResult as? SafetyLoadResult.Success)?.snapshot?.let {
+        ru.dikora.app.data.safety.overdueSafetyPlans(it, now)
+    }
     val openOuting = outings.firstOrNull { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED }
     val upcomingPlan = plans.asSequence()
         .filter { it.startsAt >= now && it.status in setOf(PlannerStatus.DRAFT, PlannerStatus.PLANNED, PlannerStatus.PREPARING) }
@@ -384,6 +393,26 @@ fun HomeScreen(
                     DikoraNatureMark(Modifier.size(width = 92.dp, height = 60.dp), Color.White)
                     Text("DIKORA", style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp), fontWeight = FontWeight.Bold, color = Color.White)
                     Text("Природа России рядом", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionHeading("Оперативная сводка")
+                    if (safetyResult is SafetyLoadResult.Failure) {
+                        FeatureRow("SAFETY недоступен", "Не удалось проверить контрольное время", Icons.Rounded.Security, onOpenSafety)
+                    } else if (overduePlans != null && overduePlans.isNotEmpty()) {
+                        FeatureRow("Проверь возвращение", "Контрольное время наступило: ${overduePlans.size}", Icons.Rounded.Security, onOpenSafety)
+                    }
+                    if (openOuting != null && journalFlowError == null) {
+                        FeatureRow("Активный выезд", openOuting.title, Icons.Rounded.History) { onOpenOuting(openOuting.id) }
+                    }
+                    if (plannerResult is PlannerLoadResult.Success && gearResult is GearLoadResult.Success && prepResult is PlannerGearPreparationLoadResult.Success && incompletePreparationPlans.isNotEmpty()) {
+                        FeatureRow("Подготовка не завершена", "Планов: ${incompletePreparationPlans.size}", Icons.Rounded.CalendarMonth) { onOpenPlan(incompletePreparationPlans.first().id) }
+                    }
+                    FeatureRow("Полевой режим", "Открыть инструменты выезда", Icons.Rounded.Explore) { onOpenFieldMode(fieldPlanId, openOuting?.id) }
                 }
             }
         }
