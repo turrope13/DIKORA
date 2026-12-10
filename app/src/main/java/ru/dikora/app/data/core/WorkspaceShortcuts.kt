@@ -22,3 +22,11 @@ class WorkspaceShortcutStore(context: Context) {
         return prefs.edit().putString("shortcuts", values.joinToString(",") { it.name }).commit()
     }
 }
+
+enum class WorkspacePreset(val label: String, val shortcuts: List<WorkspaceShortcut>) {
+    GENERAL("Универсальный", defaultWorkspaceShortcuts),
+    FISHING("Рыбалка", listOf(WorkspaceShortcut.MAP, WorkspaceShortcut.WEATHER, WorkspaceShortcut.GEAR, WorkspaceShortcut.FIELD, WorkspaceShortcut.PLANNER, WorkspaceShortcut.KNOWLEDGE)),
+    HUNTING("Охота", listOf(WorkspaceShortcut.SAFETY, WorkspaceShortcut.MAP, WorkspaceShortcut.GEAR, WorkspaceShortcut.WEATHER, WorkspaceShortcut.FIELD, WorkspaceShortcut.KNOWLEDGE)),
+    TRAVEL("Путешествие", listOf(WorkspaceShortcut.MAP, WorkspaceShortcut.PLANNER, WorkspaceShortcut.OFFLINE, WorkspaceShortcut.WEATHER, WorkspaceShortcut.SAFETY)),
+    EXPEDITION("Экспедиция", listOf(WorkspaceShortcut.PLANNER, WorkspaceShortcut.FIELD, WorkspaceShortcut.SAFETY, WorkspaceShortcut.GEAR, WorkspaceShortcut.OFFLINE, WorkspaceShortcut.MAP))
+}
