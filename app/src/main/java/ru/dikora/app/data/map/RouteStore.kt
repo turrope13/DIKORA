@@ -93,6 +93,25 @@ class RouteStore(context: Context) {
         }
     }
 
+    /** Additive import only. Rechecks conflicts under the same lock as the write. */
+    fun mergeImport(snapshot: JSONObject, existingPlanIds: Set<String>): Result<RouteImportPreview> = synchronized(lock) {
+        runCatching {
+            val stable = JSONObject(snapshot.toString())
+            val preview = previewImport(stable).getOrThrow()
+            require(preview.conflictingRouteIds.isEmpty() && preview.danglingPlanIds.isEmpty() &&
+                preview.conflictingPlanIds.isEmpty()) { "Импорт содержит конфликты" }
+            val links = stable.getJSONObject("planLinks")
+            require(links.keys().asSequence().all { it in existingPlanIds }) { "Экспедиция не найдена" }
+            val local = read()
+            val ids = local.mapTo(hashSetOf()) { it.id }
+            val incoming = decodeLibrary(stable.getJSONObject("library"))
+            val editor = prefs.edit().putString("routes", encodeLibrary(local + incoming.filter { it.id !in ids }))
+            links.keys().forEach { planId -> editor.putString("plan_route:" + planId, links.get(planId) as String) }
+            check(editor.commit()) { "Запись импорта на диск не подтверждена" }
+            preview
+        }
+    }
+
     private fun read(): List<SavedRoute> {
         val raw = prefs.getString("routes", null) ?: return emptyList()
         return decodeLibrary(JSONObject(raw))
@@ -124,7 +143,7 @@ class RouteStore(context: Context) {
         require(route.stops.all { stop -> stop.coordinates?.let { OfflineGeodesy.leg(it,it) != null } ?: true })
     }
 
-    private fun write(routes: List<SavedRoute>) {
+    private fun encodeLibrary(routes: List<SavedRoute>): String {
         val array = JSONArray()
         routes.forEach { route ->
             val stops = JSONArray()
@@ -136,8 +155,11 @@ class RouteStore(context: Context) {
             array.put(JSONObject().put("id",route.id).put("title",route.title)
                 .put("returnToStart",route.returnToStart).put("stops",stops))
         }
-        val raw = JSONObject().put("version",1).put("routes",array).toString()
-        check(prefs.edit().putString("routes",raw).commit()) { "Запись маршрутов на диск не подтверждена" }
+        return JSONObject().put("version",1).put("routes",array).toString()
+    }
+
+    private fun write(routes: List<SavedRoute>) {
+        check(prefs.edit().putString("routes",encodeLibrary(routes)).commit()) { "Запись маршрутов на диск не подтверждена" }
     }
 
     private companion object { val lock = Any() }
