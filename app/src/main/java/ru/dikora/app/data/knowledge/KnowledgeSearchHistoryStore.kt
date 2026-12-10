@@ -12,10 +12,10 @@ internal class KnowledgeSearchHistoryStore(context: Context) {
     fun load(): Result<List<String>> = synchronized(STORE_LOCK) { loadUnsafe() }
 
     fun remember(query: String): Result<List<String>> = synchronized(STORE_LOCK) {
-        val normalized = query.trim().replace(Regex("\\s+"), " ")
+        val normalized = query.trim().replace(Regex("[\\s\\p{Z}]+"), " ")
         if (normalized.isBlank()) return@synchronized loadUnsafe()
         val existing = loadUnsafe().getOrElse { return@synchronized Result.failure(it) }
-        val updated = (listOf(normalized) + existing.filterNot { it.equals(normalized, ignoreCase = true) })
+        val updated = (listOf(normalized) + existing.filterNot { it.lowercase(Locale.ROOT) == normalized.lowercase(Locale.ROOT) })
             .take(MAX_QUERIES)
         writeAndConfirm(updated)
     }

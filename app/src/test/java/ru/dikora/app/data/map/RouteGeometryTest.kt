@@ -21,6 +21,13 @@ class RouteGeometryTest {
     @Test fun duplicateIdentityIsAmbiguous() {
         assertNull(calculateRouteGeometry(listOf(a,b,a)).completeMeters)
     }
+    @Test fun invalidCoordinatesAndRepeatedIdsDoNotBridgeSegments() {
+        val invalid = RouteStop("bad", "Invalid", PlaceCoordinates(Double.NaN, 0.0))
+        val route = calculateRouteGeometry(listOf(a, invalid, b, a))
+        assertEquals(listOf("a", "bad"), route.invalidStopIds)
+        assertTrue(route.segments.all { it.geometry == null })
+        assertNull(route.completeMeters)
+    }
     @Test fun singleStopIsNotRoute() {
         assertNull(calculateRouteGeometry(listOf(a)).completeMeters)
     }

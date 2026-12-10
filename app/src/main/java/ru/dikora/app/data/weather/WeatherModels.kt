@@ -78,7 +78,7 @@ data class WeatherForecast(
     val daily: List<WeatherForecastPoint> = emptyList()
 ) {
     fun status(now: Long = System.currentTimeMillis()): WeatherDataStatus =
-        if (validUntil == null || validUntil <= now) WeatherDataStatus.STALE else WeatherDataStatus.CURRENT
+        if (now < fetchedAt || validUntil == null || validUntil <= now) WeatherDataStatus.STALE else WeatherDataStatus.CURRENT
 }
 
 sealed interface WeatherForecastResult {

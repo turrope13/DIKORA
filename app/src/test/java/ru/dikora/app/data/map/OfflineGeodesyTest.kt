@@ -21,6 +21,11 @@ class OfflineGeodesyTest {
         assertNull(OfflineGeodesy.leg(origin, origin)!!.bearingDegrees)
         assertNull(OfflineGeodesy.leg(origin, PlaceCoordinates(0.0,180.0))!!.bearingDegrees)
     }
+    @Test fun invalidCoordinateRejectsEntireDistance() {
+        assertNull(OfflineGeodesy.waypointDistance(listOf(PlaceCoordinates(0.0, 0.0),
+            PlaceCoordinates(0.0, 1.0), PlaceCoordinates(91.0, 0.0))))
+        assertNull(OfflineGeodesy.waypointDistance(listOf(PlaceCoordinates(0.0, 0.0))))
+    }
     @Test fun waypointDistanceAddsLegs() {
         assertEquals(222390.0, OfflineGeodesy.waypointDistance(listOf(
             PlaceCoordinates(0.0,0.0), PlaceCoordinates(0.0,1.0), PlaceCoordinates(0.0,2.0)
