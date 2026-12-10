@@ -109,12 +109,12 @@ class GlobalSearchCoordinator(
 ) {
     private val sourceMutex = Mutex()
     private val cacheLock = Any()
-    private var cachedReads: SearchReads? = null
+    private val cachedReads = ExpiringSearchCache<SearchReads>(30_000L)
     private var sourceEpoch: Long = 0L
 
     fun invalidate() = synchronized(cacheLock) {
         sourceEpoch++
-        cachedReads = null
+        cachedReads.clear()
     }
 
     suspend fun search(query: String, forceRefresh: Boolean = false): GlobalSearchLoad =
@@ -392,7 +392,7 @@ class GlobalSearchCoordinator(
 
     private suspend fun readSources(forceRefresh: Boolean): SearchReads = sourceMutex.withLock {
         val epochAtStart = synchronized(cacheLock) {
-            if (!forceRefresh) cachedReads?.let { return@withLock it }
+            if (!forceRefresh) cachedReads.get(System.nanoTime() / 1_000_000L)?.let { return@withLock it }
             sourceEpoch
         }
         val loaded = supervisorScope {
@@ -409,7 +409,7 @@ class GlobalSearchCoordinator(
             SearchReads(journal.await(), places.await(), placeLinks.await(), gear.await(), planner.await(), tripLinks.await(), knowledge.await(), weather.await(), safety.await(), community.await())
         }
         synchronized(cacheLock) {
-            if (sourceEpoch == epochAtStart) cachedReads = loaded
+            if (sourceEpoch == epochAtStart) cachedReads.put(loaded, System.nanoTime() / 1_000_000L)
         }
         loaded
     }
@@ -593,8 +593,8 @@ class GlobalSearchCoordinator(
     }
 }
 
-internal fun normalizeGlobalSearch(value: String): String = value.trim().lowercase(Locale.ROOT).replace('ё', 'е').replace(SEARCH_WHITESPACE, " ")
-private val SEARCH_WHITESPACE = Regex("\\s+")
+internal fun normalizeGlobalSearch(value: String): String = value.lowercase(Locale.ROOT).replace('ё', 'е').replace(SEARCH_WHITESPACE, " ").trim()
+private val SEARCH_WHITESPACE = Regex("[\\s\\p{Z}]+")
 private fun normalize(value: String): String = normalizeGlobalSearch(value)
 private fun sanitizeText(value: String): String = value
     .replace(COORDINATE_PAIR_PATTERN, "[координаты скрыты]")
