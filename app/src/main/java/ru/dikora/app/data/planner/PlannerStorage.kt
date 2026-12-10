@@ -28,8 +28,12 @@ class SharedPreferencesPlannerStorage(context: Context) : PlannerStorage {
         }
         try {
             val json = JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
-            if (preferences.edit().putString(SNAPSHOT_KEY, json).commit()) {
+            val committed = preferences.edit().putString(SNAPSHOT_KEY, json).commit()
+            val observed = loadUnsafe()
+            if (committed && observed is PlannerLoadResult.Success && observed.plans == updated) {
                 PlannerUpdateResult.Updated(updated)
+            } else if (committed) {
+                PlannerUpdateResult.WriteFailed("Сохранение PLANNER не подтверждено повторным чтением. Проверь данные перед повтором.")
             } else {
                 PlannerUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
             }
