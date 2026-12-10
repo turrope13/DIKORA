@@ -64,6 +64,7 @@ fun PlanRoutePanel(planId: String, editable: Boolean = false) {
                     Text(route.title)
                     Text("${route.stops.size} остановок · " + (route.geometry().completeMeters?.let { String.format(Locale.ROOT,"%.2f км по прямой",it/1000) } ?: "Длина не подтверждена"))
                     RoutePreview(route)
+                    RouteLegDetails(route)
                     route.stops.forEachIndexed { index, stop -> Text("${index+1}. ${stop.title}") }
                 }
             }
