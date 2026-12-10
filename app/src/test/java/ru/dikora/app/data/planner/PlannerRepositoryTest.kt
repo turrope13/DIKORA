@@ -43,6 +43,16 @@ class PlannerRepositoryTest {
     }
 
     @Test
+    fun retryFromRestoredEditorDoesNotDuplicateOrOverwritePlan() = runBlocking {
+        val creationId = java.util.UUID.randomUUID()
+        val created = repository.save(draft("Исходный план"), creationId).getOrThrow()
+        val reopened = PlannerRepository(SharedPreferencesPlannerStorage(context))
+
+        assertEquals(created, reopened.save(draft("Повторная отправка"), creationId).getOrThrow())
+        assertEquals(listOf(created), (reopened.load() as PlannerLoadResult.Success).plans)
+    }
+
+    @Test
     fun planCrudKeepsStableIdAndCreationTime_andSurvivesStorageReopen() = runBlocking {
         val created = repository.save(draft("На озеро")).getOrThrow()
         val reopened = PlannerRepository(SharedPreferencesPlannerStorage(context))

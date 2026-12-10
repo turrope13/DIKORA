@@ -56,13 +56,16 @@ class JournalRepository(
         startedAt: Long,
         place: String?,
         note: String?,
-        savedPlaceId: String? = null
+        savedPlaceId: String? = null,
+        creationId: UUID = UUID.randomUUID()
     ): OutingEntity {
         var staged: Pair<String, Long>? = null
         val outing = try {
             database.withTransaction {
+                dao.getOuting(creationId.toString())?.let { return@withTransaction it }
                 check(dao.getOpenOuting() == null) { "Сначала заверши или приостанови текущий выезд." }
                 val created = OutingEntity(
+                    id = creationId.toString(),
                     kind = kind,
                     title = title.trim(),
                     startedAt = startedAt,

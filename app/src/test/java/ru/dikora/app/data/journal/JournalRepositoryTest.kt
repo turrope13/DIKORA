@@ -64,6 +64,32 @@ class JournalRepositoryTest {
     }
 
     @Test
+    fun retryAfterReopeningKeepsTheOriginalOutingAndPlaceAndCanLinkPlanner() = runBlocking {
+        val creationId = UUID.randomUUID()
+        val created = repository.startOuting(OutingKind.FISHING, "Выезд", 100, null, null, "lake", creationId)
+        database.close()
+        database = newDatabase()
+        repository = JournalRepository(database, photoStore, PlaceVisitStore(context))
+
+        val restored = repository.startOuting(OutingKind.FISHING, "Повтор", 101, null, null, "other", creationId)
+        assertEquals(created, restored)
+        assertEquals(listOf(created.id), repository.observeOutings().first().map { it.id })
+        assertEquals("lake", placeVisitStore.effectivePlaceId(
+            (placeVisitStore.load() as PlaceVisitLoadResult.Success).links, restored.id, restored.updatedAt
+        ))
+
+        val planner = PlannerRepository(SharedPreferencesPlannerStorage(context))
+        val plan = planner.save(PlannerPlanDraft(
+            title = "Рыбалка", type = PlannerTripType.FISHING, startsAt = 100, durationMinutes = 60,
+            placeId = "lake", notes = "", goals = "", status = PlannerStatus.DRAFT, gearKitIds = emptySet()
+        )).getOrThrow()
+        repeat(2) { planner.linkOuting(plan.id, restored.id).getOrThrow() }
+        val savedPlan = (planner.load() as PlannerLoadResult.Success).plans.single { it.id == plan.id }
+        assertEquals(listOf(created.id), savedPlan.linkedOutingIds)
+        assertEquals("lake", savedPlan.placeId)
+    }
+
+    @Test
     fun onlyOneOpenOutingCanExist_andPauseResumeIsPersisted() = runBlocking {
         val fishing = repository.startOuting(OutingKind.FISHING, "Утро у реки", 1_700_000_000_000, null, null)
         assertEquals(OutingStatus.ACTIVE, fishing.status)

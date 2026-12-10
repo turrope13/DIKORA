@@ -161,6 +161,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 
 private typealias JournalAction = suspend () -> Unit
 
@@ -271,7 +272,7 @@ fun JournalScreen(
         val updated = if (selection == null) current - outingId else current + (outingId to selection)
         gearRecordsResult = JournalGearListResult.Success(updated)
     }
-    var selectedKind by remember { mutableStateOf<OutingKind?>(null) }
+    var selectedKind by rememberSaveable { mutableStateOf<OutingKind?>(null) }
     var favoritesOnly by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedPeriod by remember { mutableStateOf(JournalHistoryPeriod.ALL_DATES) }
@@ -279,27 +280,26 @@ fun JournalScreen(
     var customEndDate by remember { mutableStateOf<LocalDate?>(null) }
     var plannerLaunchForForm by rememberSaveable(stateSaver = PlannerJournalLaunchSaver) { mutableStateOf<PlannerJournalLaunch?>(null) }
     var startOutingSaving by remember { mutableStateOf(false) }
-    var showStartForm by remember { mutableStateOf(plannerLaunchForForm != null) }
+    var showStartForm by rememberSaveable { mutableStateOf(false) }
     var showKnowledgeReference by remember { mutableStateOf(false) }
-    var startPlaceForForm by remember { mutableStateOf<PlaceEntry?>(null) }
+    var startPlaceIdForForm by rememberSaveable { mutableStateOf<String?>(null) }
+    val startPlaceForForm = savedPlaces.singleOrNull { it.id == startPlaceIdForForm }
     LaunchedEffect(initialStartRequest, initialStartPlaceId) {
         if (initialStartRequest > 0) {
             plannerLaunchForForm = null
-            startPlaceForForm = initialStartPlaceId?.let { requestedId ->
-                savedPlaces.singleOrNull { it.id == requestedId }
-            }
-            if (initialStartPlaceId != null && startPlaceForForm == null) {
-                snackbar.showSnackbar("Место больше недоступно. Выезд можно создать без связи с ним.")
-            } else {
-                startPlaceForForm?.let { place -> selectedKind = place.category.toJournalOutingKind() }
-            }
+            val place = savedPlaces.singleOrNull { it.id == initialStartPlaceId }
+            startPlaceIdForForm = place?.id
+            place?.let { selectedKind = it.category.toJournalOutingKind() }
             showStartForm = true
             onInitialStartConsumed()
+            if (initialStartPlaceId != null && place == null) {
+                snackbar.showSnackbar("Место больше недоступно. Выезд можно создать без связи с ним.")
+            }
         }
     }
     LaunchedEffect(plannerLaunch?.planId) {
         plannerLaunch?.let { launch ->
-            startPlaceForForm = null
+            startPlaceIdForForm = null
             plannerLaunchForForm = launch
             selectedKind = launch.type.toJournalKind()
             showStartForm = true
@@ -415,6 +415,8 @@ fun JournalScreen(
     }
 
     if (showStartForm) {
+        val creationId = rememberSaveable { UUID.randomUUID().toString() }
+        var linkRetryMessage by rememberSaveable { mutableStateOf<String?>(null) }
         OutingFormDialog(
             initial = null,
             defaultKind = selectedKind ?: OutingKind.FISHING,
@@ -426,23 +428,30 @@ fun JournalScreen(
             knowledgeAvailable = knowledgeRepository != null && knowledgeCollectionsRepository != null,
             knowledgeReferenceOpen = showKnowledgeReference,
             onOpenKnowledge = { showKnowledgeReference = true },
-            onDismiss = { showStartForm = false; plannerLaunchForForm = null; startPlaceForForm = null },
+            onDismiss = { showStartForm = false; plannerLaunchForForm = null; startPlaceIdForForm = null },
             saving = startOutingSaving,
+            linkRetryMessage = linkRetryMessage,
             onSave = { values ->
                 if (!startOutingSaving) {
                     startOutingSaving = true
                     val launch = plannerLaunchForForm
                     scope.launch {
                         try {
-                            val outing = repository.startOuting(values.kind, values.title, values.startedAt, values.place, values.note, values.savedPlaceId)
+                            val outing = repository.startOuting(
+                                values.kind, values.title, values.startedAt, values.place, values.note,
+                                values.savedPlaceId, UUID.fromString(creationId)
+                            )
+                            if (launch != null) {
+                                val linked = onPlannerOutingCreated(launch.planId, outing.id)
+                                if (linked.isFailure) {
+                                    linkRetryMessage = "Выезд сохранён. Повтори сохранение связи с планом: ${linked.exceptionOrNull()?.message ?: "ошибка записи"}"
+                                    return@launch
+                                }
+                            }
                             selectedOutingId = outing.id
                             showStartForm = false
                             plannerLaunchForForm = null
-                            startPlaceForForm = null
-                            launch?.let {
-                                val linked = onPlannerOutingCreated(it.planId, outing.id)
-                                if (linked.isFailure) snackbar.showSnackbar("Выезд создан, но связь с планом не сохранилась: ${linked.exceptionOrNull()?.message ?: "ошибка записи"}")
-                            }
+                            startPlaceIdForForm = null
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (error: Exception) {
@@ -1143,7 +1152,7 @@ private fun JournalDetailScreen(
     perform: (JournalAction, (() -> Unit)?) -> Unit
 ) {
     val detail by remember(repository, outingId) { repository.observeOutingWithEvents(outingId) }.collectAsState(initial = null)
-    var editingOuting by remember { mutableStateOf(false) }
+    var editingOuting by rememberSaveable(outingId) { mutableStateOf(false) }
     var showFinish by remember { mutableStateOf(false) }
     var showDeleteOuting by remember { mutableStateOf(false) }
     var editingEvent by remember { mutableStateOf<JournalEventEntity?>(null) }
@@ -1748,6 +1757,7 @@ private fun OutingFormDialog(
     onSave: (OutingFormValues) -> Unit,
     onAutoSave: ((OutingFormValues) -> Unit)? = null,
     saving: Boolean = false,
+    linkRetryMessage: String? = null,
     knowledgeAvailable: Boolean = false,
     knowledgeReferenceOpen: Boolean = false,
     onOpenKnowledge: () -> Unit = {}
@@ -1784,7 +1794,7 @@ private fun OutingFormDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(if (initial == null) "Начать выезд" else "Редактировать выезд", fontWeight = FontWeight.Bold) },
         text = {
-            Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (linkRetryMessage != null) Text(linkRetryMessage) else Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutingKind.entries.forEach { option ->
                         FilterChip(selected = kind == option, onClick = { kind = option }, label = { Text(option.label) })
@@ -1842,7 +1852,7 @@ private fun OutingFormDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { if (!saving && title.isNotBlank()) onSave(currentValues()) }, enabled = !saving && title.isNotBlank()) { Text(if (saving) "Сохранение…" else "Сохранить") } },
+        confirmButton = { TextButton(onClick = { if (!saving && title.isNotBlank()) onSave(currentValues()) }, enabled = !saving && title.isNotBlank()) { Text(if (saving) "Сохранение…" else if (linkRetryMessage != null) "Повторить связь" else "Сохранить") } },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Отмена") } }
     )
 

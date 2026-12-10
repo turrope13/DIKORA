@@ -134,6 +134,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 @Composable
 fun PlannerScreen(
@@ -188,9 +189,10 @@ fun PlannerScreen(
     var tripLinks by remember { mutableStateOf<List<PlannerTripLink>?>(null) }
     var tripLinksLoadError by remember { mutableStateOf<String?>(null) }
     var tripLinkWriteInProgress by remember { mutableStateOf(false) }
+    var tripLinksRevision by remember { mutableStateOf(0) }
     var gearError by remember { mutableStateOf<String?>(null) }
-    var showEditor by remember { mutableStateOf(false) }
-    var editingPlan by remember { mutableStateOf<PlannerPlan?>(null) }
+    var showEditor by rememberSaveable { mutableStateOf(false) }
+    var editingPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var gearKitFilterId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingPlan by remember { mutableStateOf<PlannerPlan?>(null) }
@@ -273,7 +275,7 @@ fun PlannerScreen(
         scope.launch {
             try {
                 when (val result = withContext(Dispatchers.IO) { tripLinksStore.setLinked(planId, type, targetId, linked) }) {
-                    is PlannerTripLinksWriteResult.Saved -> { tripLinks = result.links; tripLinksLoadError = null }
+                    is PlannerTripLinksWriteResult.Saved -> { tripLinksRevision++ }
                     is PlannerTripLinksWriteResult.Failure -> snackbar.showSnackbar(result.message)
                 }
             } catch (cancelled: CancellationException) {
@@ -291,7 +293,7 @@ fun PlannerScreen(
     }
     LaunchedEffect(initialCreateRequest, plans) {
         if (initialCreateRequest > 0 && plans != null) {
-            editingPlan = null
+            editingPlanId = null
             showEditor = true
             onInitialCreateConsumed()
         }
@@ -317,7 +319,7 @@ fun PlannerScreen(
         else snackbar.showSnackbar("План PLANNER не найден. Сохранённые связи не изменены.")
         onInitialPlanConsumed()
     }
-    LaunchedEffect(selectedPlanId, safetyRepository, knowledgeRepository, tripLinksStore) {
+    LaunchedEffect(selectedPlanId, safetyRepository, knowledgeRepository, tripLinksStore, tripLinksRevision) {
         if (selectedPlanId == null) {
             linkedSafetyPlans = null
             linkedSafetyLoadError = null
@@ -523,22 +525,31 @@ fun PlannerScreen(
                 Spacer(Modifier.height(DikoraTokens.spaceSmall))
             }
         }
-        Button(onClick = { editingPlan = null; showEditor = true }, enabled = plans != null && !mutationInProgress, modifier = Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 10.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
+        Button(onClick = { editingPlanId = null; showEditor = true }, enabled = plans != null && !mutationInProgress, modifier = Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 10.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(7.dp)); Text("Создать план")
         }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 
-    if (showEditor) {
+    val editingPlan = currentPlans.singleOrNull { it.id == editingPlanId }
+    LaunchedEffect(showEditor, editingPlanId, plans) {
+        if (showEditor && editingPlanId != null && plans != null && editingPlan == null) {
+            showEditor = false
+            snackbar.showSnackbar("План для редактирования больше недоступен.")
+        }
+    }
+    if (showEditor && plans != null && (editingPlanId == null || editingPlan != null)) {
+        val creationId = rememberSaveable { UUID.randomUUID().toString() }
         PlannerPlanEditorDialog(
             initial = editingPlan,
             places = places,
             kits = gearKits,
             initialStatus = editingPlan?.status ?: PlannerStatus.DRAFT,
-            onDismiss = { showEditor = false },
+            onDismiss = { if (!mutationInProgress) showEditor = false },
+            saving = mutationInProgress,
             onSave = { draft ->
                 var savedId: String? = null
-                mutate({ savedId = repository.save(draft).getOrThrow().id }) {
+                mutate({ savedId = repository.save(draft, UUID.fromString(creationId)).getOrThrow().id }) {
                     showEditor = false
                     selectedPlanId = savedId
                 }
@@ -582,7 +593,7 @@ fun PlannerScreen(
             onOpenJournalOuting = onOpenJournalOuting,
             onOpenGearItem = onOpenGearItem,
             onOpenFieldMode = { onOpenFieldMode(plan.id) },
-            onEdit = { editingPlan = plan; showEditor = true },
+            onEdit = { editingPlanId = plan.id; showEditor = true },
             onStatus = { status -> mutate({ repository.setStatus(plan.id, status).getOrThrow() }) },
             onStart = { startingPlan = plan },
             onDelete = { deletingPlan = plan },
@@ -1221,24 +1232,25 @@ private fun PlannerDetailLine(label: String, value: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlannerPlanEditorDialog(
+internal fun PlannerPlanEditorDialog(
     initial: PlannerPlan?,
     places: List<PlaceEntry>,
     kits: List<GearKit>,
     initialStatus: PlannerStatus,
+    saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (PlannerPlanDraft) -> Unit
 ) {
-    var title by remember(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
-    var type by remember(initial?.id) { mutableStateOf(initial?.type ?: PlannerTripType.FISHING) }
-    var startsAt by remember(initial?.id) { mutableStateOf(initial?.startsAt ?: System.currentTimeMillis()) }
+    var title by rememberSaveable(initial?.id) { mutableStateOf(initial?.title.orEmpty()) }
+    var type by rememberSaveable(initial?.id) { mutableStateOf(initial?.type ?: PlannerTripType.FISHING) }
+    var startsAt by rememberSaveable(initial?.id) { mutableStateOf(initial?.startsAt ?: System.currentTimeMillis()) }
     var durationMinutes by rememberSaveable(initial?.id) { mutableStateOf((initial?.durationMinutes ?: 240).toString()) }
-    var placeId by remember(initial?.id) { mutableStateOf(initial?.placeId) }
-    var notes by remember(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
-    var goals by remember(initial?.id) { mutableStateOf(initial?.goals.orEmpty()) }
-    var status by remember(initial?.id) { mutableStateOf(initialStatus) }
-    var selectedKitIds by remember(initial?.id) { mutableStateOf(initial?.gearKitIds?.toSet().orEmpty()) }
-    var selectedTemplate by remember(initial?.id) { mutableStateOf<ExpeditionTemplate?>(null) }
+    var placeId by rememberSaveable(initial?.id) { mutableStateOf(initial?.placeId) }
+    var notes by rememberSaveable(initial?.id) { mutableStateOf(initial?.notes.orEmpty()) }
+    var goals by rememberSaveable(initial?.id) { mutableStateOf(initial?.goals.orEmpty()) }
+    var status by rememberSaveable(initial?.id) { mutableStateOf(initialStatus) }
+    var selectedKitIds by rememberSaveable(initial?.id) { mutableStateOf<List<String>>(ArrayList(initial?.gearKitIds.orEmpty())) }
+    var selectedTemplate by rememberSaveable(initial?.id) { mutableStateOf<ExpeditionTemplate?>(null) }
     var showPlaceMenu by remember { mutableStateOf(false) }
     var showStatusMenu by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
@@ -1327,24 +1339,24 @@ private fun PlannerPlanEditorDialog(
                 if (kits.isEmpty()) Text("Доступных комплектов GEAR нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 kits.forEach { kit ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = kit.id in selectedKitIds, onCheckedChange = { checked -> selectedKitIds = if (checked) selectedKitIds + kit.id else selectedKitIds - kit.id })
+                        Checkbox(checked = kit.id in selectedKitIds, onCheckedChange = { checked -> selectedKitIds = ArrayList(if (checked) selectedKitIds + kit.id else selectedKitIds - kit.id) })
                         Text("${kit.name} · ${kit.itemIds.size} предметов", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = valid, onClick = savePlan@{
+            TextButton(enabled = valid && !saving, onClick = savePlan@{
                 val minutes = parsedMinutes ?: return@savePlan
                 onSave(PlannerPlanDraft(
                     id = initial?.id, title = title, type = type, startsAt = startsAt,
                     durationMinutes = minutes, placeId = placeId,
-                    notes = notes, goals = goals, status = status, gearKitIds = selectedKitIds,
+                    notes = notes, goals = goals, status = status, gearKitIds = selectedKitIds.toSet(),
                     checklist = initial?.checklist ?: selectedTemplate?.newChecklist().orEmpty()
                 ))
             }) { Text("Сохранить") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("Отмена") } }
     )
     if (showDatePicker) {
         val localDate = Instant.ofEpochMilli(startsAt).atZone(ZoneId.systemDefault()).toLocalDate()

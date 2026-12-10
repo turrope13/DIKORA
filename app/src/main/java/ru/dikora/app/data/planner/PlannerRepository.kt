@@ -12,7 +12,8 @@ class PlannerRepository(private val storage: PlannerStorage) {
 
     fun load(): PlannerLoadResult = storage.load()
 
-    suspend fun save(draft: PlannerPlanDraft): Result<PlannerPlan> = withContext(Dispatchers.IO) {
+    /** A creation ID owned by a restored editor makes retries return the already saved plan. */
+    suspend fun save(draft: PlannerPlanDraft, creationId: UUID? = null): Result<PlannerPlan> = withContext(Dispatchers.IO) {
         mutex.withLock {
             capture {
                 validateDraft(draft)
@@ -24,10 +25,18 @@ class PlannerRepository(private val storage: PlannerStorage) {
                         matches.single()
                     }
                     if (existing == null) {
-                        val plan = draft.toPlan(null)
-                        require(current.none { it.id == plan.id }) { "Не удалось назначить уникальный ID плану." }
-                        saved = plan
-                        listOf(plan) + current
+                        val previous = creationId?.let { token -> current.singleOrNull { it.id == token.toString() } }
+                        if (previous != null) {
+                            saved = previous
+                            current
+                        } else {
+                            val plan = draft.toPlan(null).let { candidate ->
+                                creationId?.let { candidate.copy(id = it.toString()) } ?: candidate
+                            }
+                            require(current.none { it.id == plan.id }) { "Не удалось назначить уникальный ID плану." }
+                            saved = plan
+                            listOf(plan) + current
+                        }
                     } else {
                         val edited = draft.toPlan(existing)
                         require(current.singleOrNull { it.id == existing.id } == existing) { "План изменился. Обнови список и повтори попытку." }
