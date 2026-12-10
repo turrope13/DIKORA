@@ -46,4 +46,19 @@ class PlaceCoordinatesTest {
             CoordinateValidator.parse("60,17", "24,94")
         )
     }
+    @Test
+    fun manualCoordinatesRejectNonDecimalJvmNumberSyntax() {
+        for (invalid in listOf("0x1.0p2", "1f", "1D", "1e1", "NaN", "Infinity", "1,2.3")) {
+            assertTrue(invalid, CoordinateValidator.parse(invalid, "24") is CoordinateInputResult.Invalid)
+            assertTrue(invalid, CoordinateValidator.parse("60", invalid) is CoordinateInputResult.Invalid)
+        }
+    }
+
+    @Test
+    fun manualCoordinatesAcceptSignedDecimalFractions() {
+        assertEquals(
+            CoordinateInputResult.Valid(PlaceCoordinates(-0.5, 24.0)),
+            CoordinateValidator.parse(" -,5 ", "+24.")
+        )
+    }
 }
