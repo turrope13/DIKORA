@@ -995,7 +995,7 @@ private fun AiMessageCard(
                 else -> "DIKORA AI · Локальный эксперт Core 3.0"
             }
             Text(headerTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            Text(message.text, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium)
+            Text(if (user) AnnotatedString(message.text) else remember(message.text) { formatAssistantText(message.text) }, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium)
 
             message.actionDraft?.let { draft ->
                 ActionDraftCard(
@@ -1167,3 +1167,27 @@ private fun AiNotice(text: String, isError: Boolean = false) {
         }
     }
 }
+
+
+/** Presentation-only formatting for headings, bullets and paired bold markers. */
+internal fun formatAssistantText(raw: String): AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        raw.split('\n').forEachIndexed { index, original ->
+            if (index > 0) append("\n")
+            val heading = Regex("^#{1,6}\\s+").find(original)
+            val line = if (heading != null) original.substring(heading.range.last + 1)
+                else original.replaceFirst(Regex("^(\\s*)[-*]\\s+"), "$1• ")
+            if (heading != null) pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+            val bold = Regex("\\*\\*([^*\\n]+)\\*\\*")
+            var cursor = 0
+            bold.findAll(line).forEach { match ->
+                append(line.substring(cursor, match.range.first))
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+                append(match.groupValues[1])
+                pop()
+                cursor = match.range.last + 1
+            }
+            append(line.substring(cursor))
+            if (heading != null) pop()
+        }
+    }
