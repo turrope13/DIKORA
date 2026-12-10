@@ -33,7 +33,7 @@ class SharedPreferencesWeatherStorage(context: Context) : WeatherStorage {
         }
         val committed = runCatching { preferences.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
         val after = loadUnsafe()
-        if (after is WeatherLoadResult.Success && after.locations == updated.locations && after.observations == updated.observations && after.forecasts == updated.forecasts) {
+        if (committed && after is WeatherLoadResult.Success && after.locations == updated.locations && after.observations == updated.observations && after.forecasts == updated.forecasts) {
             WeatherWriteResult.Updated(updated)
         } else {
             WeatherWriteResult.Failure(
