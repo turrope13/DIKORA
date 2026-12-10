@@ -68,6 +68,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -189,7 +190,7 @@ fun PlannerScreen(
     var tripLinks by remember { mutableStateOf<List<PlannerTripLink>?>(null) }
     var tripLinksLoadError by remember { mutableStateOf<String?>(null) }
     var tripLinkWriteInProgress by remember { mutableStateOf(false) }
-    var tripLinksRevision by remember { mutableStateOf(0) }
+    var tripLinksRevision by remember { mutableIntStateOf(0) }
     var gearError by remember { mutableStateOf<String?>(null) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
     var editingPlanId by rememberSaveable { mutableStateOf<String?>(null) }
