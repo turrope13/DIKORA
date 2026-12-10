@@ -175,7 +175,7 @@ private val FieldModeContextSaver = listSaver<FieldModeReturnContext?, String>(
     }
 )
 
-private val SafetyPlanDraftSaver = listSaver<SafetyPlanDraft?, String>(
+internal val SafetyPlanDraftSaver = listSaver<SafetyPlanDraft?, String>(
     save = { draft -> draft?.let {
         listOf(it.id.orEmpty(), it.title, it.type.name, it.place,
             it.returnAt?.toString().orEmpty(), it.participants, it.trustedContact, it.notes)
