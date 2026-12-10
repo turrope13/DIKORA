@@ -175,6 +175,20 @@ private val FieldModeContextSaver = listSaver<FieldModeReturnContext?, String>(
     }
 )
 
+private val SafetyPlanDraftSaver = listSaver<SafetyPlanDraft?, String>(
+    save = { draft -> draft?.let {
+        listOf(it.id.orEmpty(), it.title, it.type.name, it.place,
+            it.returnAt?.toString().orEmpty(), it.participants, it.trustedContact, it.notes)
+    }.orEmpty() },
+    restore = { values ->
+        if (values.size != 8) null else SafetyTripType.entries.firstOrNull { it.name == values[2] }?.let { type ->
+            SafetyPlanDraft(id = values[0].ifEmpty { null }, title = values[1], type = type,
+                place = values[3], returnAt = values[4].toLongOrNull(), participants = values[5],
+                trustedContact = values[6], notes = values[7])
+        }
+    }
+)
+
 private val AiLaunchContextSaver = listSaver<AiLaunchContext, String>(
     save = { listOf(it.module?.name.orEmpty(), it.recordId.orEmpty(), it.title.orEmpty()) },
     restore = { (module, id, title) ->
@@ -488,7 +502,7 @@ private fun MainShell(
     var pendingPlannerKitId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingPlannerSection by rememberSaveable { mutableStateOf<PlannerWorkspaceSection?>(null) }
     var pendingSafetyPlanId by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingSafetyPlanDraft by remember { mutableStateOf<SafetyPlanDraft?>(null) }
+    var pendingSafetyPlanDraft by rememberSaveable(stateSaver = SafetyPlanDraftSaver) { mutableStateOf<SafetyPlanDraft?>(null) }
     var pendingSafetyOpenChecklists by rememberSaveable { mutableStateOf(false) }
     var pendingPlannerSafetyLinkPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var returnToPlannerAfterSafety by rememberSaveable { mutableStateOf(false) }
