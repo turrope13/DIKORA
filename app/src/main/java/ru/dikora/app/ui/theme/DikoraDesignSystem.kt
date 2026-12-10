@@ -751,8 +751,10 @@ object DikoraAssetBitmapCache {
         lock.lock()
         try {
             get(path)?.let { return it }
-            return ru.dikora.app.data.core.PerformanceMonitor.session.measure("Декодирование изображения") {
-                decode()?.also { put(path, it) }
+            return dikoraImageDecodeLimiter.run {
+                ru.dikora.app.data.core.PerformanceMonitor.session.measure("Декодирование изображения") {
+                    decode()?.also { put(path, it) }
+                }
             }
         } finally {
             lock.unlock()
@@ -1185,19 +1187,20 @@ fun PhotoCard(
                         produceState<Bitmap?>(initialValue = null, photoFile) {
                             value = withContext(Dispatchers.IO) {
                                 photoFile?.let { file ->
+                                    dikoraImageDecodeLimiter.run {
                                     try {
                                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                         BitmapFactory.decodeFile(file.absolutePath, bounds)
                                         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
                                         else {
-                                            var sample = 1
-                                            while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
-                                                sample *= 2
-                                            }
+                                            val sample = dikoraImageSampleSize(bounds.outWidth, bounds.outHeight)
                                             BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
                                         }
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
                                     } catch (_: Exception) {
                                         null
+                                    }
                                     }
                                 }
                             }

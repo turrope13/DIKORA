@@ -40,12 +40,31 @@ class AssetKnowledgeCatalogProvider(context: Context) : KnowledgeCatalogProvider
 class SharedPreferencesKnowledgeCatalogStorage(context: Context) : KnowledgeCatalogStorage {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
+    // Cache one successfully parsed immutable catalogue, keyed by the exact stored document.
+    // Always read the current preference first, including changes by other repository instances.
+    private var cachedDocument: String? = null
+    private var cachedCatalog: KnowledgeCatalog? = null
+
     override fun load(): KnowledgeCatalogLoadResult = synchronized(CATALOG_LOCK) {
         try {
             val raw = preferences.getString(CATALOG_KEY, null)
-                ?: return@synchronized KnowledgeCatalogLoadResult.Success(null)
-            KnowledgeCatalogLoadResult.Success(raw.toCatalog())
+            if (raw == null) {
+                cachedDocument = null
+                cachedCatalog = null
+                return@synchronized KnowledgeCatalogLoadResult.Success(null)
+            }
+            if (raw == cachedDocument) {
+                cachedCatalog?.let { return@synchronized KnowledgeCatalogLoadResult.Success(it) }
+            }
+            cachedDocument = null
+            cachedCatalog = null
+            val parsed = raw.toCatalog()
+            cachedDocument = raw
+            cachedCatalog = parsed
+            KnowledgeCatalogLoadResult.Success(parsed)
         } catch (error: Exception) {
+            cachedDocument = null
+            cachedCatalog = null
             KnowledgeCatalogLoadResult.Failure("Не удалось прочитать локальную библиотеку. Исходные материалы не изменены. ${error.message ?: "Повреждён каталог."}")
         }
     }
@@ -54,7 +73,13 @@ class SharedPreferencesKnowledgeCatalogStorage(context: Context) : KnowledgeCata
         try {
             validateCatalog(catalog)
             val encoded = catalog.toJson().toString()
-            if (preferences.edit().putString(CATALOG_KEY, encoded).commit()) return@synchronized KnowledgeWriteResult.Updated
+            if (preferences.edit().putString(CATALOG_KEY, encoded).commit()) {
+                // Parse the persisted representation on the next read, rather than cache a caller's
+                // potentially mutable collection or a pre-serialization representation.
+                cachedDocument = null
+                cachedCatalog = null
+                return@synchronized KnowledgeWriteResult.Updated
+            }
             val observed = load()
             if (observed is KnowledgeCatalogLoadResult.Success && observed.catalog == catalog) KnowledgeWriteResult.Updated
             else KnowledgeWriteResult.Failure("Не удалось подтвердить обновление каталога знаний.")

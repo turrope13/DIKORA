@@ -237,6 +237,46 @@ class KnowledgeRepositoryTest {
         assertTrue(repository.saveNote(entry.article.id, "Заметка").isFailure)
     }
 
+    @Test
+    fun catalogueCacheInvalidatesAcrossInstancesAndCorruption() {
+        val storage = SharedPreferencesKnowledgeCatalogStorage(context)
+        val other = SharedPreferencesKnowledgeCatalogStorage(context)
+        assertTrue(storage.replace(catalog) is KnowledgeWriteResult.Updated)
+        val first = (storage.load() as KnowledgeCatalogLoadResult.Success).catalog
+        val second = (storage.load() as KnowledgeCatalogLoadResult.Success).catalog
+        assertTrue(first === second)
+        val newer = catalog.copy(revision = 2, articles = catalog.articles.map { it.copy(catalogRevision = 2) })
+        assertTrue(other.replace(newer) is KnowledgeWriteResult.Updated)
+        assertEquals(newer, (storage.load() as KnowledgeCatalogLoadResult.Success).catalog)
+        assertTrue(catalogPreferences.edit().putString("catalog_v1", "{broken").commit())
+        assertTrue(storage.load() is KnowledgeCatalogLoadResult.Failure)
+        assertEquals("{broken", catalogPreferences.getString("catalog_v1", null))
+        assertTrue(catalogPreferences.edit().remove("catalog_v1").commit())
+        assertEquals(null, (storage.load() as KnowledgeCatalogLoadResult.Success).catalog)
+    }
+
+    @Test
+    fun openingArticleDoesNotReloadWholeCatalogueForHistory() {
+        val underlying = SharedPreferencesKnowledgeCatalogStorage(context)
+        assertTrue(underlying.replace(catalog) is KnowledgeWriteResult.Updated)
+        var reads = 0
+        val counted = object : KnowledgeCatalogStorage {
+            override fun load(): KnowledgeCatalogLoadResult {
+                reads++
+                return underlying.load()
+            }
+            override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult = underlying.replace(catalog)
+        }
+        val repo = KnowledgeRepository(counted, SharedPreferencesKnowledgePersonalStorage(context),
+            KnowledgeCatalogProvider { Result.success(catalog) })
+        val entry = repo.openArticle("mammal-fox").getOrThrow()
+        assertEquals(1, reads)
+        assertTrue((entry.personal.lastViewedAt ?: 0L) > 0L)
+        reads = 0
+        assertTrue(repo.load() is KnowledgeLoadResult.Success)
+        assertEquals(1, reads)
+    }
+
     private fun newRepository(seed: KnowledgeCatalog) = KnowledgeRepository(
         catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
         personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
