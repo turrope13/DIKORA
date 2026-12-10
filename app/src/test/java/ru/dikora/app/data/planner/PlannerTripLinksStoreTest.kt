@@ -2,6 +2,10 @@ package ru.dikora.app.data.planner
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,6 +33,29 @@ class PlannerTripLinksStoreTest {
     @After
     fun tearDown() {
         prefs.edit().clear().commit()
+    }
+
+    @Test
+    fun concurrentStoresKeepAllIndependentSafetyAndKnowledgeLinks() = runBlocking {
+        val expected = (1..16).map { index ->
+            PlannerTripLink(
+                "plan-${index % 2}",
+                if (index <= 2) PlannerTripLinkType.SAFETY_PLAN else PlannerTripLinkType.KNOWLEDGE_ARTICLE,
+                "target-$index"
+            )
+        }
+        val results = expected.flatMap { link ->
+            List(2) {
+                async(Dispatchers.IO) {
+                    PlannerTripLinksStore(context).setLinked(link.planId, link.type, link.targetId, true)
+                }
+            }
+        }.awaitAll()
+
+        assertTrue(results.all { it is PlannerTripLinksWriteResult.Saved })
+        val reopened = (PlannerTripLinksStore(context).load() as PlannerTripLinksLoadResult.Success).links
+        assertEquals(expected.size, reopened.size)
+        assertEquals(expected.toSet(), reopened.toSet())
     }
 
     @Test
