@@ -63,6 +63,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -756,7 +757,7 @@ private fun WeatherObservationDialog(
     onSave: (WeatherObservation) -> String?
 ) {
     val now = remember(initial?.id) { initial?.observedAt ?: System.currentTimeMillis() }
-    var observedAt by remember(initial?.id) { mutableStateOf(now) }
+    var observedAt by remember(initial?.id) { mutableLongStateOf(now) }
     var mapPlaceId by remember(initial?.id, initial?.mapPlaceId, defaultLocation?.id) { mutableStateOf(initial?.mapPlaceId ?: defaultLocation?.mapPlaceId) }
     var locationName by remember(initial?.id, defaultLocation?.id) { mutableStateOf(initial?.locationName ?: defaultLocation?.name.orEmpty()) }
     var outingId by remember(initial?.id, initialOutingId) { mutableStateOf(initial?.outingId ?: initialOutingId) }
