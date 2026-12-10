@@ -3,6 +3,7 @@ package ru.dikora.app.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import ru.dikora.app.data.planner.ExpeditionTemplate
 import ru.dikora.app.data.planner.PlannerPlan
@@ -31,7 +32,7 @@ internal fun rememberPlannerPlanEditorFields(
     return PlannerPlanEditorFields(
         title = rememberSaveable(id) { mutableStateOf(initial?.title.orEmpty()) },
         type = rememberSaveable(id) { mutableStateOf(initial?.type ?: PlannerTripType.FISHING) },
-        startsAt = rememberSaveable(id) { mutableStateOf(initial?.startsAt ?: System.currentTimeMillis()) },
+        startsAt = rememberSaveable(id) { mutableLongStateOf(initial?.startsAt ?: System.currentTimeMillis()) },
         durationMinutes = rememberSaveable(id) { mutableStateOf((initial?.durationMinutes ?: 240).toString()) },
         placeId = rememberSaveable(id) { mutableStateOf(initial?.placeId) },
         notes = rememberSaveable(id) { mutableStateOf(initial?.notes.orEmpty()) },
