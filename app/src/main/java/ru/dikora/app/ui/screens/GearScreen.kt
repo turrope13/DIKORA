@@ -281,7 +281,7 @@ fun GearScreen(
             FilterChip(selected = showKits, onClick = { showKits = true }, label = { Text("Комплекты · ${kits.size}") })
         }
         if (loading && snapshot == null) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { DikoraLoadingState("Открываем каталог") }
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { DikoraLoadingState(label = "Открываем каталог") }
         } else if (loadError != null && snapshot == null) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(DikoraTokens.pageGutter), contentAlignment = Alignment.TopCenter) {
                 DikoraErrorState(loadError.orEmpty(), retryLabel = "Повторить чтение", onRetry = ::reload)
