@@ -25,20 +25,29 @@ fun PlanRoutePanel(planId: String, editable: Boolean = false) {
     var choosing by remember(planId) { mutableStateOf(false) }
     LaunchedEffect(store, planId) {
         try {
-            val result = withContext(Dispatchers.IO) { store.load().getOrThrow() to store.linkedRouteId(planId).getOrThrow() }
-            routes = result.first
-            linkedId = result.second
+            val result = withContext(Dispatchers.IO) { store.loadForPlan(planId).getOrThrow() }
+            routes = result.routes
+            linkedId = result.linkedRouteId
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: "Ошибка чтения маршрутов" }
     }
     fun select(id: String?) {
+        if (busy) return
+        val expected = linkedId
         busy = true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { store.linkPlan(planId,id).getOrThrow() }
-                linkedId = id; choosing = false; error = null
+                val result = withContext(Dispatchers.IO) { store.changePlanLink(planId, expected, id).getOrThrow() }
+                routes = result.routes
+                linkedId = result.linkedRouteId; choosing = false; error = null
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { error = e.message ?: "Ошибка сохранения связи" }
+            catch (e: Exception) {
+                val message = e.message ?: "Ошибка сохранения связи"
+                val fresh = withContext(Dispatchers.IO) { store.loadForPlan(planId) }.getOrNull()
+                routes = fresh?.routes
+                linkedId = fresh?.linkedRouteId
+                error = message
+            }
             finally { busy = false }
         }
     }

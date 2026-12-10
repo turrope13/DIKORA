@@ -59,6 +59,32 @@ class RouteImportTest {
         assertTrue(store.mergeImport(snapshot, setOf("plan")).isFailure)
     }
 
+    @Test fun linkedRouteCannotBeDeletedUntilExplicitlyUnlinked() {
+        store.save(route("one")).getOrThrow()
+        store.linkPlan("plan-a", "one").getOrThrow()
+        store.linkPlan("plan-b", "one").getOrThrow()
+        assertTrue(store.delete("one").isFailure)
+        assertEquals("one", store.linkedRouteId("plan-a").getOrThrow())
+        store.linkPlan("plan-a", null).getOrThrow()
+        assertTrue(store.delete("one").isFailure)
+        val snapshot = store.loadForPlan("plan-b").getOrThrow()
+        assertEquals(listOf(route("one")), snapshot.routes)
+        assertEquals("one", snapshot.linkedRouteId)
+        store.linkPlan("plan-b", null).getOrThrow()
+        store.delete("one").getOrThrow()
+        assertTrue(store.load().getOrThrow().isEmpty())
+    }
+
+    @Test fun stalePlanLinkChangeDoesNotOverwriteAnotherSelection() {
+        store.save(route("one")).getOrThrow()
+        store.save(route("two")).getOrThrow()
+        store.linkPlan("plan", "one").getOrThrow()
+        val snapshot = store.loadForPlan("plan").getOrThrow()
+        store.linkPlan("plan", "two").getOrThrow()
+        assertTrue(store.changePlanLink("plan", snapshot.linkedRouteId, null).isFailure)
+        assertEquals("two", store.linkedRouteId("plan").getOrThrow())
+    }
+
     @Test fun stringVersionIsRejected() {
         val snapshot = JSONObject(store.exportSnapshot().getOrThrow().toString()).put("schemaVersion", "1")
         assertTrue(store.previewImport(snapshot).isFailure)
