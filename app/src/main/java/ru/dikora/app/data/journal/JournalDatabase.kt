@@ -161,11 +161,11 @@ data class OutingWithEvents(
 
 @Dao
 interface JournalDao {
-    @Query("SELECT * FROM journal_outings ORDER BY startedAt DESC")
+    @Query("SELECT * FROM journal_outings ORDER BY startedAt DESC, id ASC")
     fun observeOutings(): Flow<List<OutingEntity>>
 
     /** Read-only bulk rows used only inside one database transaction for a backup snapshot. */
-    @Query("SELECT * FROM journal_outings ORDER BY startedAt DESC")
+    @Query("SELECT * FROM journal_outings ORDER BY startedAt DESC, id ASC")
     suspend fun getAllOutingsForBackup(): List<OutingEntity>
 
     @Query("SELECT * FROM journal_events ORDER BY occurredAt ASC, id ASC")
@@ -203,10 +203,10 @@ interface JournalDao {
     @Query("DELETE FROM journal_outings WHERE id = :id")
     suspend fun deleteOuting(id: String)
 
-    @Query("SELECT * FROM journal_events WHERE outingId = :outingId ORDER BY occurredAt DESC")
+    @Query("SELECT * FROM journal_events WHERE outingId = :outingId ORDER BY occurredAt DESC, id ASC")
     suspend fun getEvents(outingId: String): List<JournalEventEntity>
 
-    @Query("SELECT * FROM journal_events ORDER BY occurredAt ASC")
+    @Query("SELECT * FROM journal_events ORDER BY occurredAt ASC, id ASC")
     suspend fun getAllEventsForAnalytics(): List<JournalEventEntity>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
