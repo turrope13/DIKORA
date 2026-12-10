@@ -67,25 +67,18 @@ internal fun OnlineRasterSurface(
     LaunchedEffect(keys.toSet(), retry) {
         images.keys.toList().filterNot { it in keys }.forEach { images.remove(it) }
         failed = false
-        for (tile in keys) {
-            if (images.containsKey(tile)) continue
-            try {
-                val bytes = client.load(tile)
-                val bitmap = withContext(Dispatchers.Default) {
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                    require(options.outWidth == 256 && options.outHeight == 256)
-                    requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)).asImageBitmap()
-                }
-                images[tile] = bitmap
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                failed = true
-                latestError("Не удалось загрузить онлайн-карту")
-                break
+        val report = loadVisibleTiles(keys.filterNot(images::containsKey)) { tile ->
+            val bytes = client.load(tile)
+            val bitmap = withContext(Dispatchers.Default) {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                require(options.outWidth == 256 && options.outHeight == 256) { "Неверные размеры тайла" }
+                requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)).asImageBitmap()
             }
+            images[tile] = bitmap
         }
+        failed = report.failed > 0
+        latestError(if (failed) "Часть онлайн-карты недоступна. Сохранённые точки доступны." else "")
     }
     val background = MaterialTheme.colorScheme.surfaceVariant
     val markerColor = MaterialTheme.colorScheme.primary
@@ -147,7 +140,7 @@ internal fun OnlineRasterSurface(
         }
         if (failed) Surface(Modifier.align(Alignment.TopCenter)) {
             Column(Modifier.padding(8.dp)) {
-                Text("Не удалось загрузить карту")
+                Text("Часть карты недоступна")
                 androidx.compose.material3.TextButton(onClick = { retry++ }) { Text("Повторить") }
             }
         }

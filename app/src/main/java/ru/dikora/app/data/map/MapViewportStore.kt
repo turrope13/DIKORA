@@ -9,7 +9,14 @@ import ru.dikora.app.ui.map.MapViewport
 class MapViewportStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("dikora_map_viewport_v1", Context.MODE_PRIVATE)
 
-    fun load(mapId: String): MapViewport? {
+    fun load(mapId: String): MapViewport? = try {
+        loadValid(mapId)
+    } catch (_: ClassCastException) {
+        // Viewport is optional; malformed preferences must not prevent opening the map.
+        null
+    }
+
+    private fun loadValid(mapId: String): MapViewport? {
         val prefix = "viewport.$mapId."
         val latitude = preferences.getString(prefix + "lat", null)?.toDoubleOrNull() ?: return null
         val longitude = preferences.getString(prefix + "lon", null)?.toDoubleOrNull() ?: return null

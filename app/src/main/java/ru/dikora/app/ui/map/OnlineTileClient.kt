@@ -2,6 +2,8 @@ package ru.dikora.app.ui.map
 
 import android.content.Context
 import android.net.http.HttpResponseCache
+import android.os.SystemClock
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
@@ -20,6 +22,9 @@ internal class OnlineTileClient(context: Context) {
 
     suspend fun load(tile: OnlineTileCoordinates): ByteArray = withContext(Dispatchers.IO) {
         check(cacheReady) { "Кеш онлайн-карт недоступен" }
+        if (SystemClock.elapsedRealtime() < blockedUntilElapsed) {
+            throw OnlineTileRequestPausedException("Сервер карты временно ограничил запросы.")
+        }
         val url = URL("https://tile.openstreetmap.org/${tile.zoom}/${tile.x}/${tile.y}.png")
         val connection = url.openConnection() as HttpsURLConnection
         try {
@@ -29,7 +34,21 @@ internal class OnlineTileClient(context: Context) {
             connection.useCaches = true
             connection.setRequestProperty("User-Agent", "DIKORA/1.1.0 (https://github.com/turrope13/DIKORA)")
             connection.setRequestProperty("Accept", "image/png")
-            check(connection.responseCode == 200) { "Карта недоступна: HTTP ${connection.responseCode}" }
+            val status = connection.responseCode
+            if (status != 200) {
+                if (status == 403 || status == 429 || status == 503) {
+                    val retrySeconds = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                    val retryDate = connection.getHeaderFieldDate("Retry-After", -1L)
+                    val wait = onlineTileRetryDelayMillis(status, retrySeconds, retryDate, System.currentTimeMillis())
+                    synchronized(cacheLock) {
+                        val now = SystemClock.elapsedRealtime()
+                        blockedUntilElapsed = maxOf(blockedUntilElapsed, now + wait.coerceAtMost(Long.MAX_VALUE - now))
+                    }
+                    throw OnlineTileRequestPausedException("Сервер карты временно ограничил запросы: HTTP $status")
+                }
+                if (status == 404 || status == 410) throw OnlineTileMissingException("Тайл недоступен: HTTP $status")
+                throw IOException("Карта недоступна: HTTP $status")
+            }
             check(connection.contentType?.substringBefore(';')?.trim()?.equals("image/png", ignoreCase = true) == true) { "Неверный формат тайла" }
             check(connection.contentLength <= MAX_TILE_BYTES) { "Тайл превышает допустимый размер" }
             coroutineContext.ensureActive()
@@ -40,6 +59,7 @@ internal class OnlineTileClient(context: Context) {
                     coroutineContext.ensureActive()
                     val count = input.read(buffer)
                     if (count == -1) break
+                    if (count == 0) throw IOException("Чтение тайла остановилось")
                     check(output.size() + count <= MAX_TILE_BYTES) { "Тайл превышает допустимый размер" }
                     output.write(buffer, 0, count)
                 }
@@ -54,6 +74,7 @@ internal class OnlineTileClient(context: Context) {
 
     private companion object {
         val cacheLock = Any()
+        @Volatile var blockedUntilElapsed = 0L
         const val MAX_TILE_BYTES = 1024 * 1024
     }
 }

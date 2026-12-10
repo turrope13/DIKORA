@@ -24,6 +24,12 @@ object GpsFixPolicy {
     fun isAcceptableAccuracy(accuracyMeters: Float?): Boolean =
         accuracyMeters != null && accuracyMeters.isFinite() &&
             accuracyMeters >= 0f && accuracyMeters <= MAX_ACCEPTED_ACCURACY_METERS
+
+    fun isUsableFix(latitude: Double, longitude: Double, accuracyMeters: Float?,
+        fixElapsedNanos: Long, startedElapsedNanos: Long, nowElapsedNanos: Long): Boolean =
+        CoordinateValidator.isValid(latitude, longitude) &&
+            isAcceptableAccuracy(accuracyMeters) &&
+            fixElapsedNanos >= startedElapsedNanos && fixElapsedNanos <= nowElapsedNanos
 }
 
 class GpsLocationProvider(context: Context) {
@@ -32,7 +38,7 @@ class GpsLocationProvider(context: Context) {
 
     suspend fun requestSingleFix(): Location = withTimeoutOrNull(30_000L) {
         requestFixInternal()
-    } ?: error("Не удалось получить координаты GPS за 30 секунд. Повтори попытку на открытом месте.")
+    } ?: error("Не удалось получить свежий GPS-фикс с точностью до 100 м за 30 секунд. Повтори попытку на открытом месте.")
 
     private suspend fun requestFixInternal(): Location = withContext(Dispatchers.Main.immediate) {
         if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -48,8 +54,10 @@ class GpsLocationProvider(context: Context) {
                 override fun onLocationChanged(location: Location) {
                     // Ignore stale cached callbacks and never fall back to network/coarse providers.
                     if (location.provider != LocationManager.GPS_PROVIDER ||
-                        location.elapsedRealtimeNanos < requestStartedAt ||
-                        !continuation.isActive
+                        !continuation.isActive ||
+                        !GpsFixPolicy.isUsableFix(location.latitude, location.longitude,
+                            location.accuracy.takeIf { location.hasAccuracy() },
+                            location.elapsedRealtimeNanos, requestStartedAt, SystemClock.elapsedRealtimeNanos())
                     ) return
                     runCatching { manager.removeUpdates(this) }
                     continuation.resume(location)

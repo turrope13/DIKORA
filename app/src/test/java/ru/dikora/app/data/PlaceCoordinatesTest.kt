@@ -40,6 +40,19 @@ class PlaceCoordinatesTest {
     }
 
     @Test
+    fun gpsWaitsForFreshValidAccurateFix() {
+        fun accepted(lat: Double = 60.0, lon: Double = 30.0, accuracy: Float? = 80f, time: Long = 120L) =
+            GpsFixPolicy.isUsableFix(lat, lon, accuracy, time, 100L, 150L)
+        assertTrue(accepted())
+        assertFalse(accepted(accuracy = 120f))
+        assertFalse(accepted(accuracy = null))
+        assertFalse(accepted(lat = Double.NaN))
+        assertFalse(accepted(lon = 181.0))
+        assertFalse(accepted(time = 99L))
+        assertFalse(accepted(time = 151L))
+    }
+
+    @Test
     fun decimalCommaIsAcceptedForManualInput() {
         assertEquals(
             CoordinateInputResult.Valid(PlaceCoordinates(60.17, 24.94)),
