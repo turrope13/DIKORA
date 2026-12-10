@@ -433,6 +433,14 @@ class BackupArchiveManager(private val context: Context) {
         warnAboutUnreferencedMedia(warnings, "MAP", File(context.filesDir, "places/photos"), placePhotoNames)
         val offlineMaps = addOfflineMaps(sources, context.filesDir, checkCancellation)
         mapData.put("offlineMaps", JSONArray().apply { offlineMaps.forEach { put(it) } })
+        val routeSnapshot = ru.dikora.app.data.map.RouteStore(context).exportSnapshot().getOrElse {
+            throw IllegalStateException("ROUTE STUDIO store is unreadable.", it)
+        }
+        mapData.put("routeStudioSnapshot", routeSnapshot)
+        if (routeSnapshot.getJSONObject("library").getJSONArray("routes").length() > 0 ||
+            routeSnapshot.getJSONObject("planLinks").length() > 0) {
+            warnings.add("ROUTE STUDIO: маршруты и связи включены в архив как дополнительный снимок; автоматическое восстановление пока не поддерживается.")
+        }
         addJson("data/map.json", "MAP", mapData, placeIds.size + offlineMaps.size)
 
         val gearPrefs = prefs("dikora_gear")
