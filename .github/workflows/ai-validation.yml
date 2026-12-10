@@ -206,9 +206,18 @@ jobs:
                           msg = f"[{err.attrib.get('id')}] {err.attrib.get('message')} ({loc_str})"
                           print(f"::error title=Lint Error::{msg}")
                   if warnings:
-                      print("LINT TOP WARNINGS:")
-                      for w in warnings[:15]:
-                          print(f"::warning title=Lint Warning::[{w.attrib.get('id')}] {w.attrib.get('message')}")
+                      print("LINT WARNINGS:")
+                      for w in warnings:
+                          loc = w.find('location')
+                          loc_str = f"{loc.attrib.get('file', '')}:{loc.attrib.get('line', '')}" if loc is not None else ""
+                          msg = f"[{w.attrib.get('id')}] {w.attrib.get('message')} ({loc_str})"
+                          print(msg)
+                      if summary_file:
+                          from collections import Counter
+                          with open(summary_file, 'a') as sf:
+                              sf.write("#### Warnings by rule\n\n")
+                              for rule, count in Counter(w.attrib.get('id', 'Unknown') for w in warnings).most_common():
+                                  sf.write(f"- {rule}: {count}\n")
               except Exception as e:
                   print(f"Error parsing lint XML: {e}")
           else:
