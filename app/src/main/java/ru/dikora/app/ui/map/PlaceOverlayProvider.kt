@@ -53,23 +53,44 @@ object PlaceOverlayProvider {
         require(thresholdDegrees.isFinite() && thresholdDegrees in 0.0..180.0)
         if (points.isEmpty()) return emptyList()
         val clusters = mutableListOf<MapPlaceCluster>()
-        val unassigned = java.util.LinkedList(points.filter {
+        val valid = points.filter {
             CoordinateValidator.isValid(it.coordinates.latitude, it.coordinates.longitude)
-        })
+        }
+        val byLatitude = valid.indices.sortedBy { valid[it].coordinates.latitude }
+        val assigned = BooleanArray(valid.size)
+        fun lowerBound(latitude: Double): Int {
+            var low = 0
+            var high = byLatitude.size
+            while (low < high) {
+                val mid = low + (high - low) / 2
+                if (valid[byLatitude[mid]].coordinates.latitude < latitude) low = mid + 1
+                else high = mid
+            }
+            return low
+        }
 
-        while (unassigned.isNotEmpty()) {
-            val leader = unassigned.removeFirst()
+        for (leaderIndex in valid.indices) {
+            if (assigned[leaderIndex]) continue
+            assigned[leaderIndex] = true
+            val leader = valid[leaderIndex]
             val grouped = mutableListOf(leader)
-            val iterator = unassigned.iterator()
-            while (iterator.hasNext()) {
-                val candidate = iterator.next()
-                val dLat = Math.abs(candidate.coordinates.latitude - leader.coordinates.latitude)
+            val matches = mutableListOf<Int>()
+            val latitude = leader.coordinates.latitude
+            var cursor = lowerBound(Math.nextDown(latitude - thresholdDegrees))
+            while (cursor < byLatitude.size) {
+                val index = byLatitude[cursor++]
+                val candidate = valid[index]
+                if (candidate.coordinates.latitude > Math.nextUp(latitude + thresholdDegrees)) break
+                if (assigned[index]) continue
+                val dLat = Math.abs(candidate.coordinates.latitude - latitude)
                 val dLon = Math.abs(wrappedLongitudeDelta(candidate.coordinates.longitude - leader.coordinates.longitude))
                 if (dLat <= thresholdDegrees && dLon <= thresholdDegrees) {
-                    grouped.add(candidate)
-                    iterator.remove()
+                    assigned[index] = true
+                    matches.add(index)
                 }
             }
+            matches.sort()
+            matches.forEach { grouped.add(valid[it]) }
             val centerLat = grouped.sumOf { it.coordinates.latitude } / grouped.size
             val centerLon = wrappedLongitudeDelta(leader.coordinates.longitude + grouped.sumOf {
                 wrappedLongitudeDelta(it.coordinates.longitude - leader.coordinates.longitude)
