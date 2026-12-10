@@ -14,10 +14,10 @@ data class YearReview(val year: Int, val statistics: JournalStatistics, val mont
 }
 
 fun availableReviewYears(outings: List<OutingEntity>, zone: ZoneId): List<Int> =
-    outings.distinctBy { it.id }.map { Instant.ofEpochMilli(it.startedAt).atZone(zone).year }.distinct().sortedDescending()
+    unambiguousJournalOutings(outings).map { Instant.ofEpochMilli(it.startedAt).atZone(zone).year }.distinct().sortedDescending()
 
 fun calculateYearReview(year: Int, outings: List<OutingEntity>, events: List<JournalEventEntity>, zone: ZoneId): YearReview {
-    val selected = outings.distinctBy { it.id }.filter { Instant.ofEpochMilli(it.startedAt).atZone(zone).year == year }
+    val selected = unambiguousJournalOutings(outings).filter { Instant.ofEpochMilli(it.startedAt).atZone(zone).year == year }
     val stats = calculateJournalStatistics(selected, events, zone)
     return YearReview(year, stats, (1..12).map { stats.outingsByMonth[YearMonth.of(year, it)] ?: 0 })
 }

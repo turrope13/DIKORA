@@ -123,6 +123,8 @@ import ru.dikora.app.data.journal.HuntOutcome
 import ru.dikora.app.data.journal.InternalJournalPhotoStore
 import ru.dikora.app.data.journal.JournalEventDraft
 import ru.dikora.app.data.journal.calculateJournalStatistics
+import ru.dikora.app.data.journal.selectJournalEvents
+import ru.dikora.app.data.journal.unambiguousJournalOutings
 import ru.dikora.app.data.journal.calculateFishingAnalytics
 import ru.dikora.app.data.journal.JournalEventEntity
 import ru.dikora.app.data.journal.JournalEventType
@@ -763,14 +765,15 @@ private fun JournalAnalyticsScreen(
     placeVisitStore: PlaceVisitStore,
     onBackToHistory: () -> Unit
 ) {
-    val completed = outings.filter { it.status == OutingStatus.COMPLETED && it.completedAt != null && it.completedAt >= it.startedAt }
-    val elapsedMillis = completed.mapNotNull { it.completedAt?.minus(it.startedAt) }
-    val loadedEvents = remember(outings, analyticsEvents) {
-        val selectedIds = outings.mapTo(hashSetOf()) { it.id }
-        analyticsEvents.orEmpty().filter { it.outingId in selectedIds }.distinctBy { it.id }
+    val confirmedOutings = remember(outings) { unambiguousJournalOutings(outings) }
+    val completed = confirmedOutings.filter { it.status == OutingStatus.COMPLETED && it.completedAt != null && it.completedAt >= it.startedAt }
+    val elapsedMillis = completed.mapNotNull { it.completedAt?.minus(it.startedAt)?.takeIf { duration -> duration >= 0L } }
+    val eventSelection = remember(confirmedOutings, analyticsEvents) {
+        selectJournalEvents(analyticsEvents.orEmpty(), confirmedOutings.mapTo(hashSetOf()) { it.id })
     }
-    val journalStats = remember(outings, analyticsEvents) { calculateJournalStatistics(outings, loadedEvents, ZoneId.systemDefault()) }
-    val fishingStats = remember(outings, analyticsEvents) { calculateFishingAnalytics(outings, loadedEvents) }
+    val loadedEvents = eventSelection.events
+    val journalStats = remember(confirmedOutings, analyticsEvents) { calculateJournalStatistics(confirmedOutings, analyticsEvents.orEmpty(), ZoneId.systemDefault()) }
+    val fishingStats = remember(confirmedOutings, analyticsEvents) { calculateFishingAnalytics(confirmedOutings, analyticsEvents.orEmpty()) }
     val fishingEvents = loadedEvents.filter { it.type == JournalEventType.FISHING_RESULT }
     val recordedFishCounts = fishingEvents.mapNotNull { it.fishCount?.takeIf { count -> count >= 0 }?.toLong() }
     val recordedFishWeights = fishingEvents.mapNotNull { it.fishWeight?.takeIf { weight -> weight.isFinite() && weight >= 0.0 } }
@@ -780,14 +783,14 @@ private fun JournalAnalyticsScreen(
     val visitLinks = (visitLinksResult as? PlaceVisitLoadResult.Success)?.links
     val livePlaceIds = savedPlaces.mapTo(mutableSetOf(), PlaceEntry::id)
     val visitsByPlace = if (visitLinks != null) {
-        outings.mapNotNull { outing ->
+        confirmedOutings.mapNotNull { outing ->
             placeVisitStore.effectivePlaceId(visitLinks, outing.id, outing.updatedAt)
                 ?.takeIf { it in livePlaceIds }
         }.groupingBy { it }.eachCount()
     } else emptyMap()
     val placeById = savedPlaces.associateBy(PlaceEntry::id)
     val topPlaces = visitsByPlace.entries.sortedByDescending { it.value }.take(5)
-    val liveOutingIds = outings.mapTo(mutableSetOf(), OutingEntity::id)
+    val liveOutingIds = confirmedOutings.mapTo(mutableSetOf(), OutingEntity::id)
     val gearSelections = gearRecords.values.filter { it.outingId in liveOutingIds }
     val kitUsage = gearSelections.mapNotNull(JournalGearSelection::kit)
         .groupingBy { it.id to it.name }.eachCount()
@@ -796,7 +799,7 @@ private fun JournalAnalyticsScreen(
         (selection.kit?.items.orEmpty() + selection.items).distinctBy { it.id }
     }.groupingBy { it.id to it.name }.eachCount()
         .entries.sortedByDescending { it.value }.take(5)
-    val recentMonths = outings.groupBy { outing ->
+    val recentMonths = confirmedOutings.groupBy { outing ->
         YearMonth.from(Instant.ofEpochMilli(outing.startedAt).atZone(ZoneId.systemDefault()).toLocalDate())
     }.toSortedMap(compareByDescending<YearMonth> { it }).entries.take(6)
     val fishResultsByMonth = fishingEvents.groupBy { event ->
@@ -828,10 +831,13 @@ private fun JournalAnalyticsScreen(
         ) {
             item {
                 JournalAnalyticsCard(title = "Выезды") {
-                    Text("Всего записей: ${outings.size}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Завершено: ${completed.size}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Всего записей: ${journalStats.totalOutings}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Завершено: ${journalStats.completedOutings}", style = MaterialTheme.typography.bodyMedium)
+                    if (eventSelection.ambiguousIds.isNotEmpty() || outings.distinct().size != confirmedOutings.size) {
+                        Text("Неоднозначные записи исключены из статистики. Проверьте историю выездов.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     OutingKind.entries.forEach { kind ->
-                        val count = outings.count { it.kind == kind }
+                        val count = journalStats.outingsByKind[kind] ?: 0
                         if (count > 0) Text("${kind.label}: $count", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
