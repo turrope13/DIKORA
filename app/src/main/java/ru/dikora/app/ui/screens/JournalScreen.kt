@@ -39,7 +39,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -51,7 +51,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -1171,7 +1171,7 @@ private fun JournalDetailScreen(
     val linkedPlace = outingLinkResult?.second?.let { id -> savedPlaces.firstOrNull { it.id == id } }
     if (outing == null) {
         Column(Modifier.fillMaxSize().padding(DikoraTokens.pageGutter)) {
-            TextButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, null); Text("  К дневнику") }
+            TextButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Text("  К дневнику") }
             Text("Запись не найдена.", style = MaterialTheme.typography.titleMedium)
         }
         return
@@ -1179,7 +1179,7 @@ private fun JournalDetailScreen(
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, null); Text("  Дневник") }
+            TextButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, null); Text("  Дневник") }
             Spacer(Modifier.weight(1f))
             Text(outing.status.label.uppercase(Locale("ru")), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }
@@ -1189,7 +1189,7 @@ private fun JournalDetailScreen(
             Text("Открыть поездку в FIELD MODE")
         }
         if (knowledgeAvailable) TextButton(onClick = onOpenKnowledge, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Rounded.MenuBook, contentDescription = null); Text("  Открыть офлайн-справочник, не закрывая выезд")
+            Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = null); Text("  Открыть офлайн-справочник, не закрывая выезд")
         }
         if (weatherRepository != null) TextButton(onClick = { onOpenWeather(outing.id) }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.Cloud, contentDescription = null)
@@ -1816,7 +1816,7 @@ private fun OutingFormDialog(
                 }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("Заметка (необязательно)") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
                 if (knowledgeAvailable) OutlinedButton(onClick = ::openKnowledgeReference, modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.controlRadius) {
-                    Icon(Icons.Rounded.MenuBook, null); Spacer(Modifier.width(7.dp)); Text("Открыть справочник, не закрывая форму")
+                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null); Spacer(Modifier.width(7.dp)); Text("Открыть справочник, не закрывая форму")
                 }
                 if (initial?.status == OutingStatus.COMPLETED) {
                     OutlinedTextField(value = finalComment, onValueChange = { finalComment = it }, label = { Text("Итоговый комментарий") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
