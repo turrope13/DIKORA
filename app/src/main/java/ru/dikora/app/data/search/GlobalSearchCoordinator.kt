@@ -44,8 +44,9 @@ import ru.dikora.app.data.safety.SafetyRepository
 import ru.dikora.app.data.weather.WeatherLoadResult
 import ru.dikora.app.data.weather.WeatherObservation
 import ru.dikora.app.data.weather.WeatherRepository
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Modules represented in the global-search UI. All source reads remain local. */
@@ -262,17 +263,18 @@ class GlobalSearchCoordinator(
         }
 
         gear?.let { data ->
+            val uniqueItems = data.snapshot.items.groupBy { it.id }.mapNotNull { (id, items) -> items.singleOrNull()?.let { id to it } }.toMap()
             data.snapshot.items.forEach { item ->
                 add(GlobalSearchModule.GEAR, result(
                     normalized, GlobalSearchModule.GEAR, GlobalSearchTarget.GEAR_ITEM, item.id,
                     item.name, listOf(item.category.label, item.brand, item.model, item.description).filterNotNull().filter(String::isNotBlank).joinToString(" · "),
                     item.category.label, item.condition.label, item.updatedAt, data.favoriteIds?.contains(item.id),
-                    listOf(item.name, item.brand.orEmpty(), item.model.orEmpty(), item.category.label, item.description),
+                    listOf(item.name, item.brand.orEmpty(), item.model.orEmpty(), item.category.label, item.description, item.notes),
                     fieldModePlanId = uniquePlanByGearItem[item.id]?.id
                 ))
             }
             data.snapshot.kits.forEach { kit ->
-                val memberNames = kit.itemIds.mapNotNull { data.snapshot.items.singleOrNull { item -> item.id == it }?.name }
+                val memberNames = kit.itemIds.mapNotNull { uniqueItems[it]?.name }
                 add(GlobalSearchModule.GEAR, result(
                     normalized, GlobalSearchModule.GEAR, GlobalSearchTarget.GEAR_KIT, kit.id,
                     kit.name, buildList {
@@ -535,7 +537,7 @@ class GlobalSearchCoordinator(
         )
     }
 
-    private fun formatDate(value: Long): String = DATE_FORMAT.format(Date(value))
+    private fun formatDate(value: Long): String = DATE_FORMAT.format(Instant.ofEpochMilli(value).atZone(ZoneId.systemDefault()))
 
     private sealed interface SourceRead<out T> {
         data class Success<T>(val value: T, val warning: String? = null) : SourceRead<T>
@@ -573,7 +575,7 @@ class GlobalSearchCoordinator(
         const val MAX_TITLE_LENGTH = 180
         const val MAX_DESCRIPTION_LENGTH = 240
         const val DEFAULT_PROFILE_NAME = "Гость DIKORA"
-        val DATE_FORMAT = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
+        val DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
         val PHONE_PATTERN = Regex("(?<!\\w)(?:\\+?\\d[\\d\\s().-]{5,}\\d)(?!\\w)")
         val COORDINATE_PAIR_PATTERN = Regex("(?<!\\d)[+-]?\\d{1,3}[.,]\\d{4,}\\s*[,;/]\\s*[+-]?\\d{1,3}[.,]\\d{4,}(?!\\d)")
         val RESULT_ORDER = compareBy<GlobalSearchResult> { it.relevance }
@@ -582,11 +584,13 @@ class GlobalSearchCoordinator(
     }
 }
 
-private fun normalize(value: String): String = value.trim().lowercase(Locale.ROOT)
+internal fun normalizeGlobalSearch(value: String): String = value.trim().lowercase(Locale.ROOT).replace('ё', 'е').replace(SEARCH_WHITESPACE, " ")
+private val SEARCH_WHITESPACE = Regex("\\s+")
+private fun normalize(value: String): String = normalizeGlobalSearch(value)
 private fun sanitizeText(value: String): String = value
     .replace(COORDINATE_PAIR_PATTERN, "[координаты скрыты]")
     .replace(PHONE_PATTERN) { match -> if (DATE_ONLY_PATTERN.matches(match.value)) match.value else "[контакт скрыт]" }
-    .replace(Regex("\\s+"), " ")
+    .replace(SEARCH_WHITESPACE, " ")
     .trim()
 private fun appendWarning(current: String?, next: String): String = listOfNotNull(current, next).joinToString(" ")
 
