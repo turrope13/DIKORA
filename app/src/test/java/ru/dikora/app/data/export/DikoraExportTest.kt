@@ -236,6 +236,27 @@ class DikoraExportTest {
         gate.complete(nextToken)
     }
 
+    @Test fun repeatedExportOfSameRecordUsesIndependentOperationTokens() {
+        var persisted: String? = null
+        val gate = ExportRequestGate(null) { persisted = it }
+        val request = LocalExportRequest("MAP", "PLACE", "same-place", "MAP-place")
+        val first = requireNotNull(gate.begin(request))
+        gate.complete(first)
+        val second = requireNotNull(gate.begin(request))
+        assertTrue(first != second)
+        assertEquals(request, LocalExportRequest.decode(second))
+        gate.complete(first)
+        assertTrue(gate.isActive)
+        assertFalse(gate.acceptConfirmation(first))
+        assertTrue(gate.acceptConfirmation(second))
+        assertTrue(launchSafAfterConfirmation(gate, second) {})
+        assertEquals(second, persisted)
+        assertFalse(gate.markResultReceived(first, "content://saf/stale"))
+        assertTrue(gate.markResultReceived(second, "content://saf/new"))
+        gate.complete(second)
+        assertFalse(gate.isActive)
+    }
+
     @Test fun privacyConfirmationTextNamesPlaintextPrivateDataCoordinatesAndBothActions() {
         assertTrue(EXPORT_PRIVACY_WARNING.contains("не зашифрован"))
         assertTrue(EXPORT_PRIVACY_WARNING.contains("личные записи"))
