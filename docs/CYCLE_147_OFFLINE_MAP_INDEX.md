@@ -1,0 +1,3 @@
+# Cycle 147 — offline map index metadata and verification admission
+
+Reject malformed optional coverage (partial, nonfinite, reversed or out of range), unsupported or invalid format versions and malformed map date, nonpositive import timestamp. Preserve original index on rejection. Three regression tests. Per-ID verification admission under shared index lock prevents duplicate verification and deletion during verification across catalog instances; cancellation clears active selection and zero-byte reads fail. This guard is process-local; concurrent verification/removal and cancellation on actual devices, renderer lifecycle, and full-file durability remain unverified. No new map files, providers, APK or paid service. CI pending.
