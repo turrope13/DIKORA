@@ -25,7 +25,9 @@ fun browseCollection(collection: KnowledgeCollection, entries: List<KnowledgeEnt
     fun verified(row: CollectionBrowseRow) = active(row) && row.entry?.article?.let {
         it.sourceStatus == KnowledgeSourceStatus.VERIFIED && (it.verifiedAt ?: 0L) > 0L
     } == true
-    fun unopened(row: CollectionBrowseRow) = active(row) && row.entry?.personal?.lastViewedAt == null
+    fun unopened(row: CollectionBrowseRow) = active(row) &&
+        row.entry?.article?.sourceStatus != KnowledgeSourceStatus.OUTDATED &&
+        row.entry?.personal?.lastViewedAt == null
     fun attention(row: CollectionBrowseRow) = !verified(row)
     val terms = normalize(query).split(' ').filter { it.isNotBlank() }.distinct()
     val shown = all.filter { row ->
