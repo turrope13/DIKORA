@@ -260,35 +260,42 @@ internal fun BackupCenterSection() {
                     Text("Восстановить из архива (временно отключено)")
                 }
             }
-            Text("Восстановление временно недоступно. Архив можно сохранить и проверить.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text("Восстановление временно недоступно. Даже успешно проверенный архив не означает, что восстановление данных уже поддерживается.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             latestReport?.let { report ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Restore Preview: ${report.status} · архив: ${report.archiveCompleteness ?: "v1/не указан"}", fontWeight = FontWeight.SemiBold)
+                        Text("Результат проверки архива", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(when (report.status) {
+                            BackupValidationStatus.VALID -> "Проверка пройдена"
+                            BackupValidationStatus.VALID_WITH_WARNINGS -> "Есть ограничения"
+                            BackupValidationStatus.INVALID -> "Архив не прошёл проверку"
+                            BackupValidationStatus.UNSUPPORTED_VERSION -> "Версия не поддерживается"
+                        }, style = MaterialTheme.typography.titleSmall, color = if (report.status == BackupValidationStatus.VALID) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                        Text("Архив: ${report.archiveCompleteness ?: "v1/не указан"} · ${report.status}", style = MaterialTheme.typography.bodySmall)
                         Text("Создан: ${report.createdAt ?: "не указан"}", style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Полнота: ${report.coverage}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                             Text("Согласованность: ${report.consistency}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                             Text("Целостность: ${report.integrity}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Формат: ${report.formatCompatibility}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             Text("Связи: ${report.relationshipIntegrity}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             Text("Готовность: ${report.restoreReadiness}", style = MaterialTheme.typography.bodySmall, color = if (report.restoreReadiness == ru.dikora.app.data.backup.BackupRestoreReadiness.BLOCKED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
                         }
-                        Text("Верификация безопасности (Stage 35):", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Проверки целостности и безопасности", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Структура ZIP: ${report.archiveStructure}", style = MaterialTheme.typography.bodySmall)
                             Text("CRC-32: ${report.crcIntegrity}", style = MaterialTheme.typography.bodySmall)
                             Text("SHA-256: ${report.sha256Integrity}", style = MaterialTheme.typography.bodySmall)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Медиа: ${report.mediaValidation}", style = MaterialTheme.typography.bodySmall)
                             Text("Контракт: ${report.dataContract}", style = MaterialTheme.typography.bodySmall)
                             Text("Связи: ${report.relationshipValidation}", style = MaterialTheme.typography.bodySmall)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Лимиты ресурсов: ${report.resourceLimits}", style = MaterialTheme.typography.bodySmall)
                             Text("Общий итог: ${report.overallVerification}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = if (report.overallVerification == ru.dikora.app.data.backup.BackupVerificationStatus.VALID) MaterialTheme.colorScheme.primary else if (report.overallVerification == ru.dikora.app.data.backup.BackupVerificationStatus.INVALID) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary)
                         }
