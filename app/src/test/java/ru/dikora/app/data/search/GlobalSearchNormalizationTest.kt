@@ -26,6 +26,16 @@ class GlobalSearchNormalizationTest {
         assertEquals(3, globalSearchRelevance("лес телефон", "Запись", fields))
     }
 
+    @Test fun canonicalRussianCharactersMatchAndContactsAreRedacted() {
+        assertEquals("синий ерш", normalizeGlobalSearch("Синии\u0306 е\u0308рш"))
+        for (coordinate in listOf("55.12 37.12", "+55.123; -37.123", "55,1234 / 37,1234")) {
+            assertNull(globalSearchRelevance(normalizeGlobalSearch(coordinate), "Запись", listOf(coordinate)))
+            assertEquals(2, globalSearchRelevance("координаты скрыты", "Запись", listOf(coordinate)))
+        }
+        assertNull(globalSearchRelevance("person@example.org", "Запись", listOf("person@example.org")))
+        assertNull(globalSearchRelevance("example.org", "Запись", listOf("person@example.org")))
+    }
+
     @Test fun collapsesWhitespace() {
         assertEquals("лесное озеро", normalizeGlobalSearch("  Лесное\t\n озеро  "))
         assertEquals("", normalizeGlobalSearch(" \t "))

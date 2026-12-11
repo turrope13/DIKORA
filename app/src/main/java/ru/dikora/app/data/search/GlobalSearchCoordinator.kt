@@ -123,6 +123,8 @@ class GlobalSearchCoordinator(
         }
 
     private suspend fun searchInternal(query: String, forceRefresh: Boolean): GlobalSearchLoad {
+        if (query.length > GLOBAL_SEARCH_QUERY_LIMIT) return GlobalSearchLoad(emptyList(),
+            mapOf(GlobalSearchModule.ALL to "Запрос превышает допустимую длину."), emptyMap(), emptySet())
         val normalized = normalize(query)
         if (normalized.isBlank()) return GlobalSearchLoad(emptyList(), emptyMap(), emptyMap(), emptySet())
 
@@ -416,7 +418,8 @@ class GlobalSearchCoordinator(
             SearchReads(journal.await(), places.await(), placeLinks.await(), gear.await(), planner.await(), tripLinks.await(), knowledge.await(), weather.await(), safety.await(), community.await())
         }
         synchronized(cacheLock) {
-            if (sourceEpoch == epochAtStart) cachedReads.put(loaded, System.nanoTime() / 1_000_000L)
+            if (sourceEpoch == epochAtStart && loaded.allSourcesHealthy()) cachedReads.put(loaded, System.nanoTime() / 1_000_000L)
+            else cachedReads.clear()
         }
         loaded
     }
@@ -565,7 +568,10 @@ class GlobalSearchCoordinator(
         val weather: SourceRead<WeatherData>,
         val safety: SourceRead<SafetyData>,
         val community: SourceRead<CommunityData>
-    )
+    ) {
+        fun allSourcesHealthy(): Boolean = listOf(journal, places, placeLinks, gear, planner, tripLinks,
+            knowledge, weather, safety, community).all { it is SourceRead.Success && it.warning == null }
+    }
 
     private interface HasSearchWarning { val warning: String? }
     private data class JournalData(val outings: List<OutingEntity>, val events: List<JournalEventEntity>, val favoriteIds: Set<String>?, override var warning: String? = null) : HasSearchWarning
@@ -593,11 +599,14 @@ class GlobalSearchCoordinator(
     }
 }
 
-internal fun normalizeGlobalSearch(value: String): String = value.lowercase(Locale.ROOT).replace('ё', 'е').replace(SEARCH_WHITESPACE, " ").trim()
+internal const val GLOBAL_SEARCH_QUERY_LIMIT = 256
+internal fun normalizeGlobalSearch(value: String): String = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
+    .lowercase(Locale.ROOT).replace('ё', 'е').replace(SEARCH_WHITESPACE, " ").trim()
 private val SEARCH_WHITESPACE = Regex("[\\s\\p{Z}]+")
 private fun normalize(value: String): String = normalizeGlobalSearch(value)
 private fun sanitizeText(value: String): String = value
-    .replace(COORDINATE_PAIR_PATTERN, "[координаты скрыты]")
+    .replace(ru.dikora.app.data.community.communityCoordinatePattern, "[координаты скрыты]")
+    .replace(EMAIL_PATTERN, "[контакт скрыт]")
     .replace(PHONE_PATTERN) { match -> if (DATE_ONLY_PATTERN.matches(match.value)) match.value else "[контакт скрыт]" }
     .replace(SEARCH_WHITESPACE, " ")
     .trim()
@@ -622,6 +631,7 @@ private fun appendWarning(current: String?, next: String): String = listOfNotNul
 
 private val PHONE_PATTERN = Regex("(?<!\\w)(?:\\+?\\d[\\d\\s().-]{5,}\\d)(?!\\w)")
 private val COORDINATE_PAIR_PATTERN = Regex("(?<!\\d)[+-]?\\d{1,3}[.,]\\d{4,}\\s*[,;/]\\s*[+-]?\\d{1,3}[.,]\\d{4,}(?!\\d)")
+private val EMAIL_PATTERN = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")
 private val DATE_ONLY_PATTERN = Regex("\\d{4}-\\d{2}-\\d{2}")
 
 /** Retains only the best rows, with original encounter order for equal ranks. */

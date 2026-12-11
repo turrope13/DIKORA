@@ -623,7 +623,7 @@ private fun MainShell(
     }
     fun openGlobalSearch(initialQuery: String = "", fromCatalog: Boolean = false) {
         globalSearchState.removeState("global-search")
-        globalSearchQuery = initialQuery
+        globalSearchQuery = initialQuery.take(ru.dikora.app.data.search.GLOBAL_SEARCH_QUERY_LIMIT)
         globalSearchOriginTab = selectedTab
         globalSearchReturnToCatalog = fromCatalog
         returnToGlobalSearchFromJournal = false
@@ -1518,7 +1518,7 @@ private fun MainShell(
                     GlobalSearchScreen(
                         coordinator = globalSearchCoordinator,
                         query = globalSearchQuery,
-                        onQueryChange = { globalSearchQuery = it },
+                        onQueryChange = { globalSearchQuery = it.take(ru.dikora.app.data.search.GLOBAL_SEARCH_QUERY_LIMIT) },
                         onBack = ::closeGlobalSearch,
                         onOpenResult = ::openGlobalSearchResult,
                         onOpenFieldMode = ::openGlobalSearchFieldMode

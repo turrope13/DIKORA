@@ -1159,7 +1159,13 @@ fun PhotoCard(
                                         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
                                         else {
                                             val sample = dikoraImageSampleSize(bounds.outWidth, bounds.outHeight)
-                                            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                                            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+                                                inSampleSize = sample
+                                                inPreferredConfig = Bitmap.Config.ARGB_8888
+                                            })?.let { decoded ->
+                                                if (dikoraDecodedImageFits(decoded.width, decoded.height, decoded.allocationByteCount, DIKORA_IMAGE_MAX_EDGE)) decoded
+                                                else { decoded.recycle(); null }
+                                            }
                                         }
                                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                         throw cancelled
