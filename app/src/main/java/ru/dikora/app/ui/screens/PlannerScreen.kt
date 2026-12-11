@@ -110,8 +110,6 @@ import ru.dikora.app.data.planner.PlannerJournalLaunch
 import ru.dikora.app.data.planner.PlannerLoadResult
 import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.planner.PlannerPlan
-import ru.dikora.app.data.planner.assessPlannerReadiness
-import ru.dikora.app.data.planner.resolvePlannerGearReferences
 import ru.dikora.app.data.planner.plannedExpeditionEnd
 import ru.dikora.app.data.planner.PlannerGearPreparationKey
 import ru.dikora.app.data.planner.PlannerGearPreparationLoadResult
@@ -459,10 +457,9 @@ fun PlannerScreen(
                         TextButton(onClick = { gearKitFilterId = null }) { Text("Сбросить") }
                     }
                 }
-                val averageProgress = currentPlans.mapNotNull { plan ->
-                    val progress = progressByPlanId[plan.id]
-                    progress?.takeIf { it.totalWork > 0 }?.fraction
-                }.takeIf { it.isNotEmpty() }?.average()?.let { (it * 100).toInt() }
+                val availableProgress = currentPlans.mapNotNull { plan -> progressByPlanId[plan.id] }
+                val averageProgress = averagePlannerPreparationProgress(availableProgress)
+                val evaluatedPlans = availableProgress.count { it.percent != null }
                 val factualOutingIds = currentPlans.flatMap { plan -> plan.linkedOutingIds.filter { id -> liveOutings.any { it.id == id } } }.distinct()
                 Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -470,7 +467,7 @@ fun PlannerScreen(
                         Text("${currentPlans.size} планов · ${upcomingCount} ближайших · запланировано ${plansByStatus[PlannerStatus.PLANNED] ?: 0} · завершено ${plansByStatus[PlannerStatus.COMPLETED] ?: 0} · отменено ${plansByStatus[PlannerStatus.CANCELLED] ?: 0}", style = MaterialTheme.typography.bodySmall)
                         Text("Черновики ${plansByStatus[PlannerStatus.DRAFT] ?: 0} · подготовка ${plansByStatus[PlannerStatus.PREPARING] ?: 0} · в процессе ${plansByStatus[PlannerStatus.IN_PROGRESS] ?: 0}", style = MaterialTheme.typography.bodySmall)
                         Text("${completedWithOutings} завершённых планов связаны с фактическими выездами · выездов JOURNAL: ${factualOutingIds.size}", style = MaterialTheme.typography.bodySmall)
-                        Text("Без места: $plansWithoutPlace · ${plansWithIncompletePrep?.let { "с незавершённой подготовкой: $it" } ?: "прогресс подготовки неизвестен (GEAR или локальные отметки недоступны)"}${averageProgress?.let { " · средний прогресс: $it%" }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
+                        Text("Без места: $plansWithoutPlace · ${plansWithIncompletePrep?.let { "с незавершённой подготовкой: $it" } ?: "прогресс подготовки неизвестен (GEAR или локальные отметки недоступны)"}${averageProgress?.let { " · средний прогресс: $it% (оценено $evaluatedPlans/${currentPlans.size})" }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
                         Text("Рыбалка ${currentPlans.count { it.type == PlannerTripType.FISHING }} · охота ${currentPlans.count { it.type == PlannerTripType.HUNTING }} · отдых ${currentPlans.count { it.type == PlannerTripType.REST }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -832,15 +829,13 @@ private fun PlannerPlanDetailsDialog(
         text = {
             Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (gearError == null && preparationError == null) {
-                    val references = resolvePlannerGearReferences(plan, kits, items.map { it.id })
-                    val missingKits = references.unresolvedKitIds
-                    val readiness = assessPlannerReadiness(plan, references.expectedIds, references.availableIds, preparation)
+                    val readiness = plannerPreparationProgress(plan, kits, items, preparation)
                     Text("ГОТОВНОСТЬ К ВЫЕЗДУ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text(if (missingKits.isNotEmpty()) "Полная оценка недоступна: отсутствуют комплекты" else readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
+                    Text(if (readiness.unresolvedKitCount > 0) "Полная оценка недоступна: отсутствуют или неоднозначны комплекты" else readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
                     Text("Задачи: ${readiness.completedTasks}/${readiness.totalTasks} · Обязательные предметы: ${readiness.completedRequiredItems}/${readiness.totalRequiredItems}")
-                    Text("Упаковано: ${readiness.packedGear}/${readiness.totalGear}")
-                    if (readiness.missingGearIds.isNotEmpty() || missingKits.isNotEmpty()) {
-                        Text("Недоступные предметы: ${readiness.missingGearIds.size} · Комплекты: ${missingKits.size}", color = MaterialTheme.colorScheme.error)
+                    Text("Упаковано: ${readiness.packedGear}/${readiness.selectedGear} · Проверено: ${readiness.checkedGear}/${readiness.selectedGear}")
+                    if (readiness.missingGearCount > 0 || readiness.unresolvedKitCount > 0) {
+                        Text("Недоступные предметы: ${readiness.missingGearCount} · Комплекты: ${readiness.unresolvedKitCount}", color = MaterialTheme.colorScheme.error)
                     }
                     Text("Процент отражает отметки подготовки, а не безопасность выезда.", style = MaterialTheme.typography.bodySmall)
                 }
@@ -934,7 +929,8 @@ private fun PlannerPlanDetailsDialog(
                 progress?.let { prep ->
                     Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            if (prep.totalWork == 0) Text("Подготовка ещё не задана", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            if (prep.unresolvedKitCount > 0) Text("Полная оценка недоступна · комплекты: ${prep.unresolvedKitCount}", color = MaterialTheme.colorScheme.error)
+                            else if (prep.totalWork == 0) Text("Подготовка ещё не задана", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             else {
                                 Text("Прогресс подготовки · ${prep.percent}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 LinearProgressIndicator(progress = { prep.fraction }, modifier = Modifier.fillMaxWidth())
