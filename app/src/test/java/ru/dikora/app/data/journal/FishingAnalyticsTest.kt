@@ -24,6 +24,15 @@ class FishingAnalyticsTest {
     }
 
     @Test
+    fun conflictingIdInOtherOutingPreventsFalseZeroCatch() {
+        val report = calculateFishingAnalytics(listOf(outing("a"), outing("b", OutingKind.REST)),
+            listOf(result("same", "a", 0), result("same", "b", 9)))
+        assertEquals(0, report.outingsWithExplicitZeroCatch)
+        assertEquals(1, report.outingsWithUnknownResult)
+        assertTrue(report.lures.isEmpty())
+    }
+
+    @Test
     fun lureStatisticsExcludeUnfinishedAndNonFishingOutings() {
         val first = result("1", "a", 3, "Воблер  красный")
         val report = calculateFishingAnalytics(

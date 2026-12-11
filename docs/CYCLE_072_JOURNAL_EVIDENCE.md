@@ -1,0 +1,3 @@
+# Cycle 072 — journal evidence integrity
+
+Catch statistics and journal presentation exclude fishing results attached to non-fishing outings. Hunting observation presentation requires hunting outings. Conflicting event identities are resolved across the supplied outing scope before the completed-fishing filter. Year reports expose the count of unambiguous wrong-kind fishing results excluded from totals when catch data is available. Four regression tests cover wrong-kind results, cross-kind conflicting IDs and report disclosure. No database or dependency changes, no APK. Android CI and device verification pending.

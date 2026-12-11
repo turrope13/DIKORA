@@ -12,7 +12,8 @@ data class JournalStatistics(
     val outingsByMonth: Map<YearMonth, Int>,
     val recordedFishCount: Long,
     val fishingResultsWithoutValidCount: Int,
-    val species: List<JournalSpeciesStatistics>
+    val species: List<JournalSpeciesStatistics>,
+    val excludedFishingResults: Int = 0
 )
 
 /** Read-only statistics over the supplied outing selection; missing counts are never invented. */
@@ -23,7 +24,10 @@ fun calculateJournalStatistics(
 ): JournalStatistics {
     val uniqueOutings = unambiguousJournalOutings(outings)
     val ids = uniqueOutings.mapTo(hashSetOf()) { it.id }
-    val results = selectedFishingResults(events, ids)
+    val fishingIds = uniqueOutings.filter { it.kind == OutingKind.FISHING }.mapTo(hashSetOf()) { it.id }
+    val selection = selectJournalEvents(events, ids)
+    val fishingResults = selection.events.filter { it.type == JournalEventType.FISHING_RESULT }
+    val results = fishingResults.filter { it.outingId in fishingIds }
     val species = results.filter { !it.fishSpecies.isNullOrBlank() }
         .groupBy { normalizeJournalSearchQuery(it.fishSpecies.orEmpty()) }
         .map { (_, entries) ->
@@ -37,6 +41,7 @@ fun calculateJournalStatistics(
         uniqueOutings.groupingBy { YearMonth.from(Instant.ofEpochMilli(it.startedAt).atZone(zoneId)) }.eachCount().toSortedMap(),
         results.sumOf { (it.fishCount ?: 0).coerceAtLeast(0).toLong() },
         results.count { it.fishCount == null || it.fishCount < 0 },
-        species
+        species,
+        fishingResults.size - results.size
     )
 }

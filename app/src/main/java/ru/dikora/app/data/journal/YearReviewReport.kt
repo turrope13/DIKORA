@@ -15,6 +15,8 @@ fun formatYearReviewReport(review: YearReview, catchDataAvailable: Boolean): Str
     if (catchDataAvailable) {
         appendLine("Записанный улов: ${review.statistics.recordedFishCount}")
         appendLine("Записи без корректного количества: ${review.statistics.fishingResultsWithoutValidCount}")
+        if (review.statistics.excludedFishingResults > 0)
+            appendLine("Исключённые записи улова в выездах другого типа: ${review.statistics.excludedFishingResults}")
     } else {
         appendLine("Данные улова недоступны")
     }
@@ -34,5 +36,7 @@ fun formatYearReviewCsv(review: YearReview, catchDataAvailable: Boolean): String
     if (catchDataAvailable) {
         row("recorded_fish_count", "", review.statistics.recordedFishCount.toString())
         row("invalid_count_entries", "", review.statistics.fishingResultsWithoutValidCount.toString())
+        if (review.statistics.excludedFishingResults > 0)
+            row("excluded_wrong_outing_kind", "", review.statistics.excludedFishingResults.toString())
     }
 }
