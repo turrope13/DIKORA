@@ -22,19 +22,43 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
-      - name: Prepare Android SDK
+      - name: Calculate APK source fingerprint
+        id: source
+        run: |
+          set -euo pipefail
+          # Include tracked application sources, native code, assets and Gradle configuration.
+          # Workflow and documentation-only changes do not invalidate the APK.
+          fingerprint="$(git ls-tree -r HEAD -- app gradle gradlew gradlew.bat build.gradle.kts build.gradle settings.gradle.kts settings.gradle gradle.properties buildSrc build-logic libs | sha256sum | cut -d ' ' -f1)"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore previously compiled APKs
+        id: apks
+        uses: actions/cache/restore@v4
+        with:
+          path: apk-cache
+          key: dalveter-preview-apks-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.source.outputs.fingerprint }}
+      - name: Prepare Android SDK for compilation
+        if: steps.apks.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;26.3.11579264' 'cmake;3.22.1' </dev/null
           chmod +x gradlew
       - name: Build ARM64 debug APK
+        if: steps.apks.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           ./gradlew --no-daemon :app:assembleDebug
+          mkdir -p apk-cache
+          cp app/build/outputs/apk/debug/app-debug.apk apk-cache/DALVETER-arm64-debug.apk
+          git rev-parse HEAD > apk-cache/build-commit.txt
+      - name: Export ARM64 APK with provenance
+        run: |
+          set -euo pipefail
           mkdir -p preview
-          cp app/build/outputs/apk/debug/app-debug.apk preview/DALVETER-arm64-debug.apk
-          sha256sum preview/DALVETER-arm64-debug.apk > preview/SHA256SUMS.txt
-          git rev-parse HEAD > preview/commit.txt
+          cp apk-cache/DALVETER-arm64-debug.apk preview/
+          cp apk-cache/build-commit.txt preview/commit.txt
+          git rev-parse HEAD > preview/test-commit.txt
+          printf '%s\n' "${{ steps.source.outputs.fingerprint }}" > preview/source-fingerprint.txt
+          (cd preview && sha256sum DALVETER-arm64-debug.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
           name: DALVETER-arm64-test-apk
@@ -42,6 +66,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Build emulator-only APK
+        if: steps.apks.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -53,6 +78,29 @@ jobs:
           p.write_text(s.replace(old, 'abiFilters += listOf("x86_64")'))
           PY
           ./gradlew --no-daemon :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk apk-cache/DALVETER-x86_64-debug.apk
+          (cd apk-cache && sha256sum DALVETER-arm64-debug.apk DALVETER-x86_64-debug.apk > SHA256SUMS.txt)
+      - name: Verify APK pair
+        run: |
+          set -euo pipefail
+          (cd apk-cache && sha256sum -c SHA256SUMS.txt)
+          test -s apk-cache/build-commit.txt
+      - name: Save compiled APKs before emulator testing
+        if: steps.apks.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: apk-cache
+          key: ${{ steps.apks.outputs.cache-primary-key }}
+      - name: Publish emulator APK for independent testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: DALVETER-x86_64-test-apk
+          path: |
+            apk-cache/DALVETER-x86_64-debug.apk
+            apk-cache/build-commit.txt
+            apk-cache/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 3
       - name: Install Linux emulator runtime libraries
         timeout-minutes: 5
         run: |
@@ -123,7 +171,7 @@ jobs:
           timeout 20 adb shell settings put global window_animation_scale 0
           timeout 20 adb shell settings put global transition_animation_scale 0
           timeout 20 adb shell settings put global animator_duration_scale 0
-          timeout 180 adb install app/build/outputs/apk/debug/app-debug.apk
+          timeout 180 adb install apk-cache/DALVETER-x86_64-debug.apk
       - name: Capture actual screens
         timeout-minutes: 22
         run: |
