@@ -42,6 +42,18 @@ class PlannerReadinessTest {
     }
 
     @Test
+    fun blankGearReferenceIsMissingEvenWhenCallerProvidesMatchingInventoryId() {
+        val result = assessPlannerReadiness(plan(), setOf(" ", "valid"), setOf(" ", "valid"), mapOf(
+            PlannerGearPreparationKey("p", " ") to PlannerGearPreparationState(isPacked = true),
+            PlannerGearPreparationKey("p", "valid") to PlannerGearPreparationState(isPacked = true)
+        ))
+        assertEquals(setOf(" "), result.missingGearIds)
+        assertEquals(1, result.packedGear)
+        assertEquals(50, result.percent)
+        assertFalse(result.isPreparationComplete)
+    }
+
+    @Test
     fun selectedGearIsDeduplicatedAndOtherPlansAreIgnored() {
         val result = assessPlannerReadiness(plan(listOf(
             PlannerChecklistEntry(title = "Аптечка", kind = PlannerChecklistKind.REQUIRED_ITEM, isCompleted = true)

@@ -1,6 +1,7 @@
 package ru.dikora.app.data.planner
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 import org.json.JSONException
@@ -21,8 +22,10 @@ sealed interface PlannerGearPreparationLoadResult {
 }
 
 /** Sidecar checklist state, separate from global stock and the existing PLANNER plan snapshot. */
-class PlannerGearPreparationStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class PlannerGearPreparationStore internal constructor(private val preferences: SharedPreferences) {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    )
 
     fun load(): PlannerGearPreparationLoadResult = synchronized(STORE_LOCK) { loadUnsafe() }
 
@@ -46,7 +49,7 @@ class PlannerGearPreparationStore(context: Context) {
                 return@synchronized Result.failure(IllegalStateException("Отметки уже изменились. Обнови подготовку."))
             }
             val updated = if (!state.isChecked && !state.isPacked && !state.isSelected) current - key else current + (key to state)
-            if (updated == current) return@synchronized Result.success(current)
+            // Even unchanged flags need confirmation: a previous failed commit may have changed memory only.
             val encoded = JSONArray().apply {
                 updated.entries.sortedWith(compareBy({ it.key.planId }, { it.key.gearItemId })).forEach { (entryKey, entryState) ->
                     put(
@@ -60,12 +63,11 @@ class PlannerGearPreparationStore(context: Context) {
                 }
             }.toString()
             val committed = runCatching { preferences.edit().putString(KEY_STATES, encoded).commit() }.getOrDefault(false)
-            if (committed) Result.success(updated)
-            else {
-                val observed = (loadUnsafe() as? PlannerGearPreparationLoadResult.Success)?.states
-                if (observed == updated) Result.success(updated)
-                else Result.failure(IllegalStateException("Не удалось подтвердить сохранение подготовки к выезду."))
-            }
+            val observed = (loadUnsafe() as? PlannerGearPreparationLoadResult.Success)?.states
+            if (committed && observed == updated) Result.success(updated)
+            else Result.failure(IllegalStateException(
+                "Не удалось подтвердить сохранение подготовки к выезду. Обнови данные перед повтором."
+            ))
         }
     }
 

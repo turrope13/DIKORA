@@ -35,6 +35,13 @@ class SafetyAlarmDecisionTest {
         assertEquals(SafetyAlarmDecision.IGNORE, safetyAlarmDecision(plan, 3_500_000L, false, 4_000_000L))
         assertEquals(SafetyAlarmDecision.IGNORE, safetyAlarmDecision(plan.copy(status = SafetyPlanStatus.RETURNED), 3_600_000L, false, 4_000_000L))
     }
+    @Test fun invalidAlarmIdentityOrDeadlineCannotDeliver() {
+        assertEquals(SafetyAlarmDecision.IGNORE,
+            safetyAlarmDecision(plan.copy(id = " "), 3_600_000L, false, 4_000_000L))
+        assertEquals(SafetyAlarmDecision.IGNORE,
+            safetyAlarmDecision(plan.copy(returnAt = 0L), 0L, false, 4_000_000L))
+    }
+
     @Test fun remainingMinutesRoundUpAndNeverGoNegative() {
         assertEquals(2L, safetyRemainingMinutes(plan, 3_539_999L)!!)
         assertEquals(1L, safetyRemainingMinutes(plan, 3_599_999L)!!)
