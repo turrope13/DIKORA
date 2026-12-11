@@ -115,6 +115,13 @@ sealed interface KnowledgeWriteResult {
 }
 
 private val knowledgeSearchSpaces = Regex("[\\s\\p{Z}]+")
+private val knowledgeSearchSeparators = Regex("[^\\p{L}\\p{N}\\p{M}]+")
+
+/** Canonical Unicode and punctuation-insensitive text matching; not taxonomic identification. */
+internal fun normalizeKnowledgeSearchText(value: String): String =
+    java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFC)
+        .lowercase(Locale.ROOT).replace('ё', 'е')
+        .replace(knowledgeSearchSeparators, " ").trim()
 
 fun searchKnowledge(
     entries: List<KnowledgeEntry>,
@@ -131,13 +138,15 @@ fun searchKnowledge(
     checkCancellation: () -> Unit = {}
 ): List<KnowledgeEntry> {
     fun normalize(value: String) = value.lowercase(Locale.ROOT).replace('ё', 'е').replace(knowledgeSearchSpaces, " ").trim()
-    val normalized = normalize(query)
+    val normalized = normalizeKnowledgeSearchText(query)
+    // An explicit punctuation-only query must not silently return the entire catalogue.
+    if (normalized.isEmpty() && query.isNotBlank()) return emptyList()
     val terms = normalized.split(' ').filter { it.isNotBlank() }.distinct()
     val normalizedRegion = normalize(regionQuery)
     val normalizedSeason = normalize(seasonQuery)
     data class Ranked(val entry: KnowledgeEntry, val normalizedTitle: String, val score: Int)
     fun score(entry: KnowledgeEntry, title: String): Int =
-        rankKnowledgeText(entry, title, normalized, terms, ::normalize, checkCancellation)
+        rankKnowledgeText(entry, title, normalized, terms, ::normalizeKnowledgeSearchText, checkCancellation)
     val ranked = entries.asSequence()
         .onEach { checkCancellation() }
         .filter { region == null || (!it.article.isArchived && region in it.article.regions) }
@@ -153,7 +162,7 @@ fun searchKnowledge(
         .filter { normalizedSeason.isBlank() || normalize(it.article.seasonalNotes).contains(normalizedSeason) }
         .map { entry ->
             val title = normalize(entry.article.title)
-            Ranked(entry, title, if (terms.isEmpty()) 0 else score(entry, title))
+            Ranked(entry, title, if (terms.isEmpty()) 0 else score(entry, normalizeKnowledgeSearchText(entry.article.title)))
         }
         .filter { it.score >= 0 }
         .toList()

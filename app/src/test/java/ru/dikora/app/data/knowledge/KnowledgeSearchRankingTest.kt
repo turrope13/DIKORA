@@ -59,6 +59,27 @@ class KnowledgeSearchRankingTest {
         }
     }
 
+    @Test fun punctuationAndCanonicalUnicodeMatchScientificAndRussianNames() {
+        val species = entry("species", "Речной окунь", scientific = "Perca fluviatilis")
+        val mention = entry("mention", "Обзор рыб", summary = "Perca fluviatilis")
+        assertEquals(listOf(species, mention),
+            searchKnowledge(listOf(mention, species), "PERCA—FLUVIATILIS,"))
+        val bird = entry("bird", "Сойка")
+        assertEquals(listOf(bird), searchKnowledge(listOf(bird), "сои\u0306ка"))
+    }
+
+    @Test fun punctuationOnlyQueryDoesNotShowEveryArticle() {
+        val item = entry("a", "Окунь")
+        assertTrue(searchKnowledge(listOf(item), "... — ,").isEmpty())
+        assertEquals(listOf(item), searchKnowledge(listOf(item), "  "))
+    }
+
+    @Test fun stableIdSearchAcceptsHyphenAndSpaceVariants() {
+        val item = entry("mammal-tiger", "Тигр")
+        assertEquals(listOf(item), searchKnowledge(listOf(item), "mammal-tiger"))
+        assertEquals(listOf(item), searchKnowledge(listOf(item), "mammal tiger"))
+    }
+
     @Test fun identicalRelevanceUsesStableExistingOrdering() {
         val a = entry("a", "Окунь")
         val z = entry("z", "Окунь")
