@@ -2,6 +2,10 @@ package ru.dikora.app.ui
 
 internal data class TabBackStep(val destination: String, val remaining: List<String>)
 
+/** An overlay opened from a search result closes before the root returns to search. */
+internal fun shouldReturnToSearchFromRoot(returnPending: Boolean, childOverlayOpen: Boolean): Boolean =
+    returnPending && !childOverlayOpen
+
 /** Bounded, unique history for root tabs. Contextual returns unwind rather than push. */
 internal class TabHistoryPolicy(private val allowed: Set<String>, private val home: String) {
     init { require(home in allowed) }
