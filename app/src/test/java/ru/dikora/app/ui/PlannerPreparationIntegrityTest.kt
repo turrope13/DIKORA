@@ -42,6 +42,24 @@ class PlannerPreparationIntegrityTest {
         assertNull(averagePlannerPreparationProgress(listOf(result)))
     }
 
+    @Test fun zeroStockGearCannotCountAsPrepared() {
+        val item = ru.dikora.app.data.gear.GearItem("a", "Предмет",
+            ru.dikora.app.data.gear.GearCategory.CAMPING, ru.dikora.app.data.gear.GearDirection.UNIVERSAL,
+            null, null, null, null, ru.dikora.app.data.gear.GearCondition.GOOD,
+            null, 0, "", "", 1L, 1L)
+        val states = mapOf(PlannerGearPreparationKey("p", "a") to
+            PlannerGearPreparationState(isChecked = true, isPacked = true))
+        val kits = listOf(GearKit("kit", "K", listOf("a"), false))
+        val result = plannerPreparationProgress(plan, kits, listOf(item), states)
+        assertEquals(1, result.missingGearCount)
+        assertEquals(0, result.packedGear)
+        assertEquals(0, result.checkedGear)
+        assertEquals(0, result.percent)
+        assertTrue(result.hasIncomplete)
+        val stocked = plannerPreparationProgress(plan, kits, listOf(item.copy(quantity = 1)), states)
+        assertEquals(100, stocked.percent)
+    }
+
     @Test fun emptyPreparationHasNoPercentage() {
         val result = plannerPreparationProgress(plan.copy(gearKitIds = emptyList()), emptyList(), emptyList(), emptyMap())
         assertNull(result.percent)
