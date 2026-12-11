@@ -898,6 +898,9 @@ private fun JournalAnalyticsScreen(
                     Text("С зарегистрированным уловом: ${fishingStats.outingsWithRecordedCatch}")
                     Text("Явно указан нулевой улов: ${fishingStats.outingsWithExplicitZeroCatch}")
                     Text("Результат неизвестен: ${fishingStats.outingsWithUnknownResult}")
+                    if (journalStats.excludedOutingIdentities > 0 || journalStats.excludedEventIdentities > 0) {
+                        Text("Исключено идентификаторов: выездов — ${journalStats.excludedOutingIdentities}, событий — ${journalStats.excludedEventIdentities}. Статистика может быть неполной.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     Text("Количество рыб по журналу: ${journalStats.recordedFishCount}")
                     Text("Записей без корректного количества: ${journalStats.fishingResultsWithoutValidCount}")
                     if (journalStats.excludedFishingResults > 0) Text("Исключено записей улова в выездах другого типа: ${journalStats.excludedFishingResults}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
