@@ -1,0 +1,3 @@
+# Cycle 141 — bounded Knowledge candidate ranking
+
+Replace full candidate sort with a 30-entry priority queue and stable encounter-order tie-break. Keeps the same ranking by matched trait count, recorded region, and ID, preserving previous tie behavior. Canonical Unicode NFC handling; observation fragments normalized once, cancellation checked while parsing, matching and ranking. Three regression tests cover 240 inputs, stable tie truncation, Unicode and cancellation. Candidate ranking retains at most 30 matches; normalized text still processed per article and no physical-device performance measurement made. No claim of species identification certainty. No content changes, APK, new dependencies or paid service. CI pending.

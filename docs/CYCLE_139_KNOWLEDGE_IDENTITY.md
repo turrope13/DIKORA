@@ -1,0 +1,3 @@
+# Cycle 139 — Knowledge repository identity integrity
+
+Validate the complete personal record set at the repository boundary, including alternate storage implementations that return malformed success. Catalogue reading remains available with a personal warning; raw personal access rejects invalid records. Personal transforms reject malformed unrelated rows. Reject blank or ambiguous article IDs before history or favorite/note changes; catalog list refuses duplicate or blank IDs. Three regression tests simulate invalid alternate stores. Existing normal SharedPreferences validation is retained. No change to initial catalog commit-failure behavior, no production restore activation, no APK, no paid service. CI pending.
