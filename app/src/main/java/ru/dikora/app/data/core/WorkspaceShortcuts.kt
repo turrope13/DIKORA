@@ -34,6 +34,18 @@ fun workspaceShortcutColumns(widthDp: Float, fontScale: Float, density: Workspac
     }
 }
 
+/** Dialog content width, not the physical screen width. */
+fun workspaceShortcutEditorStacked(widthDp: Float, fontScale: Float): Boolean =
+    !widthDp.isFinite() || widthDp < 320f || !fontScale.isFinite() || fontScale <= 0f || fontScale >= 1.3f
+
+/** User density is a minimum; large accessibility text takes precedence. */
+fun workspaceShortcutMinimumHeight(density: WorkspaceDensity, fontScale: Float): Int =
+    maxOf(density.minimumHeight, when {
+        !fontScale.isFinite() || fontScale <= 0f || fontScale >= 2f -> 80
+        fontScale >= 1.3f -> 64
+        else -> 48
+    })
+
 enum class WorkspaceDensity(val label: String, val minimumHeight: Int) {
     COMPACT("Компактный", 48), STANDARD("Стандартный", 56), COMFORT("Крупные кнопки", 76)
 }

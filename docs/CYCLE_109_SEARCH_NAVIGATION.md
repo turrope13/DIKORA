@@ -1,0 +1,3 @@
+# Cycle 109 — search navigation state
+
+Built on cycle 107 (PR #101) to avoid divergent search changes. Saveable filters and lazy list state survive temporary removal of the search screen, including opening a result. The shell uses a dedicated SaveableStateHolder and clears its state on explicit search open/close; query handling is unchanged. Search results and diagnostics are reloaded rather than serialized. Two Robolectric regression tests cover filter restoration and defaults. Scroll position is best-effort if underlying results change; shell navigation/device acceptance and CI remain pending. No APK, dependencies or paid service.
