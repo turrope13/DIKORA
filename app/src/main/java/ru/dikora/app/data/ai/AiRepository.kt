@@ -58,8 +58,11 @@ class AiRepository(
     fun clearConversationContext(id: String): AiWriteResult = storage.update { snapshot ->
         val conversation = snapshot.conversations.singleOrNull { it.id == id } ?: error("Диалог не найден.")
         val now = System.currentTimeMillis()
-        val resetAt = maxOf(now, (conversation.messages.maxOfOrNull { it.createdAt } ?: 0L) + 1L)
-        val changed = conversation.copy(context = AiLaunchContext(), contextResetAt = resetAt, updatedAt = maxOf(resetAt, conversation.updatedAt + 1L))
+        val lastVersion = maxOf(conversation.updatedAt, conversation.contextResetAt ?: 0L,
+            conversation.messages.maxOfOrNull { it.createdAt } ?: 0L)
+        require(lastVersion < Long.MAX_VALUE) { "Временная версия диалога исчерпана." }
+        val resetAt = maxOf(now, lastVersion + 1L)
+        val changed = conversation.copy(context = AiLaunchContext(), contextResetAt = resetAt, updatedAt = resetAt)
         snapshot.copy(conversations = snapshot.conversations.map { if (it.id == id) changed else it })
     }
 

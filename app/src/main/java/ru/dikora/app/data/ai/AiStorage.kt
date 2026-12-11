@@ -1,6 +1,7 @@
 package ru.dikora.app.data.ai
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
@@ -96,8 +97,8 @@ object ApiKeyStorageSecurity {
 
 }
 
-class SharedPreferencesAiStorage(context: Context) : AiStorage {
-    private val prefs = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class SharedPreferencesAiStorage internal constructor(private val prefs: SharedPreferences) : AiStorage {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE))
 
     override fun load(): AiLoadResult = synchronized(STORE_LOCK) { readUnsafe() }
 
@@ -120,7 +121,7 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
                 }
                 val committed = runCatching { prefs.edit().putString(SNAPSHOT_KEY, encoded).commit() }.getOrDefault(false)
                 val observed = readUnsafe()
-                if (observed is AiLoadResult.Success && observed.snapshot == next) AiWriteResult.Saved(next)
+                if (committed && observed is AiLoadResult.Success && observed.snapshot == next) AiWriteResult.Saved(next)
                 else AiWriteResult.Failure(if (committed) "Не удалось подтвердить запись AI повторным чтением; перечитай данные перед повтором." else "Запись AI могла сохраниться; перечитай данные перед повтором.")
             }
         }
@@ -212,7 +213,7 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
         } })
 
     private fun JSONObject.toSnapshot(): AiSnapshot {
-        if (optInt("schemaVersion", -1) != SCHEMA_VERSION) throw JSONException("Неизвестная версия локального хранилища AI.")
+        if (requiredInt("schemaVersion") != SCHEMA_VERSION) throw JSONException("Неизвестная версия локального хранилища AI.")
         val p = optJSONObject("preferences") ?: throw JSONException("Настройки AI повреждены.")
         val rows = optJSONArray("conversations") ?: throw JSONException("История диалогов AI повреждена.")
         val modules = p.stringArray("enabledModules").map { enumValue<AiModule>(it) }.toSet()
@@ -281,14 +282,13 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
             )
         }
 
-        val providerModeStr = p.optString("providerMode", AiProviderMode.AUTO.name)
-        val providerMode = runCatching { enumValue<AiProviderMode>(providerModeStr) }.getOrDefault(AiProviderMode.AUTO)
-        val selectedModelId = p.optString("selectedModelId", "qwen2.5-0.5b-instruct-q4")
-        val rawCloudApiKey = p.optString("userCloudApiKey", "")
+        val providerMode = if (!p.has("providerMode")) AiProviderMode.AUTO else enumValue<AiProviderMode>(p.requiredString("providerMode"))
+        val selectedModelId = if (!p.has("selectedModelId")) "qwen2.5-0.5b-instruct-q4" else p.requiredString("selectedModelId")
+        val rawCloudApiKey = if (!p.has("userCloudApiKey")) "" else p.requiredString("userCloudApiKey", allowBlank = true)
         val userCloudApiKey = ApiKeyStorageSecurity.unprotectKey(rawCloudApiKey)
-        val isCloudConsentGranted = p.optBoolean("isCloudConsentGranted", false) &&
+        val isCloudConsentGranted = (if (!p.has("isCloudConsentGranted")) false else p.requiredBoolean("isCloudConsentGranted")) &&
             (rawCloudApiKey.isBlank() || userCloudApiKey.isNotBlank())
-        val downloadOverWifiOnly = p.optBoolean("downloadOverWifiOnly", true)
+        val downloadOverWifiOnly = if (!p.has("downloadOverWifiOnly")) true else p.requiredBoolean("downloadOverWifiOnly")
 
         return AiSnapshot(
             preferences = AiPreferences(
@@ -316,7 +316,8 @@ class SharedPreferencesAiStorage(context: Context) : AiStorage {
 
     private fun JSONObject.toMessage(): AiMessage {
         val sourceRows = optJSONArray("sources") ?: throw JSONException("Источники сообщения повреждены.")
-        val draftJson = optJSONObject("actionDraft")
+        val draftJson = if (!has("actionDraft") || isNull("actionDraft")) null else optJSONObject("actionDraft")
+            ?: throw JSONException("Черновик действия повреждён.")
         val draft = draftJson?.let { AiActionDraft.fromJson(it) }
         return AiMessage(
             id = requiredString("id"), role = enumValue(requiredString("role")), text = requiredString("text", allowBlank = true),

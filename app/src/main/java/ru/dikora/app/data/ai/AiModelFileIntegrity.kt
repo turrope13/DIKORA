@@ -24,8 +24,9 @@ internal fun verifyModelContent(input: InputStream, expectedBytes: Long, expecte
     val buffer = ByteArray(65536)
     var remaining = expectedBytes
     while (remaining > 0) {
-        val count = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
-        if (count <= 0) return false
+        val requested = minOf(remaining, buffer.size.toLong()).toInt()
+        val count = input.read(buffer, 0, requested)
+        if (count <= 0 || count > requested) return false
         digest.update(buffer, 0, count)
         remaining -= count
     }

@@ -23,6 +23,14 @@ class AiModelFileIntegrityTest {
         assertFalse(verifyModelContent(bytes.inputStream(), bytes.size.toLong() + 1, hash))
     }
 
+    @Test fun impossibleReadCountFailsWithoutHashingUninitializedBytes() {
+        val invalid = object : InputStream() {
+            override fun read(): Int = -1
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int = length + 1
+        }
+        assertFalse(verifyModelContent(invalid, bytes.size.toLong(), hash))
+    }
+
     @Test fun stalledStreamFails() {
         val stalled = object : InputStream() {
             override fun read(): Int = 0
