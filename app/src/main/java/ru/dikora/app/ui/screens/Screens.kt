@@ -24,6 +24,17 @@ import ru.dikora.app.ui.theme.StatusBadgeTone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 import androidx.compose.foundation.background
@@ -419,39 +430,115 @@ fun HomeScreen(
     val fieldOutingId = openOuting?.id.takeIf { outingMode == HomeOutingMode.RESUME }
 
 
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+    var overviewOpen by remember { mutableStateOf(false) }
+    if (overviewOpen) AlertDialog(
+        onDismissRequest = { overviewOpen = false },
+        title = { Text("Уведомления и обзор") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Локальные данные · не журнал доставки уведомлений", style = MaterialTheme.typography.bodySmall)
+                FeatureRow("Ближайшие поездки", upcomingPlan?.title ?: "Нет подтверждённого ближайшего плана", Icons.Rounded.CalendarMonth) {
+                    overviewOpen = false; onOpenPlannerSection(PlannerWorkspaceSection.ALL)
+                }
+                FeatureRow("Контроль возвращения", if (overduePlans == null) "Данные недоступны" else "Наступило: ${overduePlans.size} · приближается: ${approachingReturns ?: 0}", Icons.Rounded.Security) {
+                    overviewOpen = false; onOpenSafety()
+                }
+                FeatureRow("Сохранённые места", "Открыть карту", Icons.Rounded.Place) { overviewOpen = false; onNavigate(AppTab.PLACES) }
+                FeatureRow("Офлайн-режим", "Проверить локальные ресурсы", Icons.Rounded.Download) { overviewOpen = false; onOpenOfflineCenter() }
+            }
+        },
+        confirmButton = { TextButton(onClick = { overviewOpen = false }) { Text("Закрыть") } }
+    )
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background, modifier = Modifier.widthIn(max = 320.dp)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        DikoraNatureMark(Modifier.size(width = 100.dp, height = 48.dp), MaterialTheme.colorScheme.primary)
+                        Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 3.sp), fontWeight = FontWeight.Bold)
+                    }
+                    val destinations = listOf(
+                        Triple("Главная", Icons.Rounded.Explore, { onNavigate(AppTab.HOME) }),
+                        Triple("Карта", Icons.Rounded.Map, { onNavigate(AppTab.PLACES) }),
+                        Triple("Знания", Icons.AutoMirrored.Rounded.MenuBook, onOpenKnowledge),
+                        Triple("План", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }),
+                        Triple("Снаряжение", Icons.Rounded.Backpack, onOpenGear),
+                        Triple("Дневник", Icons.Rounded.EditNote, { onNavigate(AppTab.DIARY) }),
+                        Triple("Места", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }),
+                        Triple("Уведомления и обзор", Icons.Rounded.Notifications, { overviewOpen = true }),
+                        Triple("Настройки", Icons.Rounded.Settings, { onNavigate(AppTab.PROFILE) }),
+                        Triple("Офлайн-центр", Icons.Rounded.Download, onOpenOfflineCenter),
+                        Triple("Все разделы", Icons.Rounded.Search, onOpenCatalog)
+                    )
+                    destinations.forEachIndexed { index, (label, glyph, action) ->
+                        NavigationDrawerItem(
+                            label = { Text(label) }, selected = index == 0,
+                            icon = { Icon(glyph, contentDescription = null) },
+                            onClick = { drawerScope.launch { drawer.close(); action() } }
+                        )
+                    }
+                }
+            }
+        }
+    ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = DikoraTokens.pageGutter,
-            end = DikoraTokens.pageGutter,
-            top = 8.dp,
-            bottom = 28.dp
+            start = 10.dp, end = 10.dp, top = 0.dp, bottom = 20.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(DikoraPalette.ForestGreen)) {
-                DikoraAssetImage("images/home_hero.jpg", null, Modifier.matchParentSize(), shape = RoundedCornerShape(24.dp))
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xCC102B1C)))))
-                Column(Modifier.fillMaxWidth().heightIn(min = 210.dp).padding(20.dp), horizontalAlignment = Alignment.Start) {
+        item(key = "reference-hero") {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)).background(DikoraPalette.ForestGreen)) {
+                DikoraAssetImage("images/home_hero.jpg", null, Modifier.matchParentSize(), shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp), maxEdge = 960)
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x55102119), Color.Transparent, Color(0xD9102119)))))
+                Column(Modifier.fillMaxWidth().heightIn(min = 224.dp).padding(horizontal = 10.dp, vertical = 6.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            DikoraNatureMark(Modifier.size(width = 64.dp, height = 42.dp), Color.White)
-                            Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
+                        IconButton(onClick = { drawerScope.launch { drawer.open() } }) {
+                            Icon(Icons.Rounded.Menu, contentDescription = "Открыть меню", tint = Color.White)
                         }
-                        IconButton(onClick = onOpenOfflineCenter) {
-                            Icon(Icons.Rounded.CloudOff, contentDescription = "Офлайн-центр", tint = Color.White)
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                            DikoraNatureMark(Modifier.size(width = 82.dp, height = 38.dp), Color.White)
+                            Text("DALVETER", style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                        IconButton(onClick = { overviewOpen = true }) {
+                            Icon(Icons.Rounded.Notifications, contentDescription = "Уведомления и обзор", tint = Color.White)
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
-                    Text("${greetingForNow()}!", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text("Куда сегодня?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
-                    Spacer(Modifier.height(4.dp))
-                    Text("Туда, где начинается свобода.", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                    Spacer(Modifier.height(52.dp))
+                    Text("Привет!\nКуда сегодня?", modifier = Modifier.padding(start = 8.dp, bottom = 12.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
 
+        item {
+            val modules = listOf(
+                HomeModule("Карта", "Места и маршруты", Icons.Rounded.Map, { onNavigate(AppTab.PLACES) }, "images/map_landscape.jpg"),
+                HomeModule("Знания", "Природа России", Icons.AutoMirrored.Rounded.MenuBook, onOpenKnowledge, "images/knowledge_hero.jpg"),
+                HomeModule("Снаряжение", "Инвентарь и комплекты", Icons.Rounded.Backpack, onOpenGear, "images/gear_hero.jpg"),
+                HomeModule("Планировщик", "Планы выездов", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }, "images/planner_hero.jpg")
+            )
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, fontScale, 2)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    modules.chunked(columns).forEach { group ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            group.forEach { module ->
+                                HomeFeatureTile(module.title, module.subtitle, module.icon, module.onClick, Modifier.weight(1f), module.asset)
+                            }
+                            repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    HomeFeatureTile("Дневник", "Твои выезды и находки", Icons.Rounded.EditNote,
+                        { onNavigate(AppTab.DIARY) }, Modifier.fillMaxWidth(), "images/fishing_hero.jpg")
+
+                }
+            }
+        }
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -475,7 +562,7 @@ fun HomeScreen(
                         FeatureRow("Проверить локальные данные", "Открыть профиль и состояние источников", Icons.Rounded.Security) { onNavigate(AppTab.PROFILE) }
                     }
 
-                    SectionHeading("Что сделать сейчас")
+                    SectionHeading("Умные рекомендации")
                     homePriorities.forEach { priority ->
                         when (priority.action) {
                             HomeAction.CHECK_RETURN -> FeatureRow("Проверь возвращение", "Контрольное время наступило: ${priority.count}", Icons.Rounded.Security, onOpenSafety)
@@ -500,42 +587,6 @@ fun HomeScreen(
             }
         }
 
-        item {
-            val modules = listOf(
-                HomeModule("Карта", "Места и маршруты", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }, "images/map_landscape.jpg"),
-                HomeModule("Знания", "Природа России", Icons.AutoMirrored.Rounded.MenuBook, onOpenKnowledge, "images/knowledge_hero.jpg"),
-                HomeModule("Снаряжение", "Инвентарь и комплекты", Icons.Rounded.Backpack, onOpenGear, "images/gear_hero.jpg"),
-                HomeModule("Планировщик", "Планы выездов", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }, "images/planner_hero.jpg")
-            )
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, fontScale, 2)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    modules.chunked(columns).forEach { group ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            group.forEach { module ->
-                                HomeFeatureTile(module.title, module.subtitle, module.icon, module.onClick, Modifier.weight(1f), module.asset)
-                            }
-                            repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                    HomeFeatureTile("Дневник", "Твои выезды и находки", Icons.Rounded.History,
-                        { onNavigate(AppTab.DIARY) }, Modifier.fillMaxWidth(), "images/fishing_hero.jpg")
-                    val extraModules = listOf(
-                        HomeModule("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather, "images/weather_hero.jpg"),
-                        HomeModule("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety, "images/safety_hero.jpg")
-                    )
-                    extraModules.chunked(columns).forEach { group ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            group.forEach { module ->
-                                HomeFeatureTile(module.title, module.subtitle, module.icon, module.onClick, Modifier.weight(1f), module.asset)
-                            }
-                            repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
-            }
-        }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionHeader(title = "Погода", actionText = "Открыть", onActionClick = onOpenWeather)
@@ -905,22 +956,22 @@ fun HomeScreen(
             SectionHeader(title = "Быстрые действия")
             Spacer(Modifier.height(8.dp))
             val actions = listOf(
-                HomeModule("Новый план", "", Icons.Rounded.CalendarMonth, onCreatePlan, ""),
-                HomeModule("Офлайн-карты", "", Icons.Rounded.CloudOff, onOpenOfflineCenter, ""),
+                HomeModule("Создать план", "", Icons.Rounded.Add, onCreatePlan, ""),
+                HomeModule("Офлайн-карты", "", Icons.Rounded.Download, onOpenOfflineCenter, ""),
                 HomeModule("Отметить место", "", Icons.Rounded.Place, onCreatePlace, ""),
-                HomeModule("Дневник", "", Icons.Rounded.History, { onNavigate(AppTab.DIARY) }, ""),
+                HomeModule("Дневник", "", Icons.Rounded.EditNote, { onNavigate(AppTab.DIARY) }, ""),
                 HomeModule("Погода", "", Icons.Rounded.Cloud, onOpenWeather, ""),
                 HomeModule("Безопасность", "", Icons.Rounded.Security, onOpenSafety, ""),
                 HomeModule("ИИ-помощник", "", Icons.Rounded.AutoAwesome, onOpenAi, "")
             )
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, fontScale, 2)
+                val columns = if (maxWidth.value >= 340f && fontScale <= 1.15f) 4 else ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, fontScale, 2)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     actions.chunked(columns).forEach { group ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             group.forEach { action ->
-                                ActionCard(title = action.title, icon = action.icon, onClick = action.onClick,
+                                HomeQuickTile(title = action.title, icon = action.icon, onClick = action.onClick,
                                     modifier = Modifier.weight(1f))
                             }
                             repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
@@ -965,6 +1016,7 @@ fun HomeScreen(
             Spacer(Modifier.height(DikoraTokens.pageGutter))
         }
 
+    }
     }
 }
 
@@ -2068,18 +2120,31 @@ private fun HomeFeatureTile(
 ) {
     Card(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 128.dp),
-        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.heightIn(min = 76.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = DikoraPalette.ForestGreen)
     ) {
         Box(Modifier.fillMaxWidth().heightIn(min = 128.dp), contentAlignment = Alignment.BottomStart) {
             DikoraAssetImage(asset, null, Modifier.matchParentSize(), shape = RoundedCornerShape(16.dp), maxEdge = 640)
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x40102119), Color(0xE6102119)))))
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = Color.White)
+            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = Color.White)
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color.White)
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickTile(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Card(onClick = onClick, modifier = modifier.heightIn(min = 72.dp), shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surface), border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.primary)
+            Text(title, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
         }
     }
 }
