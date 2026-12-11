@@ -1,0 +1,3 @@
+# Cycle 071 — planner readiness integrity
+
+Shared gear reference resolution retains missing item IDs and rejects ambiguous kit and inventory IDs. Workspace progress counts unavailable items as unfinished instead of dropping them, and marks unresolved kits as incomplete. Plan cards and launch warnings disclose missing references; details use the same reference resolver. Weather observation matching uses the checked expedition end rather than unchecked timestamp addition. Four regression tests. No storage format changes, dependencies or APK. Android CI and physical-device UX verification pending.

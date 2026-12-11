@@ -2,11 +2,25 @@ package ru.dikora.app.data.planner
 
 import org.junit.Assert.*
 import org.junit.Test
+import ru.dikora.app.data.gear.GearKit
 
 class PlannerReadinessTest {
     private fun plan(checklist: List<PlannerChecklistEntry> = emptyList()) =
         PlannerPlan("p", "Выезд", PlannerTripType.FISHING, 1000L, 60, null,
             "", "", PlannerStatus.PREPARING, emptyList(), checklist, emptyList(), 1L, 1L)
+
+    @Test
+    fun referencesPreserveMissingItemsAndRejectAmbiguousKits() {
+        val p = plan().copy(gearKitIds = listOf("valid", "missing", "ambiguous"))
+        val refs = resolvePlannerGearReferences(p, listOf(
+            GearKit("valid", "V", listOf("a", "missing-item", "duplicate"), false),
+            GearKit("ambiguous", "A", listOf("b"), false),
+            GearKit("ambiguous", "B", listOf("c"), false)
+        ), listOf("a", "duplicate", "duplicate", ""))
+        assertEquals(setOf("a", "missing-item", "duplicate"), refs.expectedIds)
+        assertEquals(setOf("a"), refs.availableIds)
+        assertEquals(setOf("missing", "ambiguous"), refs.unresolvedKitIds)
+    }
 
     @Test
     fun emptyPlanHasNoReadinessPercentage() {

@@ -6,7 +6,7 @@ import ru.dikora.app.data.planner.PlannerGearPreparationState
 import ru.dikora.app.data.planner.PlannerPlan
 import ru.dikora.app.data.planner.PlannerStatus
 import ru.dikora.app.data.planner.PlannerTripType
-import ru.dikora.app.data.planner.activePlannerGearItems
+import ru.dikora.app.data.planner.resolvePlannerGearReferences
 import ru.dikora.app.data.planner.visiblePlannerOutings
 import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.gear.GearItem
@@ -42,13 +42,15 @@ internal data class PlannerPreparationProgress(
     val totalRequiredItems: Int,
     val checkedGear: Int,
     val packedGear: Int,
-    val selectedGear: Int
+    val selectedGear: Int,
+    val missingGearCount: Int = 0,
+    val unresolvedKitCount: Int = 0
 ) {
     val completedWork: Int get() = completedTasks + completedRequiredItems + checkedGear + packedGear
     val totalWork: Int get() = totalTasks + totalRequiredItems + selectedGear * 2
     val fraction: Float get() = if (totalWork == 0) 1f else (completedWork.toFloat() / totalWork).coerceIn(0f, 1f)
     val percent: Int get() = (fraction * 100).toInt()
-    val hasIncomplete: Boolean get() = completedWork < totalWork
+    val hasIncomplete: Boolean get() = completedWork < totalWork || missingGearCount > 0 || unresolvedKitCount > 0
 }
 
 internal fun plannerPreparationProgress(
@@ -59,12 +61,12 @@ internal fun plannerPreparationProgress(
 ): PlannerPreparationProgress {
     val checklistTasks = plan.checklist.filter { it.kind == PlannerChecklistKind.TASK }
     val requiredItems = plan.checklist.filter { it.kind == PlannerChecklistKind.REQUIRED_ITEM }
-    val selectedKitIds = plan.gearKitIds.mapNotNull { kitId -> kits.firstOrNull { it.id == kitId } }
-        .flatMap { activePlannerGearItems(it, items) }.mapTo(mutableSetOf()) { it.id }
-    val selectedIds = (selectedKitIds + states.filterKeys { it.planId == plan.id }.filterValues { it.isSelected }.keys.map { it.gearItemId })
-        .intersect(items.mapTo(mutableSetOf()) { it.id })
-    val packed = selectedIds.count { states[PlannerGearPreparationKey(plan.id, it)]?.isPacked == true }
-    val checked = selectedIds.count { states[PlannerGearPreparationKey(plan.id, it)]?.isChecked == true }
+    val references = resolvePlannerGearReferences(plan, kits, items.map { it.id })
+    val selectedIds = references.expectedIds + states.filterKeys { it.planId == plan.id }
+        .filterValues { it.isSelected }.keys.map { it.gearItemId }
+    val available = selectedIds.intersect(references.availableIds)
+    val packed = available.count { states[PlannerGearPreparationKey(plan.id, it)]?.isPacked == true }
+    val checked = available.count { states[PlannerGearPreparationKey(plan.id, it)]?.isChecked == true }
     return PlannerPreparationProgress(
         completedTasks = checklistTasks.count { it.isCompleted },
         totalTasks = checklistTasks.size,
@@ -72,7 +74,9 @@ internal fun plannerPreparationProgress(
         totalRequiredItems = requiredItems.size,
         checkedGear = checked,
         packedGear = packed,
-        selectedGear = selectedIds.size
+        selectedGear = selectedIds.size,
+        missingGearCount = selectedIds.size - available.size,
+        unresolvedKitCount = references.unresolvedKitIds.size
     )
 }
 
