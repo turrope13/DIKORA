@@ -1,0 +1,62 @@
+name: Export verified DIKORA source snapshot
+on:
+  push:
+    branches:
+      - export/dropbox-main-5eacc74
+permissions:
+  contents: read
+jobs:
+  export-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out exact main snapshot
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: 5eacc74f66d0c016533da4f739bd2744b96c97d1
+          persist-credentials: false
+      - name: Create and independently verify complete ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5eacc74f66d0c016533da4f739bd2744b96c97d1"
+          test "$(git rev-parse HEAD^{tree})" = "a1885226ae65f9e28a5d5a7999fe9b1b6ed78aec"
+          mkdir -p "$RUNNER_TEMP/dikora-export"
+          export OUT="$RUNNER_TEMP/dikora-export/DIKORA-main-5eacc74.zip"
+          git archive --format=zip --output="$OUT" HEAD
+          python3 - <<'PY'
+          import hashlib, os, subprocess, zipfile
+          expected = {}
+          for entry in subprocess.check_output(["git", "ls-tree", "-r", "-z", "HEAD"]).split(b"\0"):
+              if not entry:
+                  continue
+              metadata, name = entry.split(b"\t", 1)
+              mode, kind, oid = metadata.decode("ascii").split()
+              assert kind == "blob", (kind, name)
+              expected[name.decode("utf-8")] = (mode, oid)
+          with zipfile.ZipFile(os.environ["OUT"]) as archive:
+              members = [i for i in archive.infolist() if not i.is_dir()]
+              assert len(members) == len(expected) == 518
+              assert set(i.filename for i in members) == set(expected)
+              assert archive.testzip() is None
+              for item in members:
+                  data = archive.read(item)
+                  oid = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+                  assert oid == expected[item.filename][1], item.filename
+                  if expected[item.filename][0] == "100755":
+                      assert (item.external_attr >> 16) & 0o111, item.filename
+                  assert not data.startswith(b"version https://git-lfs.github.com/spec/v1\n"), item.filename
+          path = os.environ["OUT"]
+          digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+          print("VERIFIED: 518 tracked files; all ZIP members match source Git blobs")
+          print(f"ZIP bytes: {os.path.getsize(path)}; SHA-256: {digest}")
+          with open(path + ".sha256", "w") as out:
+              out.write(digest + "  DIKORA-main-5eacc74.zip\n")
+          PY
+      - name: Upload verified source
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: DIKORA-main-5eacc74-verified-source
+          path: ${{ runner.temp }}/dikora-export/
+          retention-days: 7
+          if-no-files-found: error
