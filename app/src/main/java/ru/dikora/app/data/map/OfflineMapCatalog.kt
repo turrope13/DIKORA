@@ -35,8 +35,12 @@ data class OfflineMapCoverage(
     val maxLatitude: Double,
     val maxLongitude: Double
 ) {
+    val isValid: Boolean get() = minLatitude in -90.0..90.0 && maxLatitude in -90.0..90.0 &&
+        minLongitude in -180.0..180.0 && maxLongitude in -180.0..180.0 &&
+        minLatitude <= maxLatitude && minLongitude <= maxLongitude
+
     fun contains(latitude: Double, longitude: Double): Boolean =
-        latitude in minLatitude..maxLatitude && longitude in minLongitude..maxLongitude
+        isValid && latitude in minLatitude..maxLatitude && longitude in minLongitude..maxLongitude
 }
 
 /** An app-owned map file. RENDERER_OPENED means the Mapsforge reader parsed its header, not full-file integrity. */
@@ -411,7 +415,11 @@ class OfflineMapCatalog(context: Context) {
             val state = properties.getProperty(prefix + "state")?.let {
                 runCatching { OfflineMapState.valueOf(it) }.getOrNull() ?: invalid()
             } ?: OfflineMapState.CANDIDATE
-            val coverage = listOf("minLat", "minLon", "maxLat", "maxLon").map { properties.getProperty(prefix + it)?.toDoubleOrNull() }
+            val rawCoverage = listOf("minLat", "minLon", "maxLat", "maxLon").map { properties.getProperty(prefix + it) }
+            val coverage = if (rawCoverage.all { it == null }) null else {
+                val bounds = rawCoverage.map { it?.toDoubleOrNull() ?: invalid() }
+                OfflineMapCoverage(bounds[0], bounds[1], bounds[2], bounds[3]).takeIf { it.isValid } ?: invalid()
+            }
             OfflineMapCatalogEntry(
                 id = id,
                 displayName = name,
@@ -421,9 +429,7 @@ class OfflineMapCatalog(context: Context) {
                 state = state,
                 stateMessage = properties.getProperty(prefix + "message"),
                 formatVersion = properties.getProperty(prefix + "formatVersion")?.toIntOrNull(),
-                coverage = if (coverage.all { it != null }) OfflineMapCoverage(
-                    coverage[0]!!, coverage[1]!!, coverage[2]!!, coverage[3]!!
-                ) else null,
+                coverage = coverage,
                 mapDateEpochMillis = properties.getProperty(prefix + "mapDate")?.toLongOrNull(),
                 createdBy = properties.getProperty(prefix + "createdBy"),
                 sourceComment = properties.getProperty(prefix + "sourceComment"),
