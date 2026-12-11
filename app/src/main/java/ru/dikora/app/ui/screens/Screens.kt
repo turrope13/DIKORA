@@ -432,15 +432,16 @@ fun HomeScreen(
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))) {
                 DikoraAssetImage("images/home_hero.jpg", null, Modifier.matchParentSize(), shape = RoundedCornerShape(24.dp))
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xCC102B1C)))))
-                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().heightIn(min = 210.dp).padding(20.dp), horizontalAlignment = Alignment.Start) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         IconButton(onClick = onOpenOfflineCenter) {
                             Icon(Icons.Rounded.CloudOff, contentDescription = "Офлайн-центр", tint = Color.White)
                         }
                     }
                     DikoraNatureMark(Modifier.size(width = 64.dp, height = 42.dp), Color.White)
-                    Text("DIKORA", style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp), fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("Природа России рядом", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("DALVETER", style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp), fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(Modifier.height(20.dp))
+                    Text("Привет!\nКуда сегодня?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
         }
@@ -495,23 +496,28 @@ fun HomeScreen(
 
         item {
             val modules = listOf(
-                HomeModule("Планировщик", "Планы выездов", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }, true),
-                HomeModule("Дневник", "Твои выезды", Icons.Rounded.History, { onNavigate(AppTab.DIARY) }),
-                HomeModule("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather),
-                HomeModule("Снаряжение", "Комплекты", Icons.Rounded.Backpack, onOpenGear),
-                HomeModule("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety)
+                HomeModule("Карта", "Места и маршруты", Icons.Rounded.Place, { onNavigate(AppTab.PLACES) }, "images/map_landscape.jpg"),
+                HomeModule("Знания", "Природа России", Icons.AutoMirrored.Rounded.MenuBook, onOpenKnowledge, "images/knowledge_hero.jpg"),
+                HomeModule("Снаряжение", "Инвентарь и комплекты", Icons.Rounded.Backpack, onOpenGear, "images/gear_hero.jpg"),
+                HomeModule("Планировщик", "Планы выездов", Icons.Rounded.CalendarMonth, { onOpenPlannerSection(PlannerWorkspaceSection.ALL) }, "images/planner_hero.jpg")
             )
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                 val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, fontScale, 2)
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     modules.chunked(columns).forEach { group ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             group.forEach { module ->
-                                HomeFeatureTile(module.title, module.subtitle, module.icon, module.onClick, Modifier.weight(1f), module.featured)
+                                HomeFeatureTile(module.title, module.subtitle, module.icon, module.onClick, Modifier.weight(1f), module.asset)
                             }
                             repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
                         }
+                    }
+                    HomeFeatureTile("Дневник", "Твои выезды и находки", Icons.Rounded.History,
+                        { onNavigate(AppTab.DIARY) }, Modifier.fillMaxWidth(), "images/fishing_hero.jpg")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HomeFeatureTile("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather, Modifier.weight(1f), "images/weather_hero.jpg")
+                        HomeFeatureTile("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety, Modifier.weight(1f), "images/safety_hero.jpg")
                     }
                 }
             }
@@ -876,7 +882,7 @@ fun HomeScreen(
             }
         }
 
-        // 7. Все возможности DIKORA — переход ко всем разделам
+        // 7. Все возможности DALVETER — переход ко всем разделам
         item {
             SectionHeader(title = "Все возможности")
             Spacer(Modifier.height(8.dp))
@@ -896,7 +902,7 @@ fun HomeScreen(
                         fallbackIcon = Icons.Rounded.Explore
                     )
                     Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                        Text("Все разделы DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Все разделы DALVETER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(
                             "Карта, дневник, снаряжение, планы, погода, безопасность, AI-помощник, сообщество",
                             style = MaterialTheme.typography.bodySmall,
@@ -1549,7 +1555,7 @@ fun FeatureCatalogScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = DikoraTokens.pageGutter)
     ) {
-        ScreenHeading("Все возможности DIKORA", "Единый каталог инструментов экосистемы")
+        ScreenHeading("Все возможности DALVETER", "Единый каталог инструментов экосистемы")
 
         OutlinedTextField(
             value = searchQuery,
@@ -1855,7 +1861,7 @@ fun ProfileScreen(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit, onOp
                     Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(30.dp))
                 }
                 Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text("Гость DIKORA", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("Гость DALVETER", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text("Локальный профиль · без регистрации", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
@@ -1883,7 +1889,7 @@ fun ProfileScreen(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit, onOp
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 DikoraNatureMark(Modifier.size(44.dp), MaterialTheme.colorScheme.primary)
                 Column(Modifier.padding(start = 13.dp).weight(1f)) {
-                    Text("DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("DALVETER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Версия " + ru.dikora.app.BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodySmall)
                     Text("Природа России рядом", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -1984,7 +1990,7 @@ private data class HomeModule(
     val subtitle: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
     val onClick: () -> Unit,
-    val featured: Boolean = false
+    val asset: String
 )
 
 @Composable
@@ -1994,25 +2000,22 @@ private fun HomeFeatureTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    featured: Boolean = false
+    asset: String
 ) {
-    val colors = MaterialTheme.colorScheme
-    val foreground = if (featured) colors.onPrimary else colors.onSurface
     Card(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 124.dp),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = if (featured) colors.primary else colors.surface),
-        border = BorderStroke(1.dp, colors.outlineVariant)
+        modifier = modifier.heightIn(min = 112.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = DikoraPalette.ForestGreen)
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(12.dp), color = if (featured) colors.onPrimary.copy(alpha = 0.14f) else colors.secondaryContainer) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.padding(9.dp).size(24.dp), tint = if (featured) colors.onPrimary else colors.onSecondaryContainer)
-                }
+        Box(Modifier.fillMaxWidth().heightIn(min = 112.dp)) {
+            DikoraAssetImage(asset, null, Modifier.matchParentSize(), shape = RoundedCornerShape(16.dp), maxEdge = 640)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x60102119), Color(0xE6102119)))))
+            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = Color.White)
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
-            Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = foreground, textAlign = TextAlign.Center)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = if (featured) foreground else colors.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 }

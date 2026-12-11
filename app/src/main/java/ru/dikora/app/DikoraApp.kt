@@ -157,7 +157,7 @@ import ru.dikora.app.ui.theme.DikoraTokens
 enum class AppTab(val title: String, val icon: ImageVector) {
     HOME("Главная", Icons.Rounded.Home),
     DIARY("Дневник", Icons.AutoMirrored.Rounded.MenuBook),
-    PLACES("Места", Icons.Rounded.Place),
+    PLACES("Карта", Icons.Rounded.Place),
     PROFILE("Профиль", Icons.Rounded.Person)
 }
 
@@ -372,9 +372,9 @@ private fun SplashScreen() {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             LogoMark(size = 74.dp, inverse = true)
             Spacer(Modifier.height(DikoraTokens.pageGutter))
-            Text("DIKORA", color = DikoraPalette.WarmIvory, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
+            Text("DALVETER", color = DikoraPalette.WarmIvory, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
             Spacer(Modifier.height(DikoraTokens.spaceSmall))
-            Text("ЛИЧНЫЕ ИНСТРУМЕНТЫ ДЛЯ ВЫЕЗДОВ", color = DikoraPalette.MistGreen, fontSize = 11.sp, letterSpacing = 1.4.sp)
+            Text("Туда, где начинается свобода.", color = DikoraPalette.MistGreen, fontSize = 11.sp, letterSpacing = 1.4.sp)
         }
     }
 }
@@ -391,7 +391,7 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LogoMark(size = 42.dp)
-                Text("DIKORA", modifier = Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("DALVETER", modifier = Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             }
             Spacer(Modifier.height(30.dp))
             Surface(
@@ -405,7 +405,7 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
                     Column(Modifier.align(Alignment.Center).padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         LogoMark(size = 62.dp, inverse = true)
                         Spacer(Modifier.height(16.dp))
-                        Text("DIKORA", color = Color.White, fontSize = 12.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.SemiBold)
+                        Text("DALVETER", color = Color.White, fontSize = 12.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.SemiBold)
                         Text("Работает офлайн", color = DikoraPalette.SoftIvory, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                     }
                 }
@@ -611,7 +611,7 @@ private fun MainShell(
                     ),
                     ControlCenterStoreState("SAFETY · хранилище", if (safety is ru.dikora.app.data.safety.SafetyLoadResult.Success) "Работает" else "Ошибка", (safety as? ru.dikora.app.data.safety.SafetyLoadResult.Failure)?.message),
                     ControlCenterStoreState("COMMUNITY · локальные данные", if (community is CommunityLoadResult.Success) "Работает" else "Ошибка", (community as? CommunityLoadResult.Failure)?.message),
-                    ControlCenterStoreState("DIKORA INTELLIGENCE · история", if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Читается локально" else "Ошибка", (intelligence as? ru.dikora.app.data.ai.AiLoadResult.Failure)?.message ?: if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Выполнение ответа этим обзором не запускалось." else null)
+                    ControlCenterStoreState("DALVETER INTELLIGENCE · история", if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Читается локально" else "Ошибка", (intelligence as? ru.dikora.app.data.ai.AiLoadResult.Failure)?.message ?: if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Выполнение ответа этим обзором не запускалось." else null)
                 )
                 modules to states
             }

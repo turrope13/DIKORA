@@ -97,21 +97,24 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 object DikoraPalette {
-    val ForestGreen = Color(0xFF1E3A2B) // Reference primary deep pine green (#1E3A2B / #243927)
-    val NatureGreen = Color(0xFF367B35)
-    val LimeAccent = Color(0xFFA3CC35)
+    val ForestGreen = Color(0xFF1F3D2E) // Reference primary deep pine green (#1E3A2B / #243927)
+    val NatureGreen = Color(0xFF3B7057)
+    val LimeAccent = Color(0xFFB8D3C0)
+    val LakeBlue = Color(0xFF144B6B)
+    val Sand = Color(0xFFD9C9B0)
+    val Copper = Color(0xFFB86A3E)
     val WarmIvory = Color(0xFFF7F5EF) // Reference screen background (#F4F0E8)
     val PaleSage = Color(0xFFE2ECE0) // Reference module quick access background (#E2ECE0)
     val SageBadge = Color(0xFFCFDFBD) // Reference days status badge (#CFDFBD)
     val DarkQuickAction = Color(0xFF28462D) // Reference quick action tile (#28462D)
-    val DeepInk = Color(0xFF1E201F) // Reference headline text (#1E201F)
+    val DeepInk = Color(0xFF17261F) // Reference headline text (#1E201F)
     val DarkBackground = Color(0xFF0E1712)
     val DarkSurface = Color(0xFF16231B)
     val DarkElevatedSurface = Color(0xFF1E2F25)
     val DarkSurfaceVariant = Color(0xFF273C30)
     val LightSurface = Color(0xFFFFFFFF)
     val LightElevatedSurface = Color(0xFFFFFFFF)
-    val LightBorder = Color(0xFFDCE3D9)
+    val LightBorder = Color(0xFFE0D9CD)
     val MutedGreen = Color(0xFF4E6254)
     val LandscapeSky = Color(0xFF567B76)
     val LandscapeHorizon = Color(0xFFB5B998)
@@ -178,7 +181,7 @@ fun DikoraExpeditionHeader(title: String, subtitle: String, icon: ImageVector, a
             Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xD9173B2A), Color(0x33173B2A)))))
             Row(Modifier.align(Alignment.CenterStart).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DikoraNatureMark(Modifier.size(44.dp), Color.White)
-                Text("DIKORA", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
+                Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
         }
@@ -446,36 +449,12 @@ fun LogoMark(size: Dp, inverse: Boolean = false, modifier: Modifier = Modifier) 
 /** Scalable brand artwork, independent of bitmap density. */
 @Composable
 fun DikoraNatureMark(modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.primary) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val ridge = Path().apply {
-            moveTo(w * .04f, h * .55f)
-            lineTo(w * .29f, h * .25f)
-            lineTo(w * .40f, h * .36f)
-            lineTo(w * .57f, h * .08f)
-            lineTo(w * .96f, h * .55f)
-        }
-        drawPath(ridge, tint, style = Stroke(width = w * .045f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-        for (center in listOf(.24f, .50f, .76f)) {
-            val x = w * center
-            val tree = Path().apply {
-                moveTo(x, h * .43f)
-                lineTo(x + w * .085f, h * .65f)
-                lineTo(x + w * .045f, h * .65f)
-                lineTo(x + w * .115f, h * .84f)
-                lineTo(x + w * .025f, h * .84f)
-                lineTo(x + w * .025f, h * .96f)
-                lineTo(x - w * .025f, h * .96f)
-                lineTo(x - w * .025f, h * .84f)
-                lineTo(x - w * .115f, h * .84f)
-                lineTo(x - w * .045f, h * .65f)
-                lineTo(x - w * .085f, h * .65f)
-                close()
-            }
-            drawPath(tree, tint)
-        }
-    }
+    Icon(
+        painter = androidx.compose.ui.res.painterResource(ru.dikora.app.R.drawable.ic_dikora_foreground),
+        contentDescription = null,
+        modifier = modifier,
+        tint = tint
+    )
 }
 
 @Composable
@@ -548,7 +527,7 @@ fun AppHeader(
         LogoMark(size = 36.dp)
         Spacer(Modifier.width(10.dp))
         Text(
-            "DIKORA",
+            "DALVETER",
             style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, letterSpacing = 1.2.sp),
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.primary
