@@ -17,7 +17,12 @@ fun availableReviewYears(outings: List<OutingEntity>, zone: ZoneId): List<Int> =
     unambiguousJournalOutings(outings).map { Instant.ofEpochMilli(it.startedAt).atZone(zone).year }.distinct().sortedDescending()
 
 fun calculateYearReview(year: Int, outings: List<OutingEntity>, events: List<JournalEventEntity>, zone: ZoneId): YearReview {
-    val selected = unambiguousJournalOutings(outings).filter { Instant.ofEpochMilli(it.startedAt).atZone(zone).year == year }
-    val stats = calculateJournalStatistics(selected, events, zone)
+    val confirmed = unambiguousJournalOutings(outings)
+    val selected = confirmed.filter { Instant.ofEpochMilli(it.startedAt).atZone(zone).year == year }
+    val confirmedIds = confirmed.mapTo(hashSetOf()) { it.id }
+    val rejectedIds = outings.asSequence().filter {
+        it.id !in confirmedIds && Instant.ofEpochMilli(it.startedAt).atZone(zone).year == year
+    }.map { it.id }.toSet()
+    val stats = calculateJournalStatistics(selected, events, zone).copy(excludedOutingIdentities = rejectedIds.size)
     return YearReview(year, stats, (1..12).map { stats.outingsByMonth[YearMonth.of(year, it)] ?: 0 })
 }
