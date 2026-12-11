@@ -62,6 +62,42 @@ class OfflineMapIndexIntegrityTest {
         rejectWithoutRewrite(validIndex().apply { setProperty("activeMapId", UUID.randomUUID().toString()) })
     }
 
+    @Test fun malformedCoverageCannotBeSilentlyDiscarded() {
+        rejectWithoutRewrite(validIndex().apply { setProperty("entry.0.minLat", "60") })
+        for (minLat in listOf("NaN", "91", "63")) {
+            rejectWithoutRewrite(validIndex().apply {
+                setProperty("entry.0.minLat", minLat)
+                setProperty("entry.0.minLon", "30")
+                setProperty("entry.0.maxLat", "62")
+                setProperty("entry.0.maxLon", "34")
+            })
+        }
+    }
+
+    @Test fun malformedOptionalMetadataIsRejectedWithoutRewrite() {
+        for ((key, value) in listOf("formatVersion" to "6", "formatVersion" to "broken",
+            "mapDate" to "broken", "imported" to "0")) {
+            rejectWithoutRewrite(validIndex().apply { setProperty("entry.0.$key", value) })
+        }
+    }
+
+    @Test fun validCoverageAndVersionSurviveIndexRewrite() = runBlocking {
+        val properties = validIndex().apply {
+            setProperty("entry.0.minLat", "60")
+            setProperty("entry.0.minLon", "30")
+            setProperty("entry.0.maxLat", "62")
+            setProperty("entry.0.maxLon", "34")
+            setProperty("entry.0.formatVersion", "5")
+        }
+        index.outputStream().use { properties.store(it, null) }
+        val catalog = OfflineMapCatalog(context)
+        val before = catalog.snapshot().entries.single()
+        assertEquals(OfflineMapCoverage(60.0, 30.0, 62.0, 34.0), before.coverage)
+        assertEquals(5, before.formatVersion)
+        assertTrue(catalog.deactivate().isSuccess)
+        assertEquals(before, catalog.snapshot().entries.single())
+    }
+
     @Test fun validIndexRemainsReadable() = runBlocking {
         val properties = validIndex()
         index.outputStream().use { properties.store(it, null) }

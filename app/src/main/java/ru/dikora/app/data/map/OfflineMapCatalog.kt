@@ -111,6 +111,7 @@ class OfflineMapCatalog(context: Context) {
 
     suspend fun verify(id: String): OfflineMapVerificationResult = withContext(Dispatchers.IO) {
         val restoreLease = LocalRestoreWriteBarrier.instance.tryWriter() ?: return@withContext OfflineMapVerificationResult.Failed(OfflineMapCatalogEntry(id, "Карта", 0, "", 0), "Операция временно заблокирована.")
+        var admitted = false
         try {
             val entry = synchronized(indexLock) {
                 val current = readIndex()
@@ -118,6 +119,10 @@ class OfflineMapCatalog(context: Context) {
                     ?: return@withContext OfflineMapVerificationResult.Failed(
                         OfflineMapCatalogEntry(id, "Карта", 0, "", 0), "Файл больше не найден в каталоге."
                     )
+                if (!verifyingIds.add(id)) {
+                    return@withContext OfflineMapVerificationResult.Failed(found, "Проверка этой карты уже выполняется.")
+                }
+                admitted = true
                 val verifying = found.copy(state = OfflineMapState.VERIFYING, stateMessage = "Проверяем заголовок Mapsforge…")
                 writeIndex(current.copy(entries = current.entries.map { if (it.id == id) verifying else it }))
                 verifying
@@ -136,6 +141,7 @@ class OfflineMapCatalog(context: Context) {
                         coroutineContext.ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
+                        require(count > 0) { "Чтение карты остановилось." }
                         digest.update(buffer, 0, count)
                     }
                 }
@@ -206,7 +212,7 @@ class OfflineMapCatalog(context: Context) {
                     val latest = readIndex()
                     writeIndex(latest.copy(entries = latest.entries.map {
                         if (it.id == id) entry.copy(state = OfflineMapState.CANDIDATE, stateMessage = "Проверка отменена.") else it
-                    }))
+                    }, activeMapId = latest.activeMapId.takeUnless { it == id }))
                 }
                 throw cancelled
             } catch (failure: Exception) {
@@ -225,6 +231,7 @@ class OfflineMapCatalog(context: Context) {
                 OfflineMapVerificationResult.Failed(failed, failed.stateMessage ?: "Карта не открыта.")
             }
         } finally {
+            if (admitted) synchronized(indexLock) { verifyingIds.remove(id) }
             restoreLease.close()
         }
     }
@@ -272,6 +279,7 @@ class OfflineMapCatalog(context: Context) {
                     require(runCatching { UUID.fromString(id) }.isSuccess) { "Некорректный идентификатор каталога." }
                     val data = readIndex()
                     require(data.entries.any { it.id == id }) { "Карта больше не найдена в локальном каталоге." }
+                    check(id !in verifyingIds) { "Дождитесь завершения проверки карты." }
                     val file = ownedFile(id)
                     require(!file.exists() || (file.isFile && file.delete())) { "Не удалось удалить файл из каталога карт." }
                     writeIndex(data.copy(entries = data.entries.filterNot { it.id == id }, activeMapId = data.activeMapId.takeUnless { it == id }))
@@ -407,11 +415,22 @@ class OfflineMapCatalog(context: Context) {
             val name = properties.getProperty(prefix + "name")?.takeIf(String::isNotBlank) ?: invalid()
             val size = properties.getProperty(prefix + "bytes")?.toLongOrNull()?.takeIf { it in 1..maxImportBytes } ?: invalid()
             val hash = properties.getProperty(prefix + "sha256")?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: invalid()
-            val imported = properties.getProperty(prefix + "imported")?.toLongOrNull() ?: invalid()
+            val imported = properties.getProperty(prefix + "imported")?.toLongOrNull()?.takeIf { it > 0L } ?: invalid()
             val state = properties.getProperty(prefix + "state")?.let {
                 runCatching { OfflineMapState.valueOf(it) }.getOrNull() ?: invalid()
             } ?: OfflineMapState.CANDIDATE
-            val coverage = listOf("minLat", "minLon", "maxLat", "maxLon").map { properties.getProperty(prefix + it)?.toDoubleOrNull() }
+            val rawCoverage = listOf("minLat", "minLon", "maxLat", "maxLon").map { properties.getProperty(prefix + it) }
+            val coverage = if (rawCoverage.all { it == null }) null else {
+                val values = rawCoverage.map { it?.toDoubleOrNull()?.takeIf(Double::isFinite) ?: invalid() }
+                if (values[0] !in -90.0..90.0 || values[2] !in -90.0..90.0 ||
+                    values[1] !in -180.0..180.0 || values[3] !in -180.0..180.0 ||
+                    values[0] > values[2] || values[1] > values[3]) invalid()
+                OfflineMapCoverage(values[0], values[1], values[2], values[3])
+            }
+            val formatVersion = properties.getProperty(prefix + "formatVersion")?.let {
+                it.toIntOrNull()?.takeIf { version -> version in 3..5 } ?: invalid()
+            }
+            val mapDate = properties.getProperty(prefix + "mapDate")?.let { it.toLongOrNull() ?: invalid() }
             OfflineMapCatalogEntry(
                 id = id,
                 displayName = name,
@@ -420,11 +439,9 @@ class OfflineMapCatalog(context: Context) {
                 importedAtEpochMillis = imported,
                 state = state,
                 stateMessage = properties.getProperty(prefix + "message"),
-                formatVersion = properties.getProperty(prefix + "formatVersion")?.toIntOrNull(),
-                coverage = if (coverage.all { it != null }) OfflineMapCoverage(
-                    coverage[0]!!, coverage[1]!!, coverage[2]!!, coverage[3]!!
-                ) else null,
-                mapDateEpochMillis = properties.getProperty(prefix + "mapDate")?.toLongOrNull(),
+                formatVersion = formatVersion,
+                coverage = coverage,
+                mapDateEpochMillis = mapDate,
                 createdBy = properties.getProperty(prefix + "createdBy"),
                 sourceComment = properties.getProperty(prefix + "sourceComment"),
                 attribution = properties.getProperty(prefix + "attribution")
@@ -494,6 +511,8 @@ class OfflineMapCatalog(context: Context) {
 
     companion object {
         private val indexLock = Any()
+        // Shared across catalog instances; all access is under indexLock.
+        private val verifyingIds = hashSetOf<String>()
 
         const val MAPSFORGE_MAGIC_STRING = "mapsforge binary OSM"
 
