@@ -12,7 +12,7 @@ concurrency:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -125,11 +125,12 @@ jobs:
           timeout 20 adb shell settings put global animator_duration_scale 0
           timeout 180 adb install app/build/outputs/apk/debug/app-debug.apk
       - name: Capture actual screens
-        timeout-minutes: 12
+        timeout-minutes: 22
         run: |
+          set -euo pipefail
           mkdir -p screenshots
-          adb shell am start -n ru.dikora.app/.MainActivity
-          python3 - <<'PY'
+          adb shell am start -W -n ru.dikora.app/.MainActivity
+          python3 -u - <<'PY'
           import subprocess as sp, time, re, xml.etree.ElementTree as ET
           from pathlib import Path
           out = Path("screenshots")
@@ -140,65 +141,147 @@ jobs:
               adb("shell","uiautomator","dump","/sdcard/dalveter-window.xml")
               raw=adb("shell","cat","/sdcard/dalveter-window.xml")
               return ET.fromstring(raw)
-          def tap(label, attempts=4):
-              for _ in range(attempts):
-                  try:
-                      root=nodes()
-                      for node in root.iter("node"):
-                          if node.get("text")==label or node.get("content-desc")==label:
-                              a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
-                              if c>a and d>b:
-                                  adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
-                                  time.sleep(2)
-                                  return True
-                  except Exception as e:
-                      print("UI dump:",e)
-                  time.sleep(2)
-              return False
-          def shot(name):
-              time.sleep(2)
+          def labels(root):
+              return [v for n in root.iter("node") for v in (n.get("text"),n.get("content-desc")) if v]
+          def evidence(name, root=None):
+              if root is None:
+                  root=nodes()
+              (out/(name+".xml")).write_bytes(ET.tostring(root,encoding="utf-8"))
               data=adb("exec-out","screencap","-p")
               assert data.startswith(b"\x89PNG\r\n\x1a\n")
               (out/(name+".png")).write_bytes(data)
+          def tap(root,label):
+              parents={child:parent for parent in root.iter() for child in parent}
+              for n in root.iter("node"):
+                  if label not in (n.get("text"),n.get("content-desc")):
+                      continue
+                  candidate=n
+                  while candidate is not None:
+                      if candidate.get("clickable")=="true" and candidate.get("enabled")!="false":
+                          break
+                      candidate=parents.get(candidate)
+                  target=candidate if candidate is not None else n
+                  bounds=list(map(int,re.findall(r"\d+",target.get("bounds",""))))
+                  if len(bounds)!=4:
+                      continue
+                  a,b,c,d=bounds
+                  if c>a and d>b:
+                      print("TAP",repr(label),"bounds",bounds,"clickable",target.get("clickable"),flush=True)
+                      adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
+                      return True
+              return False
+          def wait_for(predicate, seconds=45):
+              end=time.monotonic()+seconds
+              while time.monotonic()<end:
+                  try:
+                      root=nodes()
+                      if predicate(labels(root)):
+                          return root
+                  except Exception as e:
+                      print("UI dump:",str(e))
+                  time.sleep(2)
+              return None
+          def contains(words, texts):
+              return any(word in t for word in words for t in texts)
+          def is_home(texts):
+              return contains(["Куда сегодня"],texts)
           def home():
               adb("shell","am","force-stop","ru.dikora.app")
-              adb("shell","am","start","-n","ru.dikora.app/.MainActivity")
-              time.sleep(4)
+              adb("shell","am","start","-W","-n","ru.dikora.app/.MainActivity")
+              root=wait_for(is_home,45)
+              if root is None:
+                  raise RuntimeError("Home not confirmed after restart")
+              return root
+          def locate(label, scrolls=5):
+              for i in range(scrolls+1):
+                  root=nodes()
+                  if tap(root,label):
+                      return True
+                  if i<scrolls:
+                      adb("shell","input","swipe","520","1850","520","650","500")
+                      time.sleep(1)
+              return False
+          def record(name,status):
+              line=name+": "+status
+              print(line,flush=True)
+              results.append(line)
+              (out/"capture-status.txt").write_text("\n".join(results)+"\n",encoding="utf-8")
+          guest="Продолжить как гость"
+          root=wait_for(lambda t:is_home(t) or guest in t,60)
+          if root is None:
+              evidence("00-launch-diagnostic")
+              record("BOOT-01","FAIL: no welcome or home")
+              raise RuntimeError("Neither welcome nor home confirmed")
+          evidence("00-first-launch",root)
+          if not is_home(labels(root)):
+              for attempt in range(3):
+                  root=nodes()
+                  if not tap(root,guest):
+                      adb("shell","input","swipe","520","1900","520","700","450")
+                      time.sleep(1)
+                      tap(nodes(),guest)
+                  root=wait_for(is_home,35)
+                  if root is not None:
+                      break
+                  evidence("00-guest-attempt-"+str(attempt+1))
+              if root is None:
+                  record("BOOT-01","FAIL: guest transition not confirmed")
+                  raise RuntimeError("Guest transition failed; inspect PNG/XML and input logs")
+          evidence("01-home",root)
+          record("BOOT-01","PASS: home visible after launch/guest entry")
           time.sleep(5)
-          if not tap("Продолжить как гость",2):
-              adb("shell","input","swipe","500","2000","500","750","450")
-              tap("Продолжить как гость",2)
-          home()
-          root=nodes()
-          labels=[(n.get("text") or n.get("content-desc") or "") for n in root.iter("node")]
-          if not any("Куда сегодня" in s for s in labels):
-              shot("00-launch-diagnostic")
-              raise RuntimeError("Home screen not confirmed: "+str(labels))
-          shot("01-home")
-          for name,label,expected in [
-              ("02-map","Карта",["Карта","Места"]),
-              ("03-knowledge","Знания",["Знания","Энциклопедия"]),
-              ("04-gear","Снаряжение",["Снаряжение","Инвентарь"]),
-              ("05-planner","Планировщик",["Мои путешествия","Создать план"]),
-              ("06-journal","Дневник",["История","Аналитика"]),
-              ("07-profile","Профиль",["Личный кабинет","Внешний вид"]),
-          ]:
+          root=home()
+          evidence("01-home-restart",root)
+          record("BOOT-02-restart","PASS: guest entry persisted after force-stop")
+          def catalog():
               home()
-              if not tap(label,2):
-                  adb("shell","input","swipe","500","1900","500","800","350")
-                  if not tap(label,2):
-                      results.append(name+": navigation unavailable")
+              if not locate("Открыть меню",0):
+                  raise RuntimeError("Home drawer not found")
+              time.sleep(1)
+              if not locate("Все разделы",3):
+                  raise RuntimeError("Catalog entry not found in drawer")
+              root=wait_for(lambda t:contains(["Все возможности DALVETER"],t),30)
+              if root is None:
+                  raise RuntimeError("Catalog not confirmed")
+              return root
+          try:
+              evidence("02-catalog",catalog())
+              record("NAV-catalog","PASS: catalog opened")
+          except Exception as e:
+              record("NAV-catalog","FAIL: "+str(e))
+          for name,label,expected in [
+              ("03-map","Карта и личные места",["Маршруты","Сохранённое"]),
+              ("04-knowledge","Справочник и определители",["Поиск по энциклопедии","Определитель"]),
+              ("05-gear","Каталог снаряжения",["Мой инвентарь","Добавить предмет"]),
+              ("06-planner","Планировщик поездок",["Мои путешествия","Создать план"]),
+              ("07-journal","Дневник выездов",["История","Аналитика"]),
+              ("08-weather","Погода и наблюдения",["Записать наблюдение","СОХРАНЁННЫЕ МЕСТА MAP"]),
+              ("09-safety","План безопасности",["Контроль возвращения","Создать план безопасности"]),
+              ("10-community","Сообщество и публикации",["Создать черновик","Гостевой профиль DALVETER"]),
+              ("11-ai","Локальный помощник",["Новый диалог","Привет!","Вопрос ·"]),
+              ("12-field","Полевой режим",["Детали экспедиции","Безопасность и контрольное время"]),
+              ("13-offline","Офлайн-центр",["Открыть офлайн-библиотеку","Офлайн-центр"]),
+              ("14-backup","Резервное копирование",["Создать копию","Проверить архив"]),
+              ("15-control","Центр управления",["Мой год с DALVETER","Обновить замеры","Личные достижения"]),
+              ("16-profile","Профиль и приватность",["Личный кабинет","Внешний вид"]),
+          ]:
+              try:
+                  catalog()
+                  if not locate(label):
+                      record(name,"FAIL: catalog item not found")
+                      evidence(name+"-diagnostic")
                       continue
-              root=nodes()
-              labels=[(n.get("text") or n.get("content-desc") or "") for n in root.iter("node")]
-              if not any(s in text for text in labels for s in expected):
-                  results.append(name+": destination not confirmed")
-                  continue
-              shot(name)
-              results.append(name+": captured")
-          (out/"capture-status.txt").write_text("\n".join(results),encoding="utf-8")
-          if any(not x.endswith("captured") for x in results):
-              raise RuntimeError("Some destinations could not be verified")
+                  root=wait_for(lambda t:contains(expected,t) and not contains(["Все возможности DALVETER"],t),25)
+                  if root is None:
+                      evidence(name+"-diagnostic")
+                      record(name,"FAIL: destination not confirmed")
+                      continue
+                  evidence(name,root)
+                  record(name,"PASS: destination screen visible; functional actions not yet tested")
+              except Exception as e:
+                  record(name,"FAIL: "+str(e))
+          if any(": FAIL:" in x for x in results):
+              raise RuntimeError("One or more launch/navigation checks failed; inspect capture-status.txt")
           PY
       - name: Collect diagnostics
         if: always()
