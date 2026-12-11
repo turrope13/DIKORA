@@ -97,6 +97,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -185,11 +186,12 @@ fun DikoraModuleHeader(title: String, subtitle: String, icon: ImageVector, onBac
 fun DikoraExpeditionHeader(title: String, subtitle: String, icon: ImageVector, assetPath: String, onBack: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         DikoraModuleHeader(title, subtitle, icon, onBack)
-        if (showDikoraDecorativeHeader(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
+        val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+        if (configuration.screenHeightDp >= 480 && showDikoraDecorativeHeader(configuration.screenWidthDp, androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
         Box(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 6.dp).clip(RoundedCornerShape(20.dp))) {
             DikoraAssetImage(assetPath = assetPath, contentDescription = null,
                 modifier = Modifier.fillMaxWidth().height(104.dp), shape = RoundedCornerShape(20.dp))
-            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xD9173B2A), Color(0x33173B2A)))))
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xF0173B2A), Color(0xB3173B2A)))))
             Row(Modifier.align(Alignment.CenterStart).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DikoraNatureMark(Modifier.size(44.dp), Color.White)
                 Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
@@ -345,13 +347,13 @@ fun DikoraDestructiveButton(onClick: () -> Unit, modifier: Modifier = Modifier, 
 fun DikoraConfirmationDialog(title: String, message: String, confirmLabel: String, destructive: Boolean = false, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = { Text(title, modifier = Modifier.semantics { heading() }) },
         text = { Text(message) },
         confirmButton = {
             if (destructive) DikoraDestructiveButton(onClick = onConfirm) { Text(confirmLabel) }
-            else TextButton(onClick = onConfirm) { Text(confirmLabel) }
+            else TextButton(onClick = onConfirm, modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)) { Text("Отмена") } }
     )
 }
 
@@ -384,7 +386,8 @@ fun DikoraIllustratedEmptyState(
             modifier = Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            if (showDikoraDecorativeHeader(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
+            val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+            if (configuration.screenHeightDp >= 480 && showDikoraDecorativeHeader(configuration.screenWidthDp, androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
                 DikoraAssetImage(assetPath = assetPath, contentDescription = null,
                     modifier = Modifier.fillMaxWidth().height(110.dp), shape = DikoraTokens.subtleRadius, fallbackIcon = fallbackIcon)
             } else {
@@ -423,7 +426,7 @@ fun DikoraErrorState(message: String, modifier: Modifier = Modifier, retryLabel:
         Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Не удалось выполнить действие", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-            if (onRetry != null) OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = adaptiveControlHeight())) { Text(retryLabel, color = MaterialTheme.colorScheme.onErrorContainer) }
+            if (onRetry != null) OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = adaptiveControlHeight()), shape = DikoraTokens.controlRadius, border = BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer)) { Text(retryLabel, color = MaterialTheme.colorScheme.onErrorContainer) }
         }
     }
 }
@@ -871,9 +874,9 @@ fun StatusBadge(
         StatusBadgeTone.ACTIVE -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
         StatusBadgeTone.PAUSED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
         StatusBadgeTone.COMPLETED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-        StatusBadgeTone.WARNING -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.22f) to MaterialTheme.colorScheme.onBackground
+        StatusBadgeTone.WARNING -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
         StatusBadgeTone.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
-        StatusBadgeTone.SAGE -> DikoraPalette.SageBadge to DikoraPalette.ForestGreen
+        StatusBadgeTone.SAGE -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
     }
     StatusBadge(text = text, modifier = modifier, containerColor = containerColor, contentColor = contentColor, shape = shape)
 }
@@ -1255,13 +1258,14 @@ internal fun DikoraBottomNavigation(
                 Column(
                     Modifier.weight(1f).heightIn(min = if (iconsOnly) 48.dp else 56.dp)
                         .selectable(selected = item.selected, onClick = item.open, role = Role.Tab)
+                        .then(if (iconsOnly) Modifier.semantics { contentDescription = item.title } else Modifier)
                         .padding(horizontal = 2.dp, vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Icon(item.icon, contentDescription = if (iconsOnly) item.title else null,
+                    Icon(item.icon, contentDescription = null,
                         tint = if (item.selected) active else inactive, modifier = Modifier.size(22.dp))
-                    if (!iconsOnly) Text(item.title, style = labelStyle.copy(fontSize = if (fontScale <= 1.15f) 10.sp else labelStyle.fontSize),
+                    if (!iconsOnly) Text(item.title, style = labelStyle.copy(fontSize = if (fontScale <= 1.15f) 11.sp else labelStyle.fontSize),
                         color = if (item.selected) active else inactive,
                         fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
                         textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
