@@ -1,0 +1,3 @@
+# Cycle 089 — route editing integrity
+
+Adds conditional save/delete under the existing writer barrier and shared lock. Creation requires absent ID, edits require exact baseline content, and deletion also checks current plan links. Route Studio preserves an unsaved draft on conflict and offers a separate-route copy; cancel reloads the list. Three regression tests. This is content-based optimistic concurrency, not a revision counter: identical ABA states cannot be distinguished. Legacy unconditional APIs remain for existing callers. No new location access, storage schema, dependencies, APK or paid service. CI pending.
