@@ -15,6 +15,7 @@ on:
       - 'gradlew.bat'
       - 'scripts/ci/**'
       - 'scripts/knowledge/**'
+      - 'scripts/import_knowledge_photos.py'
       - '.github/workflows/ai-validation.yml'
   pull_request:
     branches:
@@ -44,6 +45,8 @@ jobs:
       - name: Audit offline Knowledge catalog
         run: |
           python3 -m unittest discover -s scripts/knowledge -p 'test_audit_catalog.py'
+          python3 -m unittest discover -s scripts/knowledge -p 'test_photo_policy.py'
+          python3 -m py_compile scripts/import_knowledge_photos.py scripts/knowledge/fetch_commons.py
           python3 scripts/knowledge/audit_catalog.py --report "$RUNNER_TEMP/knowledge-audit.json"
 
       - name: Set up JDK 17

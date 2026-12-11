@@ -9,9 +9,12 @@ internal class KnowledgeArticleOrder {
 
     @Synchronized fun sorted(catalog: KnowledgeCatalog): List<KnowledgeArticle> {
         if (catalog === source) return articles
-        val order = compareBy<KnowledgeArticle> { it.category.ordinal }
-            .thenBy { it.title.lowercase(Locale.ROOT).replace('ё', 'е') }.thenBy { it.id }
-        articles = catalog.articles.sortedWith(order)
+        data class Ordered(val article: KnowledgeArticle, val titleKey: String)
+        // Normalize once per article on cache miss, not once per comparator invocation.
+        articles = catalog.articles.map { article ->
+            Ordered(article, article.title.lowercase(Locale.ROOT).replace('ё', 'е'))
+        }.sortedWith(compareBy<Ordered> { it.article.category.ordinal }
+            .thenBy { it.titleKey }.thenBy { it.article.id }).map { it.article }
         source = catalog
         return articles
     }
