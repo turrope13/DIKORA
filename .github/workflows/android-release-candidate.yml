@@ -21,6 +21,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          persist-credentials: false
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -57,54 +58,19 @@ jobs:
           test -f ./gradle/wrapper/gradle-wrapper.properties
           ./gradlew --version
 
-      - name: Pre-cache Robolectric Android-All JARs
+      - name: Download and verify Robolectric Android runtimes
+        run: bash scripts/ci/cache-robolectric-sdks.sh
+
+      - name: Verify Gradle task graph (no APK or AAB packaging)
         run: |
-          set -e
-          echo "=== Pre-caching Robolectric JARs into local Maven repository ==="
-          BASE_M2="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
-
-          download_artifact() {
-            local version="$1"
-            local target_dir="$BASE_M2/$version"
-            mkdir -p "$target_dir"
-            local jar_file="$target_dir/android-all-instrumented-$version.jar"
-            local pom_file="$target_dir/android-all-instrumented-$version.pom"
-            local base_url="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$version"
-
-            echo "Pre-fetching $version..."
-            if [ ! -f "$jar_file" ] || [ $(wc -c < "$jar_file" 2>/dev/null || echo 0) -lt 1000000 ]; then
-              curl -4 -fSL --connect-timeout 10 --max-time 45 -o "$jar_file" "$base_url/android-all-instrumented-$version.jar" || echo "Warning: jar download failed for $version"
-            fi
-            if [ ! -f "$pom_file" ]; then
-              curl -4 -fSL --connect-timeout 10 --max-time 15 -o "$pom_file" "$base_url/android-all-instrumented-$version.pom" || echo "Warning: pom download failed for $version"
-            fi
-          }
-
-          download_artifact "14-robolectric-10818077-i7" &
-          download_artifact "8.0.0_r4-robolectric-r1-i7" &
-          download_artifact "8.1.0-robolectric-4611349-i7" &
-          wait
-
-          echo "=== Cached Robolectric artifacts in ~/.m2 ==="
-          find "$BASE_M2" -type f -exec ls -lh {} +
-
-      - name: Verify Gradle task graph (ensure NO assemble or APK task is invoked)
-        run: |
-          echo "=== Verifying Gradle Task Graph via --dry-run ==="
-          TASK_GRAPH=$(./gradlew --dry-run --console=plain :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug)
-          printf '%s\n' "$TASK_GRAPH"
-          FORBIDDEN=$(printf '%s\n' "$TASK_GRAPH" | grep -E '^:app:(assemble|package[^[:space:]]*(Debug|Release)|bundle[^[:space:]]*(Debug|Release))[^[:space:]]*([[:space:]]|$)' || true)
-          if [ -n "$FORBIDDEN" ]; then
-            echo "::error title=Forbidden Task Detected::Forbidden assemble/package/bundle task in graph: $FORBIDDEN"
-            exit 1
-          fi
-          echo "CONFIRMED: Task graph contains NO assemble/package/bundle tasks."
+          ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
+            --dry-run --console=plain :app:compileDebugKotlin :app:testDebugUnitTest :app:lintDebug
 
       - name: Execute Verification Pipeline (Kotlin Compile -> Unit Tests -> Lint [NO APK])
         run: |
           mkdir -p "$RUNNER_TEMP"
           set +e
-          ./gradlew --no-daemon --stacktrace --continue --console=plain \
+          ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle --no-daemon --stacktrace --continue --console=plain \
             :app:compileDebugKotlin \
             :app:testDebugUnitTest \
             :app:lintDebug 2>&1 | tee "$RUNNER_TEMP/gradle-build.log"
@@ -117,12 +83,13 @@ jobs:
           import glob, os
           import xml.etree.ElementTree as ET
 
-          xml_files = glob.glob("app/build/test-results/**/*.xml", recursive=True)
+          xml_files = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")
           total_tests = 0
           total_failures = 0
           total_errors = 0
           total_skipped = 0
           failed_cases = []
+          parse_errors = []
 
           for f in sorted(xml_files):
               try:
@@ -143,8 +110,11 @@ jobs:
                           first_stack = text.strip().split('\n')[0] if text else ''
                           failed_cases.append(f"{classname}#{name}: {msg} -> {first_stack}")
               except Exception as e:
+                  parse_errors.append(f"{f}: {e}")
                   print(f"Error parsing {f}: {e}")
 
+          if parse_errors or total_tests <= 0:
+              raise SystemExit("Missing or invalid unit test reports.")
           passed = total_tests - (total_failures + total_errors + total_skipped)
           print(f"::notice title=Unit Test Count::Total: {total_tests}, Passed: {passed}, Failed: {total_failures + total_errors}, Skipped: {total_skipped}")
 
@@ -153,6 +123,8 @@ jobs:
               for fc in failed_cases:
                   fc_clean = fc.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
                   print(f"::error title=Test Failure::{fc_clean}")
+          if total_failures or total_errors or passed <= 0:
+              raise SystemExit("Unit test validation failed.")
           PY
 
           echo "=== Inspecting Android Lint Results ==="
@@ -178,7 +150,11 @@ jobs:
                           msg_clean = msg.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
                           print(f"::error title=Lint Error::{msg_clean}")
               except Exception as e:
-                  print(f"Error parsing lint XML: {e}")
+                  raise SystemExit(f"Error parsing lint XML: {e}")
+          else:
+              raise SystemExit("Missing lint XML report.")
+          if errors:
+              raise SystemExit("Lint validation failed.")
           PY
 
           if [ "$BUILD_EXIT" -ne 0 ]; then
@@ -353,6 +329,16 @@ jobs:
           echo "::notice title=Qwen Cleanup::All model weights and temporary host build files removed"
           echo "=== Real Qwen Host Inference Verification Completed Successfully and Cleaned Up ==="
 
+      - name: Confirm no APK or AAB was created
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          packaged=$(find . -type f \( -name "*.apk" -o -name "*.aab" \))
+          if [ -n "$packaged" ]; then
+            printf '%s\n' "$packaged"
+            exit 1
+          fi
+
       - name: Upload Test and Lint Reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -365,6 +351,10 @@ jobs:
 
       - name: Validate Final Pipeline Exit Code
         run: |
+          if [ "${BUILD_EXIT_CODE:-missing}" = "missing" ]; then
+            echo "::error::Verification did not produce a Gradle exit code."
+            exit 1
+          fi
           if [ "$BUILD_EXIT_CODE" -ne 0 ]; then
             echo "::error title=Pipeline Failure::Build or tests completed with exit code $BUILD_EXIT_CODE"
             exit "$BUILD_EXIT_CODE"

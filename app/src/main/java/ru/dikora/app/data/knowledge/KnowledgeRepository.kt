@@ -10,9 +10,10 @@ class KnowledgeRepository(
 
     fun load(): KnowledgeLoadResult {
         return try {
+        var syncWarning: String? = null
         val (storedCatalogState, syncedCatalog) = synchronized(catalogUpdateLock) {
             val stored = catalogStorage.load()
-            stored to syncBundledCatalog(stored)
+            stored to syncBundledCatalog(stored) { syncWarning = it }
         }
         val catalog = when (val synced = syncedCatalog) {
             is KnowledgeCatalogLoadResult.Success -> synced.catalog
@@ -28,9 +29,12 @@ class KnowledgeRepository(
             entries = entries,
             catalogRevision = catalog.revision,
             personalWarning = (personalResult as? KnowledgePersonalLoadResult.Failure)?.message,
-            catalogWarning = (storedCatalogState as? KnowledgeCatalogLoadResult.Failure)?.message,
+            catalogWarning = listOfNotNull((storedCatalogState as? KnowledgeCatalogLoadResult.Failure)?.message,
+                syncWarning).distinct().joinToString(" ").ifBlank { null },
             personalRecords = personalRecords
         )
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
     } catch (error: Exception) {
         KnowledgeLoadResult.Failure("Не удалось загрузить библиотеку: ${error.message ?: "непредвиденная ошибка чтения каталога."}")
     }
@@ -63,7 +67,11 @@ class KnowledgeRepository(
             is KnowledgeCatalogLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
         }
         // The article was already resolved above; avoid loading/sorting the whole catalogue again.
-        val viewed = updateKnownPersonal(articleId) { it.copy(lastViewedAt = maxOf(System.currentTimeMillis(), (it.lastViewedAt ?: 0L) + 1L)) }
+        val viewed = updateKnownPersonal(articleId) {
+            val previous = it.lastViewedAt ?: 0L
+            val next = if (previous == Long.MAX_VALUE) previous else previous + 1L
+            it.copy(lastViewedAt = maxOf(System.currentTimeMillis(), next))
+        }
         val personal = viewed.getOrElse {
             // Reading reference material must not depend on a successful history write.
             loadPersonalRecord(articleId).getOrElse { KnowledgePersonalRecord(articleId) }
@@ -106,7 +114,8 @@ class KnowledgeRepository(
         }
     }
 
-    private fun syncBundledCatalog(stored: KnowledgeCatalogLoadResult? = null): KnowledgeCatalogLoadResult = synchronized(catalogUpdateLock) {
+    private fun syncBundledCatalog(stored: KnowledgeCatalogLoadResult? = null,
+        onWarning: (String) -> Unit = {}): KnowledgeCatalogLoadResult = synchronized(catalogUpdateLock) {
         val current = stored ?: catalogStorage.load()
         val bundledResult = catalogProvider.load()
         if (current is KnowledgeCatalogLoadResult.Failure) {
@@ -118,8 +127,11 @@ class KnowledgeRepository(
         }
         if (bundledResult.isFailure) {
             val existing = (current as KnowledgeCatalogLoadResult.Success).catalog
-            return if (existing != null) KnowledgeCatalogLoadResult.Success(existing)
-            else KnowledgeCatalogLoadResult.Failure(bundledResult.exceptionOrNull()?.message ?: "Не удалось открыть встроенную библиотеку.")
+            if (existing != null) {
+                onWarning("Не удалось проверить встроенный каталог. Используется сохранённая версия ${existing.revision}.")
+                return KnowledgeCatalogLoadResult.Success(existing)
+            }
+            return KnowledgeCatalogLoadResult.Failure(bundledResult.exceptionOrNull()?.message ?: "Не удалось открыть встроенную библиотеку.")
         }
         val bundled = bundledResult.getOrThrow()
         val existing = (current as KnowledgeCatalogLoadResult.Success).catalog
@@ -135,6 +147,7 @@ class KnowledgeRepository(
             catalogStorage.load()
         } else {
             // Preserve readable offline data when an app-bundled catalogue upgrade cannot be committed.
+            onWarning("Не удалось сохранить обновление каталога до версии ${bundled.revision}. Используется сохранённая версия ${existing.revision}.")
             KnowledgeCatalogLoadResult.Success(existing)
         }
     }

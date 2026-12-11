@@ -1,0 +1,3 @@
+# Cycle 103 — native verification hardening
+
+Checks every discovered JNI output for ELF64 AArch64 and all 11 exact defined exported functions; verifies all shared objects in each selected output directory for valid LOAD alignment/congruence. Explicitly fails on enumeration errors, malformed numeric fields, missing segments or tool failures. Adds network-free shell policy tests for valid multiple outputs, incorrect architecture in later output, partial and undefined symbols, bad/malformed/incongruent alignment, missing LOAD and empty tree. Native workflow checks APK/AAB absence even on failure. Native compilation CI pending; no APK, no device or package alignment verification, no paid service. Main and integration #88 unchanged.

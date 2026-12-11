@@ -37,16 +37,25 @@ internal fun verifyRestoreCheckpoint(
     return try {
         checkCancellation()
         val root = directory.toPath()
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) return failure("Checkpoint directory unavailable")
-        val actual = HashSet<String>()
-        Files.newDirectoryStream(root).use { children ->
-            for (child in children) {
-                checkCancellation()
-                val name = child.fileName.toString()
-                if (name !in names || !actual.add(name)) return failure("Unexpected checkpoint entry")
+        val rootBefore = Files.readAttributes(root, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (!rootBefore.isDirectory) return failure("Checkpoint directory unavailable")
+        fun exactEntries(): Boolean {
+            val actual = HashSet<String>()
+            Files.newDirectoryStream(root).use { children ->
+                for (child in children) {
+                    checkCancellation()
+                    val name = child.fileName.toString()
+                    if (name !in names || !actual.add(name)) return false
+                }
             }
+            return actual == names
         }
-        if (actual != names) return failure("Missing checkpoint entry")
+        fun sameFile(before: BasicFileAttributes, after: BasicFileAttributes): Boolean =
+            after.isRegularFile && before.size() == after.size() &&
+                before.lastModifiedTime() == after.lastModifiedTime() && before.fileKey() == after.fileKey()
+
+        if (!exactEntries()) return failure("Checkpoint entries mismatch")
+        val observed = linkedMapOf<String, BasicFileAttributes>()
         val buffer = ByteArray(64 * 1024)
         for (entry in expected) {
             checkCancellation()
@@ -67,12 +76,26 @@ internal fun verifyRestoreCheckpoint(
                 if (input.read() != -1) return failure("Checkpoint file grew")
             }
             val after = Files.readAttributes(path, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
-            if (!after.isRegularFile || after.size() != before.size() ||
-                after.lastModifiedTime() != before.lastModifiedTime() || after.fileKey() != before.fileKey()) {
+            if (!sameFile(before, after)) {
                 return failure("Checkpoint file changed during verification")
             }
             val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             if (hash != entry.sha256) return failure("Checkpoint checksum mismatch")
+            observed[entry.name] = after
+        }
+        // Recheck earlier files and directory membership after the last file has been hashed.
+        // This is a conservative consistency check, not a substitute for exclusive isolation.
+        checkCancellation()
+        if (!exactEntries()) return failure("Checkpoint entries changed during verification")
+        for ((name, before) in observed) {
+            checkCancellation()
+            val after = Files.readAttributes(root.resolve(name), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            if (!sameFile(before, after)) return failure("Checkpoint file changed after hashing")
+        }
+        val rootAfter = Files.readAttributes(root, BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (!rootAfter.isDirectory || rootAfter.fileKey() != rootBefore.fileKey() ||
+            rootAfter.lastModifiedTime() != rootBefore.lastModifiedTime()) {
+            return failure("Checkpoint directory changed during verification")
         }
         RestoreCheckpointVerification(true)
     } catch (_: IOException) {

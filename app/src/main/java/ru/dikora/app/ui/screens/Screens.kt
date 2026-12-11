@@ -412,7 +412,8 @@ fun HomeScreen(
     val fieldPlanId = if (journalFlowError != null || plannerResult !is PlannerLoadResult.Success) null else if (openOuting == null) upcomingPlan?.id else plans.singleOrNull { openOuting.id in it.linkedOutingIds && it.status !in setOf(PlannerStatus.COMPLETED, PlannerStatus.CANCELLED) }?.id
     val activeOutingIds = remember(outings) { outings.filter { it.status == OutingStatus.ACTIVE || it.status == OutingStatus.PAUSED }.map { it.id } }
     val homePriorities = prioritizeHome(HomeContext(workspaceHealth, overduePlans?.size, activeOutingIds,
-        incompletePreparationPlans.map { it.id }, todayPlans.map { it.id }, upcomingPlan?.id))
+        incompletePreparationPlans.map { it.id }, todayPlans.map { it.id }, upcomingPlan?.id,
+        approachingReturns = approachingReturns, missingReturnTimes = missingReturnTimes))
     val outingMode = homeOutingMode(workspaceHealth.state(WorkspaceModule.JOURNAL), activeOutingIds)
     val fieldOutingId = openOuting?.id.takeIf { outingMode == HomeOutingMode.RESUME }
 
@@ -471,7 +472,9 @@ fun HomeScreen(
                     homePriorities.forEach { priority ->
                         when (priority.action) {
                             HomeAction.CHECK_RETURN -> FeatureRow("Проверь возвращение", "Контрольное время наступило: ${priority.count}", Icons.Rounded.Security, onOpenSafety)
-                            HomeAction.CHECK_SAFETY_SOURCE -> FeatureRow("SAFETY недоступен", "Не удалось проверить контрольное время", Icons.Rounded.Security, onOpenSafety)
+                            HomeAction.CHECK_RETURN_APPROACHING -> FeatureRow("Приближается контрольное время", "Планов: ${priority.count}", Icons.Rounded.Security, onOpenSafety)
+                            HomeAction.CHECK_RETURN_TIME_MISSING -> FeatureRow("Укажи контрольное время", "Планов без срока: ${priority.count}", Icons.Rounded.Security, onOpenSafety)
+                            HomeAction.CHECK_SAFETY_SOURCE -> FeatureRow("Проверь данные SAFETY", "Не удалось полностью проверить контрольное время", Icons.Rounded.Security, onOpenSafety)
                             HomeAction.CHECK_JOURNAL_SOURCE -> FeatureRow("Дневник недоступен", "Не удалось проверить активный выезд", Icons.Rounded.History) { onNavigate(AppTab.DIARY) }
                             HomeAction.RESOLVE_ACTIVE_OUTINGS -> FeatureRow("Несколько активных выездов", "Проверь дневник: ${priority.count}", Icons.Rounded.History) { onNavigate(AppTab.DIARY) }
                             HomeAction.RESUME_OUTING -> FeatureRow("Продолжить выезд", openOuting?.title.orEmpty(), Icons.Rounded.History) { priority.targetId?.let(onOpenOuting) }

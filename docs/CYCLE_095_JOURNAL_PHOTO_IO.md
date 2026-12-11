@@ -1,0 +1,3 @@
+# Cycle 095 — journal photo input safety
+
+Extracts a bounded streaming copy helper; rejects zero-progress reads and checks coroutine cancellation before reads/writes. Shares read-only safe-name/path validation with integrity diagnostics, rejecting symbolic links even within the photo folder. Four regression tests. No storage migration or photo deletion by diagnostics. Blocking provider reads are not interruptible by this check alone; finalization and cancellation after returning from IO still require separate review. Private-directory races are not fully eliminated. CI pending. No APK or paid service.
