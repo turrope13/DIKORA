@@ -23,6 +23,19 @@ class PlannerReadinessTest {
     }
 
     @Test
+    fun invalidChecklistCannotAppearComplete() {
+        val valid = PlannerChecklistEntry("valid", "Аптечка", PlannerChecklistKind.REQUIRED_ITEM, true)
+        val duplicate = PlannerChecklistEntry("duplicate", "Задача", PlannerChecklistKind.TASK, true)
+        val blank = PlannerChecklistEntry("", "Проверка", PlannerChecklistKind.TASK, true)
+        val result = assessPlannerReadiness(plan(listOf(valid, duplicate, duplicate, blank)),
+            emptySet(), emptySet(), emptyMap())
+        assertEquals(3, result.invalidChecklistCount)
+        assertEquals(1, result.completed)
+        assertNull(result.percent)
+        assertFalse(result.isPreparationComplete)
+    }
+
+    @Test
     fun emptyPlanHasNoReadinessPercentage() {
         val result = assessPlannerReadiness(plan(), emptySet(), emptySet(), emptyMap())
         assertNull(result.percent)
