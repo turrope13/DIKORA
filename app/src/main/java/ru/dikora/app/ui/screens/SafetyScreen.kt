@@ -150,12 +150,12 @@ fun SafetyScreen(
             is SafetyLoadResult.Success -> {
                 snapshot = result.snapshot
                 loadError = null
-                val scheduled = withContext(Dispatchers.IO) {
-                    result.snapshot.plans.filter { it.status == SafetyPlanStatus.ACTIVE && it.returnAt != null }.map(reminderScheduler::schedule)
-                }
-                reminderState = scheduled.lastOrNull() ?: SafetyReminderState.NO_ACTIVE_DEADLINE
+                reminderState = withContext(Dispatchers.IO) { reminderScheduler.scheduleAll(result.snapshot.plans) }
             }
-            is SafetyLoadResult.Failure -> loadError = result.message
+            is SafetyLoadResult.Failure -> {
+                loadError = result.message
+                reminderState = SafetyReminderState.SYSTEM_UNAVAILABLE
+            }
         }
     }
     fun launchRefresh() { scope.launch { runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось открыть SAFETY." } } }
@@ -177,7 +177,7 @@ fun SafetyScreen(
     }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
-            snapshot?.plans?.filter { it.status == SafetyPlanStatus.ACTIVE }?.forEach { reminderState = reminderScheduler.schedule(it) }
+            launchRefresh()
         } else reminderState = SafetyReminderState.PERMISSION_REQUIRED
     }
 
@@ -278,8 +278,7 @@ fun SafetyScreen(
         }) {
             showPlanForm = false
             planPrefill = null
-            snapshot?.plans?.firstOrNull { it.id == draft.id || it.title == draft.title.trim() }?.let { reminderState = reminderScheduler.schedule(it) }
-            if (shouldLinkCreatedPlan) createdPlanId?.let { id -> onSafetyPlanCreated(id)?.let { snackbar.showSnackbar(it) } }
+             if (shouldLinkCreatedPlan) createdPlanId?.let { id -> onSafetyPlanCreated(id)?.let { snackbar.showSnackbar(it) } }
         }
     }
     if (showContactForm && snapshot != null && (contactEditId == null || contactToEdit != null)) SafetyContactDialog(contactToEdit, onDismiss = { showContactForm = false }) { id, name, phone, relation ->
@@ -307,8 +306,7 @@ fun SafetyScreen(
             if (android.os.Build.VERSION.SDK_INT >= 33 && !reminderScheduler.runtimeNotificationPermissionGranted()) {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                snapshot?.plans?.filter { it.status == SafetyPlanStatus.ACTIVE }?.forEach { reminderState = reminderScheduler.schedule(it) }
-                if (snapshot?.plans.orEmpty().none { it.status == SafetyPlanStatus.ACTIVE && it.returnAt != null }) reminderState = SafetyReminderState.NO_ACTIVE_DEADLINE
+                launchRefresh()
             }
         }) { Text(if (android.os.Build.VERSION.SDK_INT >= 33 && !reminderScheduler.runtimeNotificationPermissionGranted()) "Разрешить уведомления" else "Запланировать") } },
         dismissButton = { TextButton(onClick = { showReminderExplanation = false }) { Text("Позже") } }

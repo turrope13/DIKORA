@@ -32,11 +32,14 @@ class SafetyReminderScheduler(private val context: Context) {
 
     fun schedule(plan: SafetyPlan): SafetyReminderState {
         try {
-            cancel(plan.id)
+            if (plan.status != SafetyPlanStatus.ACTIVE || plan.returnAt == null || plan.returnAt <= 0L) {
+                cancel(plan.id)
+                return SafetyReminderState.NO_ACTIVE_DEADLINE
+            }
+            cancelAlarms(plan.id)
         } catch (_: Exception) {
             return SafetyReminderState.SYSTEM_UNAVAILABLE
         }
-        if (plan.status != SafetyPlanStatus.ACTIVE || plan.returnAt == null || plan.returnAt <= 0L) return SafetyReminderState.NO_ACTIVE_DEADLINE
         return try {
             if (!notificationsAllowed()) return SafetyReminderState.PERMISSION_REQUIRED
             ensureChannel()
@@ -53,13 +56,26 @@ class SafetyReminderScheduler(private val context: Context) {
     }
 
     fun cancel(planId: String) {
-        val manager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        try {
+            cancelAlarms(planId)
+        } finally {
+            val notifications = NotificationManagerCompat.from(appContext)
+            listOf(WARNING, DUE).forEach { kind -> notifications.cancel("safety:$planId:$kind", 0) }
+        }
+    }
+
+    private fun cancelAlarms(planId: String) {
+        val manager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: error("Будильник Android недоступен")
         listOf(WARNING, DUE).forEach { kind ->
             val pending = reminderPendingIntent(appContext, planId, kind, 0L, PendingIntent.FLAG_NO_CREATE) ?: return@forEach
             manager.cancel(pending)
             pending.cancel()
         }
     }
+
+    /** Report failures across every plan, not just the last scheduled alarm. */
+    fun scheduleAll(plans: List<SafetyPlan>): SafetyReminderState =
+        summarizeSafetyReminderStates(plans.map(::schedule))
 
     private fun scheduleAlarm(planId: String, kind: String, at: Long, deadline: Long) {
         val manager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: error("Будильник Android недоступен")
@@ -148,6 +164,14 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                     .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                     .build()
                 try {
+                    // Re-read after constructing the notification: the user may have
+                    // completed or edited the plan while this receiver was working.
+                    val latest = (SharedPreferencesSafetyStorage(context).load() as? SafetyLoadResult.Success)
+                        ?.snapshot?.plans?.singleOrNull { it.id == planId } ?: return@Thread
+                    if (safetyAlarmDecision(latest, scheduledDeadline, kind == SafetyReminderScheduler.WARNING,
+                            System.currentTimeMillis()) != SafetyAlarmDecision.DELIVER) return@Thread
+                    if (kind == SafetyReminderScheduler.DUE)
+                        notificationManager.cancel("safety:$planId:${SafetyReminderScheduler.WARNING}", 0)
                     notificationManager.notify("safety:$planId:$kind", 0, notification)
                 } catch (_: SecurityException) {
                     // Permission can be revoked after the check above.
@@ -171,7 +195,7 @@ class SafetyBootReceiver : BroadcastReceiver() {
             try {
                 val snapshot = (SharedPreferencesSafetyStorage(context).load() as? SafetyLoadResult.Success)?.snapshot ?: return@Thread
                 val scheduler = SafetyReminderScheduler(context)
-                snapshot.plans.filter { it.status == SafetyPlanStatus.ACTIVE && it.returnAt != null }.forEach { scheduler.schedule(it) }
+                scheduler.scheduleAll(snapshot.plans)
             } catch (_: Exception) {
                 // Android service or storage failure must not crash the broadcast receiver.
             } finally {
