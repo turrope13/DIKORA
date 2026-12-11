@@ -7,9 +7,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import ru.dikora.app.R
 
 private val LightColors = lightColorScheme(
     primary = DikoraPalette.ForestGreen,
@@ -76,33 +80,32 @@ private val DarkColors = darkColorScheme(
 )
 
 object DikoraFontFamily {
-    /**
-     * Primary font family for headings (display, headline, title).
-     * Configured with high-quality system Sans-Serif fallback.
-     * When local Manrope font binaries are packaged into res/font,
-     * this family can be declared as FontFamily(Font(R.font.manrope_bold, FontWeight.Bold), ...)
-     * without changing any screen code.
-     */
-    val Heading: FontFamily = FontFamily.SansSerif
-
-    /**
-     * Primary font family for body, captions and controls (body, label).
-     * Configured with high-quality system Sans-Serif fallback.
-     * When local Inter font binaries are packaged into res/font,
-     * this family can be declared as FontFamily(Font(R.font.inter_regular), ...)
-     * without changing any screen code.
-     */
-    val Body: FontFamily = FontFamily.SansSerif
+    val Heading: FontFamily = variableFontFamily(
+        R.font.manrope, FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold
+    )
+    val Body: FontFamily = variableFontFamily(
+        R.font.inter, FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold
+    )
 }
 
-private val SystemTypography = Typography().withDikoraSystemFonts()
+@OptIn(ExperimentalTextApi::class)
+private fun variableFontFamily(resourceId: Int, vararg weights: FontWeight): FontFamily =
+    FontFamily(weights.map { weight ->
+        Font(
+            resId = resourceId,
+            weight = weight,
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
+        )
+    })
+
+private val DalveterTypography = Typography().withDalveterFonts()
 private val DikoraShapes = Shapes(
     small = DikoraTokens.controlRadius,
     medium = DikoraTokens.cardRadius,
     large = DikoraTokens.heroRadius
 )
 
-private fun Typography.withDikoraSystemFonts() = copy(
+private fun Typography.withDalveterFonts() = copy(
     displayLarge = displayLarge.copy(fontSize = 36.sp, lineHeight = 44.sp, fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
     displayMedium = displayMedium.copy(fontSize = 32.sp, lineHeight = 40.sp, fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp),
     displaySmall = displaySmall.copy(fontSize = 28.sp, lineHeight = 36.sp, fontFamily = DikoraFontFamily.Heading, fontWeight = FontWeight.Bold),
@@ -124,7 +127,7 @@ private fun Typography.withDikoraSystemFonts() = copy(
 fun DikoraTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = SystemTypography,
+        typography = DalveterTypography,
         shapes = DikoraShapes,
         content = content
     )
