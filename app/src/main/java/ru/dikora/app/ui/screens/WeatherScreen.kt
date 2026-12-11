@@ -639,10 +639,15 @@ private fun CurrentLocationCard(
 
 @Composable
 private fun StatusCard(status: WeatherDataStatus, detail: String) {
-    Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))) {
+    val colors = MaterialTheme.colorScheme
+    val unavailable = status == WeatherDataStatus.ERROR || status == WeatherDataStatus.UNAVAILABLE || status == WeatherDataStatus.NOT_CONFIGURED
+    Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = if (unavailable) colors.errorContainer else colors.surfaceVariant)) {
         Column(Modifier.padding(15.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.primary); Text("  ${status.label}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            Text(detail, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Info, null, tint = if (unavailable) colors.onErrorContainer else colors.onSurfaceVariant)
+                Text(status.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (unavailable) colors.onErrorContainer else colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+            }
+            Text(detail, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = if (unavailable) colors.onErrorContainer else colors.onSurfaceVariant)
         }
     }
 }
@@ -669,9 +674,12 @@ private fun WeatherEmptyState(title: String, body: String, action: (@Composable 
 private fun WeatherForecastPointCard(point: ru.dikora.app.data.weather.WeatherForecastPoint) {
     Card(Modifier.fillMaxWidth().padding(vertical = 3.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
-            Text(formatWeatherTime(point.time), fontWeight = FontWeight.SemiBold)
+            Text(formatWeatherTime(point.time), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            point.temperatureC?.let { temperature ->
+                Text("${formatNumber(temperature)} °C", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("Температура", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             val known = buildList {
-                point.temperatureC?.let { add("Температура: ${formatNumber(it)} °C") }
                 point.feelsLikeC?.let { add("Ощущается как: ${formatNumber(it)} °C") }
                 point.precipitationProbabilityPercent?.let { add("Вероятность осадков: $it%") }
                 point.precipitationMm?.let { add("Осадки: ${formatNumber(it)} мм") }
@@ -684,7 +692,7 @@ private fun WeatherForecastPointCard(point: ru.dikora.app.data.weather.WeatherFo
                 point.sunriseAt?.let { add("Восход: ${formatWeatherTime(it)}") }
                 point.sunsetAt?.let { add("Закат: ${formatWeatherTime(it)}") }
             }
-            if (known.isEmpty()) Text("Источник не предоставил значений для этой точки времени.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (known.isEmpty() && point.temperatureC == null) Text("Источник не предоставил значений для этой точки времени.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else known.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
