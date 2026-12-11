@@ -1,6 +1,9 @@
 package ru.dikora.app.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.font.FontWeight
+import ru.dikora.app.ui.theme.DikoraTokens
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -51,9 +54,11 @@ fun PlanRoutePanel(planId: String, editable: Boolean = false) {
             finally { busy = false }
         }
     }
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadiusLarge,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("МАРШРУТ · ROUTE STUDIO", style = MaterialTheme.typography.titleSmall)
+            Text("Маршрут выезда", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val route = routes?.singleOrNull { it.id == linkedId }
             when {
@@ -61,7 +66,7 @@ fun PlanRoutePanel(planId: String, editable: Boolean = false) {
                 linkedId == null -> Text("Маршрут не выбран")
                 route == null -> Text("Связанный маршрут отсутствует", color = MaterialTheme.colorScheme.error)
                 else -> {
-                    Text(route.title)
+                    Text(route.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text("${route.stops.size} остановок · " + (route.geometry().completeMeters?.let { String.format(Locale.ROOT,"%.2f км по прямой",it/1000) } ?: "Длина не подтверждена"))
                     RoutePreview(route)
                     RouteLegDetails(route)

@@ -1,6 +1,9 @@
 package ru.dikora.app.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.text.font.FontWeight
+import ru.dikora.app.ui.theme.DikoraTokens
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -91,27 +94,47 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
     LaunchedEffect(store) {
         withContext(Dispatchers.IO) { store.load() }.fold({ routes = it }, { error = it.message ?: "Ошибка чтения" })
     }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Text("Маршруты") }, text = {
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Column { Text("DALVETER", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary); Text(if (draft == null) "Маршруты" else "Редактор маршрута", fontWeight = FontWeight.Bold) } }, text = {
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             exportMessage?.let { Text(it) }
             val current = draft
             if (current == null) {
                 if (routes == null && error == null) CircularProgressIndicator()
+                routes?.let { saved ->
+                    Text("Сохранённые маршруты · ${saved.size}", style = MaterialTheme.typography.labelLarge)
+                    if (saved.isEmpty()) Text("Создайте первый маршрут из сохранённых или ручных точек.", style = MaterialTheme.typography.bodyMedium)
+                }
                 routes.orEmpty().forEach { route ->
-                    Row {
-                        TextButton(onClick = { editBaseline = route; draft = route; error = null }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(route.title) }
-                        TextButton(onClick = { pendingDelete = route }, enabled = !busy) { Text("Удалить") }
+                    Card(modifier = Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(route.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("${route.stops.size} остановок · " + (route.geometry().completeMeters?.let {
+                                String.format(Locale.ROOT, "%.2f км по прямой", it / 1000)
+                            } ?: "Длина не подтверждена"), style = MaterialTheme.typography.bodySmall)
+                            Row {
+                                TextButton(onClick = { editBaseline = route; draft = route; error = null }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Открыть") }
+                                TextButton(onClick = { pendingDelete = route }, enabled = !busy) { Text("Удалить") }
+                            }
+                        }
                     }
                 }
-                OutlinedButton(onClick = { exportMessage = null; exportPicker.launch("dikora-routes.json") }, enabled = !busy && routes != null) { Text("Экспорт JSON маршрутов") }
+                OutlinedButton(onClick = { exportMessage = null; exportPicker.launch("dalveter-routes.json") }, enabled = !busy && routes != null) { Text("Экспорт JSON маршрутов") }
                 OutlinedButton(onClick = { importPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !busy && routes != null) { Text("Проверить JSON маршрутов") }
-                Button(onClick = { editBaseline = null; draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList()); error = null }, enabled = routes != null && !busy) { Text("Новый маршрут") }
+                Button(onClick = { editBaseline = null; draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList()); error = null }, enabled = routes != null && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = DikoraTokens.touchTarget)) { Text("Новый маршрут") }
             } else {
                 OutlinedTextField(current.title, { draft = current.copy(title = it) }, label = { Text("Название") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 Row { Checkbox(current.returnToStart, { draft = current.copy(returnToStart = it) }, enabled = !busy); Text("Вернуться к старту", Modifier.padding(top = 12.dp)) }
                 val geometry = current.geometry()
-                Text(geometry.completeMeters?.let { String.format(Locale.ROOT, "%.2f км по прямой", it / 1000) } ?: "Полная длина пока неизвестна")
+                Surface(shape = DikoraTokens.cardRadius, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Геометрия маршрута", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text(geometry.completeMeters?.let { String.format(Locale.ROOT, "%.2f км по прямой", it / 1000) } ?: "Полная длина пока неизвестна", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("${current.stops.size} остановок · не расчёт времени или проходимости", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
                 RoutePreview(current)
                 RouteLegDetails(current)
                 if (editBaseline != null) {
