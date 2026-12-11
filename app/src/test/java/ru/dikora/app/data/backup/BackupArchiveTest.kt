@@ -328,6 +328,35 @@ class BackupArchiveTest {
         assertTrue(report.errors.any { it.contains("SHA-256") })
     }
 
+    @Test fun rejectsCoercedArchiveAndModuleMetadata() {
+        val manager = BackupArchiveManager(context)
+        val archive = write(manager, validPlan())
+        for ((key, value) in listOf("formatVersion" to "2", "formatVersion" to 2.5, "minimumReaderVersion" to 1.5)) {
+            val changed = rewriteZip(archive) { path, bytes ->
+                if (path == "manifest.json") JSONObject(String(bytes, Charsets.UTF_8)).put(key, value).toString().toByteArray()
+                else bytes
+            }
+            assertEquals(key, BackupValidationStatus.INVALID, manager.validate(ByteArrayInputStream(changed)).status)
+        }
+        for (key in listOf("files", "modules")) {
+            val changed = rewriteZip(archive) { path, bytes ->
+                if (path == "manifest.json") JSONObject(String(bytes, Charsets.UTF_8)).apply {
+                    val row = getJSONArray(key).getJSONObject(0)
+                    val field = if (key == "files") "size" else "recordCount"
+                    row.put(field, row.getLong(field).toString())
+                }.toString().toByteArray() else bytes
+            }
+            assertEquals(BackupValidationStatus.INVALID, manager.validate(ByteArrayInputStream(changed)).status)
+        }
+    }
+
+    @Test fun manifestTimestampMustRepresentRealCalendarDate() {
+        for (valid in listOf("2024-02-29T12:30:00Z", "2026-01-01T10:00:00+0300", "2026-01-01T10:00:00"))
+            assertTrue(valid, BackupArchiveManager.isValidIsoTimestamp(valid))
+        for (invalid in listOf("2025-02-29T12:30:00Z", "2026-13-01T10:00:00Z", "2026-01-01T25:00:00Z", "2026-01-01T10:00:00+99:00"))
+            assertFalse(invalid, BackupArchiveManager.isValidIsoTimestamp(invalid))
+    }
+
     @Test fun reportsNewerArchiveVersionAsUnsupportedBeforeRestore() {
         val manager = BackupArchiveManager(context)
         val archive = write(manager, validPlan())

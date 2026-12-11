@@ -1794,7 +1794,8 @@ class BackupArchiveManager(private val context: Context) {
         if (!isValidIsoTimestamp(createdAt)) {
             return invalid("Manifest createdAt не соответствует стандарту ISO-8601 или выходит за диапазон 1970..2100: $createdAt", dataContract = BackupVerificationStatus.INVALID)
         }
-        val minimumReader = root.optInt("minimumReaderVersion", -1)
+        val minimumReader = ru.dikora.app.data.core.StoredNumbers.exactInt(root.opt("minimumReaderVersion"))
+            ?: return invalid("Manifest reader compatibility version is invalid.", dataContract = BackupVerificationStatus.INVALID)
         if (minimumReader > MIN_READER_VERSION) return BackupValidationReport(
             BackupValidationStatus.UNSUPPORTED_VERSION,
             backupId = root.optString("backupId"), createdAt = root.optString("createdAt"),
@@ -1805,7 +1806,8 @@ class BackupArchiveManager(private val context: Context) {
             restoreReadiness = BackupRestoreReadiness.UNSUPPORTED
         )
         if (minimumReader < 1) return invalid("Manifest reader compatibility version is invalid.", dataContract = BackupVerificationStatus.INVALID)
-        val version = root.optInt("formatVersion", -1)
+        val version = ru.dikora.app.data.core.StoredNumbers.exactInt(root.opt("formatVersion"))
+            ?: return invalid("Manifest format version is invalid.", dataContract = BackupVerificationStatus.INVALID)
         if (version > FORMAT_VERSION) return BackupValidationReport(
             BackupValidationStatus.UNSUPPORTED_VERSION,
             backupId = root.optString("backupId").takeIf(String::isNotBlank),
@@ -1822,7 +1824,8 @@ class BackupArchiveManager(private val context: Context) {
                 for (i in 0 until array.length()) {
                     val item = array.optJSONObject(i) ?: throw JSONException("Malformed manifest file record #$i.")
                     val path = item.optString("path")
-                    val size = item.optLong("size", -1)
+                    val size = ru.dikora.app.data.core.StoredNumbers.exactLong(item.opt("size"))
+                        ?: throw JSONException("Invalid manifest file size.")
                     val hash = item.optString("sha256")
                     if (!isSafeArchivePath(path) || path == "manifest.json") throw JSONException("Unsafe manifest path.")
                     if (size < 0 || size > MAX_ENTRY_BYTES || !SHA256_REGEX.matches(hash) || item.optString("module").isBlank()) {
@@ -1830,7 +1833,7 @@ class BackupArchiveManager(private val context: Context) {
                     }
                     if (any { it.path == path }) throw JSONException("Duplicate path in manifest.")
                     add(BackupEntryDigest(
-                        path, item.optString("module"), item.optLong("size", -1), item.optString("sha256"),
+                        path, item.optString("module"), size, hash,
                         item.optString("mimeType").takeIf { it != "null" && it.isNotBlank() },
                         item.optString("ownerRecordId").takeIf { it != "null" && it.isNotBlank() },
                         item.optString("mediaId").takeIf { it != "null" && it.isNotBlank() },
@@ -1877,7 +1880,8 @@ class BackupArchiveManager(private val context: Context) {
                 require(bytes.size <= MAX_JSON_BYTES)
                 val payload = JSONObject(bytes.toString(Charsets.UTF_8))
                 validateJsonNesting(payload)
-                val schemaVersion = payload.optInt("schemaVersion", -1)
+                val schemaVersion = ru.dikora.app.data.core.StoredNumbers.exactInt(payload.opt("schemaVersion"))
+                    ?: throw JSONException("Invalid module payload schema in $path")
                 if (schemaVersion > 1) unsupportedPayloadSchema = "$path:$schemaVersion"
                 else if (schemaVersion != 1) throw JSONException("Invalid module payload schema in $path")
                 parsedData[path] = payload
@@ -1887,7 +1891,9 @@ class BackupArchiveManager(private val context: Context) {
             backupId = root.optString("backupId"), createdAt = root.optString("createdAt"), errors = listOf("Unsupported module schema: $it"),
             archiveCompleteness = PortableDataStatus.UNSUPPORTED, dataContract = BackupVerificationStatus.INVALID,
             overallVerification = BackupVerificationStatus.INVALID, restoreReadiness = BackupRestoreReadiness.UNSUPPORTED) }
-        val modules = parseModules(root)
+        val modules = try { parseModules(root) } catch (error: Exception) {
+            return invalid("Manifest module metadata is invalid: ${error.message}", dataContract = BackupVerificationStatus.INVALID)
+        }
         val requiredModules = setOf("JOURNAL", "MAP", "GEAR", "PLANNER", "KNOWLEDGE", "WEATHER", "SAFETY", "COMMUNITY", "INTELLIGENCE", "RELATIONSHIPS", "SETTINGS")
         if (modules.any { it.schemaVersion > 1 }) return BackupValidationReport(BackupValidationStatus.UNSUPPORTED_VERSION,
             backupId = root.optString("backupId"), createdAt = root.optString("createdAt"), errors = listOf("A module schema is newer than this reader supports."),
@@ -1940,7 +1946,8 @@ class BackupArchiveManager(private val context: Context) {
                 validateJsonNesting(rootObj)
                 rootObj
             } catch (error: Exception) { return invalid("Portable contract JSON is invalid: ${error.message}", dataContract = BackupVerificationStatus.INVALID) }
-            val contractSchema = contractRoot.optInt("schemaVersion", -1)
+            val contractSchema = ru.dikora.app.data.core.StoredNumbers.exactInt(contractRoot.opt("schemaVersion"))
+                ?: return invalid("Portable contract schema is invalid.", dataContract = BackupVerificationStatus.INVALID)
             if (contractSchema > PortableDataContractBuilder.PORTABLE_CONTRACT_SCHEMA) return BackupValidationReport(
                 BackupValidationStatus.UNSUPPORTED_VERSION, backupId = root.optString("backupId"), createdAt = root.optString("createdAt"),
                 errors = listOf("Portable data contract schema $contractSchema is newer than this reader supports."),
@@ -2295,9 +2302,12 @@ class BackupArchiveManager(private val context: Context) {
         val array = root.optJSONArray("modules") ?: return emptyList()
         return buildList {
             for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                add(BackupModuleSummary(item.optString("id"), item.optInt("recordCount", 0), item.optInt("schemaVersion", 1),
-                    if (item.has("portableRecordCount")) item.optInt("portableRecordCount", -1) else null,
+                val item = array.optJSONObject(i) ?: throw JSONException("Invalid module row.")
+                val id = item.opt("id") as? String ?: throw JSONException("Invalid module ID.")
+                fun exact(key: String) = ru.dikora.app.data.core.StoredNumbers.exactInt(item.opt(key))
+                    ?: throw JSONException("Invalid module field $key.")
+                add(BackupModuleSummary(id, exact("recordCount"), exact("schemaVersion"),
+                    if (item.has("portableRecordCount")) exact("portableRecordCount") else null,
                     item.optString("exportStatus").takeIf(String::isNotBlank)?.let { runCatching { PortableDataStatus.valueOf(it) }.getOrNull() }))
             }
         }
@@ -2518,7 +2528,17 @@ class BackupArchiveManager(private val context: Context) {
         fun isValidIsoTimestamp(timestamp: String): Boolean {
             if (!ISO_DATE_REGEX.matches(timestamp)) return false
             val year = timestamp.substring(0, 4).toIntOrNull() ?: return false
-            return year in 1970..2100
+            if (year !in 1970..2100) return false
+            return try {
+                // Preserve legacy timestamps without an offset, but reject impossible dates.
+                val normalized = timestamp.replace(Regex("([+-]\\d{2})(\\d{2})$"), "$1:$2")
+                if (normalized.endsWith("Z") || Regex("[+-]\\d{2}:\\d{2}$").containsMatchIn(normalized)) {
+                    java.time.OffsetDateTime.parse(normalized, java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+                } else {
+                    java.time.LocalDateTime.parse(normalized, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                }
+                true
+            } catch (_: java.time.DateTimeException) { false }
         }
 
         fun validateJsonNesting(value: Any?, currentDepth: Int = 0, maxDepth: Int = MAX_JSON_DEPTH) {

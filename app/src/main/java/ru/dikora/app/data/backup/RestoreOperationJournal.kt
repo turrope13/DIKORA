@@ -30,6 +30,7 @@ internal class RestoreOperationJournal(private val directory: File) {
         // AtomicFile may discard an unfinished .new file during openRead.
         // Without a committed base or legacy backup, its presence is ambiguous.
         val base = file.baseFile
+        validateJournalPaths()
         if (!base.exists() && !File(base.path + ".bak").exists() && File(base.path + ".new").exists()) {
             throw IOException("Uncommitted restore journal")
         }
@@ -63,7 +64,21 @@ internal class RestoreOperationJournal(private val directory: File) {
         }
     }
 
+    private fun validateJournalPaths() {
+        val noFollow = java.nio.file.LinkOption.NOFOLLOW_LINKS
+        val root = directory.toPath()
+        val files = listOf(file.baseFile, File(file.baseFile.path + ".bak"), File(file.baseFile.path + ".new"))
+        if (java.nio.file.Files.exists(root, noFollow) && !java.nio.file.Files.isDirectory(root, noFollow))
+            throw IOException("Invalid restore journal directory")
+        for (candidate in files) {
+            val path = candidate.toPath()
+            if (java.nio.file.Files.exists(path, noFollow) && !java.nio.file.Files.isRegularFile(path, noFollow))
+                throw IOException("Invalid restore journal file")
+        }
+    }
+
     private fun persist(record: Record) {
+        validateJournalPaths()
         val stream = file.startWrite()
         try {
             stream.write("1|${record.id}|${record.state.name}".toByteArray(Charsets.UTF_8))
