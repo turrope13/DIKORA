@@ -53,6 +53,16 @@ class PlaceCoordinatesTest {
     }
 
     @Test
+    fun gpsFixRejectsInvalidClockAndExpiredRequest() {
+        fun accepted(fix: Long, start: Long, now: Long) =
+            GpsFixPolicy.isUsableFix(60.0, 30.0, 80f, fix, start, now)
+        assertFalse(accepted(0L, 0L, 0L))
+        assertFalse(accepted(1L, -1L, 2L))
+        assertFalse(accepted(30_000_000_002L, 1L, 30_000_000_002L))
+        assertTrue(accepted(30_000_000_001L, 1L, 30_000_000_001L))
+    }
+
+    @Test
     fun decimalCommaIsAcceptedForManualInput() {
         assertEquals(
             CoordinateInputResult.Valid(PlaceCoordinates(60.17, 24.94)),

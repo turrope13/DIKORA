@@ -20,6 +20,8 @@ import kotlin.coroutines.resumeWithException
 /** One-shot, fresh GPS-only request. Caller must first obtain fine location permission. */
 object GpsFixPolicy {
     const val MAX_ACCEPTED_ACCURACY_METERS = 100f
+    const val REQUEST_TIMEOUT_MILLIS = 30_000L
+    private const val REQUEST_TIMEOUT_NANOS = REQUEST_TIMEOUT_MILLIS * 1_000_000L
 
     fun isAcceptableAccuracy(accuracyMeters: Float?): Boolean =
         accuracyMeters != null && accuracyMeters.isFinite() &&
@@ -29,14 +31,16 @@ object GpsFixPolicy {
         fixElapsedNanos: Long, startedElapsedNanos: Long, nowElapsedNanos: Long): Boolean =
         CoordinateValidator.isValid(latitude, longitude) &&
             isAcceptableAccuracy(accuracyMeters) &&
-            fixElapsedNanos >= startedElapsedNanos && fixElapsedNanos <= nowElapsedNanos
+            startedElapsedNanos >= 0L && fixElapsedNanos > 0L &&
+            fixElapsedNanos >= startedElapsedNanos && fixElapsedNanos <= nowElapsedNanos &&
+            nowElapsedNanos - startedElapsedNanos <= REQUEST_TIMEOUT_NANOS
 }
 
 class GpsLocationProvider(context: Context) {
     private val appContext = context.applicationContext
     private val locationManager = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
 
-    suspend fun requestSingleFix(): Location = withTimeoutOrNull(30_000L) {
+    suspend fun requestSingleFix(): Location = withTimeoutOrNull(GpsFixPolicy.REQUEST_TIMEOUT_MILLIS) {
         requestFixInternal()
     } ?: error("Не удалось получить свежий GPS-фикс с точностью до 100 м за 30 секунд. Повтори попытку на открытом месте.")
 
