@@ -27,3 +27,9 @@ Compared original home/overview, knowledge and map boards (1122×1402 PNG). Over
 - 13: scenic drawer header with existing decorative photo; home and overview scroll state retained, route launch mode saved. Exact source photo and on-device comparison remain pending.
 - 14: collapsible advanced planner filters with active count and reset, expandable detailed travel statistics, location icon, adaptive preparation counters and explicit unknown/completion states. Route selection displays the linked route, stop counts and empty state; route storage and linking contracts unchanged.
 - These are source-level usability refinements, not a claim of exact visual matching to the original planner board. Device rendering, accessibility and CI verification remain pending. Functional roadmap remains at cycle 175; next visual pass: gear inventory and kits.
+
+## Stages 15–17 — gear, journal and profile usability
+- 15: compact collapsible inventory filters, active count, reset, saved kit search and visible kit result count.
+- 16: persist journal search, favorites and date filters across screen recreation, clarify completed outing cards and add reset near history count.
+- 17: separate profile, appearance, privacy and offline/data settings; explain local data and backup access without changing storage or navigation contracts.
+- Source changes only; original board fidelity, device rendering and CI remain to be verified. Functional roadmap remains paused at 175. Next: weather, safety, community and offline screens.
