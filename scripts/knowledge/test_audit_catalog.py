@@ -50,7 +50,7 @@ class AuditCatalogTest(unittest.TestCase):
             assets = Path(root)
             directory = assets / "knowledge/photos"
             directory.mkdir(parents=True)
-            data = b"fixture"
+            data = b"fixture photo bytes"
             digest = hashlib.sha256(data).hexdigest()
             path = f"knowledge/photos/{digest}.webp"
             (assets / path).write_bytes(data)
@@ -58,6 +58,13 @@ class AuditCatalogTest(unittest.TestCase):
             credit = dict(assetPath=path, sha256=digest, author="Author", license="CC-BY-4.0", description="Bird", transformations="None", sourceUrl="https://example.org/source", originalUrl="https://example.org/image", licenseUrl="https://creativecommons.org/licenses/by/4.0", identityReviewed=True)
             catalog = {"revision": 1, "articles": [row]}
             self.assertEqual([], audit(catalog, {"bird": credit}, assets)["integrity_errors"])
+            for bad in (
+                {**credit, "license": "All rights reserved"},
+                {**credit, "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0"},
+                {**credit, "licenseUrl": "https://creativecommons.org/licenses/by/4.0?x=1"},
+                {**credit, "gallery": [credit] * 32},
+            ):
+                self.assertTrue(audit(catalog, {"bird": bad}, assets)["integrity_errors"])
             (assets / path).write_bytes(b"damaged")
             self.assertTrue(audit(catalog, {"bird": credit}, assets)["integrity_errors"])
             self.assertTrue(audit(catalog, {}, assets)["integrity_errors"])
