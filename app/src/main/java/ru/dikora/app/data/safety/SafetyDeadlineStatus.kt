@@ -2,6 +2,14 @@ package ru.dikora.app.data.safety
 
 internal const val SAFETY_WARNING_WINDOW_MILLIS = 30 * 60 * 1000L
 
+/** A partial scheduling failure must remain visible regardless of plan ordering. */
+internal fun summarizeSafetyReminderStates(states: List<SafetyReminderState>): SafetyReminderState = when {
+    SafetyReminderState.SYSTEM_UNAVAILABLE in states -> SafetyReminderState.SYSTEM_UNAVAILABLE
+    SafetyReminderState.PERMISSION_REQUIRED in states -> SafetyReminderState.PERMISSION_REQUIRED
+    SafetyReminderState.SCHEDULED_INEXACTLY in states -> SafetyReminderState.SCHEDULED_INEXACTLY
+    else -> SafetyReminderState.NO_ACTIVE_DEADLINE
+}
+
 internal enum class SafetyAlarmDecision { IGNORE, RESCHEDULE, DELIVER }
 
 /** Never deliver an obsolete alarm or a warning before its actual time window. */
