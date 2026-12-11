@@ -136,6 +136,7 @@ class OfflineMapCatalog(context: Context) {
                         coroutineContext.ensureActive()
                         val count = input.read(buffer)
                         if (count < 0) break
+                        require(count > 0) { "Чтение локальной карты остановилось." }
                         digest.update(buffer, 0, count)
                     }
                 }
@@ -256,7 +257,7 @@ class OfflineMapCatalog(context: Context) {
             runCatching {
                 synchronized(indexLock) {
                     val data = readIndex()
-                    writeIndex(data.copy(activeMapId = null))
+                    if (data.activeMapId != null) writeIndex(data.copy(activeMapId = null))
                 }
             }
         } finally {
@@ -407,11 +408,19 @@ class OfflineMapCatalog(context: Context) {
             val name = properties.getProperty(prefix + "name")?.takeIf(String::isNotBlank) ?: invalid()
             val size = properties.getProperty(prefix + "bytes")?.toLongOrNull()?.takeIf { it in 1..maxImportBytes } ?: invalid()
             val hash = properties.getProperty(prefix + "sha256")?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: invalid()
-            val imported = properties.getProperty(prefix + "imported")?.toLongOrNull() ?: invalid()
+            val imported = properties.getProperty(prefix + "imported")?.toLongOrNull()?.takeIf { it > 0L } ?: invalid()
             val state = properties.getProperty(prefix + "state")?.let {
                 runCatching { OfflineMapState.valueOf(it) }.getOrNull() ?: invalid()
             } ?: OfflineMapState.CANDIDATE
-            val coverage = listOf("minLat", "minLon", "maxLat", "maxLon").map { properties.getProperty(prefix + it)?.toDoubleOrNull() }
+            val coverageKeys = listOf("minLat", "minLon", "maxLat", "maxLon")
+            val coverageRaw = coverageKeys.map { properties.getProperty(prefix + it) }
+            val coverage = if (coverageRaw.all { it == null }) null else {
+                val coordinates = coverageRaw.map { it?.toDoubleOrNull()?.takeIf(Double::isFinite) ?: invalid() }
+                val (minLat, minLon, maxLat, maxLon) = coordinates
+                if (minLat !in -90.0..90.0 || maxLat !in minLat..90.0 ||
+                    minLon !in -180.0..180.0 || maxLon !in minLon..180.0) invalid()
+                OfflineMapCoverage(minLat, minLon, maxLat, maxLon)
+            }
             OfflineMapCatalogEntry(
                 id = id,
                 displayName = name,
@@ -421,9 +430,7 @@ class OfflineMapCatalog(context: Context) {
                 state = state,
                 stateMessage = properties.getProperty(prefix + "message"),
                 formatVersion = properties.getProperty(prefix + "formatVersion")?.toIntOrNull(),
-                coverage = if (coverage.all { it != null }) OfflineMapCoverage(
-                    coverage[0]!!, coverage[1]!!, coverage[2]!!, coverage[3]!!
-                ) else null,
+                coverage = coverage,
                 mapDateEpochMillis = properties.getProperty(prefix + "mapDate")?.toLongOrNull(),
                 createdBy = properties.getProperty(prefix + "createdBy"),
                 sourceComment = properties.getProperty(prefix + "sourceComment"),

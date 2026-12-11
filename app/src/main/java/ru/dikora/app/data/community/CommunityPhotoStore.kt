@@ -18,7 +18,8 @@ class CommunityPhotoStore(context: Context) {
         val resolver = appContext.contentResolver
         require(resolver.getType(uri)?.startsWith("image/", ignoreCase = true) == true) { "Выбери файл изображения." }
         if (!directory.exists() && !directory.mkdirs()) error("Не удалось создать закрытое хранилище фото COMMUNITY.")
-        val used = directory.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        val used = requireNotNull(directory.listFiles()) { "Не удалось проверить объём фотографий COMMUNITY." }
+            .filter { it.isFile }.sumOf { it.length() }
         require(used < MAX_TOTAL_BYTES) { "Локальное место для медиа COMMUNITY заполнено." }
         val name = "${UUID.randomUUID()}.img"
         val target = File(directory, name)
@@ -31,6 +32,7 @@ class CommunityPhotoStore(context: Context) {
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
+                        require(count > 0) { "Чтение выбранного изображения остановилось." }
                         copied += count
                         require(copied <= MAX_PHOTO_BYTES) { "Фото превышает лимит ${MAX_PHOTO_BYTES / (1024 * 1024)} МБ." }
                         output.write(buffer, 0, count)
@@ -41,7 +43,8 @@ class CommunityPhotoStore(context: Context) {
             } ?: error("Не удалось открыть выбранное фото.")
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(temporary.absolutePath, options)
-            require(options.outWidth > 0 && options.outHeight > 0) { "Выбранный файл не распознан как изображение." }
+            require(options.outWidth > 0 && options.outHeight > 0 &&
+                options.outWidth.toLong() * options.outHeight <= 32_000_000L) { "Изображение повреждено или превышает допустимое разрешение 32 Мп." }
             require(used + temporary.length() <= MAX_TOTAL_BYTES) { "Фото превысит общий лимит хранилища COMMUNITY." }
             check(temporary.renameTo(target)) { "Не удалось завершить сохранение фото COMMUNITY." }
             name
@@ -59,7 +62,12 @@ class CommunityPhotoStore(context: Context) {
     }
 
     fun delete(name: String): Boolean = withRestoreDocumentWrite({ false }) {
-        synchronized(PHOTO_LOCK) { runCatching { file(name).delete() || !file(name).exists() }.getOrDefault(false) }
+        synchronized(PHOTO_LOCK) {
+            runCatching {
+                val target = file(name)
+                !target.exists() || (target.isFile && target.delete())
+            }.getOrDefault(false)
+        }
     }
 
     fun totalBytes(): Long = synchronized(PHOTO_LOCK) { directory.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() } }

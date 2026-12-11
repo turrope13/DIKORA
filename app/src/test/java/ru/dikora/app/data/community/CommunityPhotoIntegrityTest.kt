@@ -50,6 +50,42 @@ class CommunityPhotoIntegrityTest {
         assertTrue(repository.markReady(draft.id, false, true, saved.updatedAt) is CommunityWriteResult.Saved)
     }
 
+    @Test fun persistedPreparedDraftUsesSamePrivacyRulesAsRepository() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = SharedPreferencesCommunityStorage(context)
+        val repository = CommunityRepository(storage, CommunityPhotoStore(context))
+        val draft = CommunityDraft(title = "Test", body = "55.12 37.12")
+        val saved = (repository.saveDraft(draft) as CommunityWriteResult.Saved).snapshot
+        val prepared = saved.drafts.single { it.id == draft.id }.copy(
+            status = CommunityDraftStatus.READY_FOR_PUBLICATION,
+            visibility = CommunityVisibility.PREPARED
+        )
+        assertTrue(storage.update { it.copy(drafts = listOf(prepared)) } is CommunityWriteResult.Failure)
+        assertEquals(saved, (storage.load() as CommunityLoadResult.Success).snapshot)
+        assertTrue(storage.update { it.copy(drafts = listOf(prepared.copy(coordinateDisclosureConfirmed = true)) } is CommunityWriteResult.Saved)
+    }
+
+    @Test fun malformedSchemaAndDirectoryDeletionAreRejected() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = SharedPreferencesCommunityStorage(context)
+        val repository = CommunityRepository(storage, CommunityPhotoStore(context))
+        assertTrue(repository.initialize() is CommunityWriteResult.Saved)
+        val prefs = context.getSharedPreferences(SharedPreferencesCommunityStorage.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val key = SharedPreferencesCommunityStorage.SNAPSHOT_KEY
+        val raw = org.json.JSONObject(requireNotNull(prefs.getString(key, null))).put("schemaVersion", 1.5).toString()
+        prefs.edit().putString(key, raw).commit()
+        assertTrue(storage.load() is CommunityLoadResult.Failure)
+        assertTrue(repository.initialize() is CommunityWriteResult.Failure)
+        assertEquals(raw, prefs.getString(key, null))
+        val photos = CommunityPhotoStore(context)
+        val folder = photos.file(UUID.randomUUID().toString() + ".img")
+        assertTrue(folder.mkdirs())
+        try {
+            assertFalse(photos.delete(folder.name))
+            assertTrue(folder.isDirectory)
+        } finally { folder.delete() }
+    }
+
     @Test fun avatarAndDraftShareFileUntilLastReferenceRemoved() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val storage = SharedPreferencesCommunityStorage(context)

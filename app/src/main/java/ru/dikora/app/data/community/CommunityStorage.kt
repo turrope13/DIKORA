@@ -58,7 +58,7 @@ class SharedPreferencesCommunityStorage(context: Context) : CommunityStorage {
     }
 
     private fun JSONObject.toSnapshot(): CommunitySnapshot {
-        if (optInt("schemaVersion", -1) != SCHEMA_VERSION) throw JSONException("Неизвестная версия хранилища COMMUNITY.")
+        if (ru.dikora.app.data.core.StoredNumbers.exactInt(opt("schemaVersion")) != SCHEMA_VERSION) throw JSONException("Неизвестная версия хранилища COMMUNITY.")
         val profile = optJSONObject("profile") ?: throw JSONException("Локальный профиль отсутствует или повреждён.")
         val drafts = optJSONArray("drafts") ?: throw JSONException("Список черновиков отсутствует или повреждён.")
         val settings = optJSONObject("settings") ?: throw JSONException("Настройки COMMUNITY отсутствуют или повреждены.")
@@ -137,8 +137,9 @@ class SharedPreferencesCommunityStorage(context: Context) : CommunityStorage {
             require(draft.status != CommunityDraftStatus.PUBLISHED || (draft.visibility == CommunityVisibility.PUBLIC && !draft.serverPostId.isNullOrBlank())) { "Состояние «Опубликовано» требует подтверждения сервера и его ID." }
             require(draft.status != CommunityDraftStatus.READY_FOR_PUBLICATION || draft.visibility == CommunityVisibility.PREPARED) { "Подготовленный черновик должен иметь соответствующий режим приватности." }
             require(draft.status !in setOf(CommunityDraftStatus.READY_FOR_PUBLICATION, CommunityDraftStatus.PUBLISHED) || draft.photoFileNames.isEmpty() || draft.photoPrivacyConfirmed) { "Для подготовки нужно подтвердить ручную проверку фото и возможных EXIF-геометок." }
-            require(draft.status !in setOf(CommunityDraftStatus.READY_FOR_PUBLICATION, CommunityDraftStatus.PUBLISHED) || !containsCoordinatePair(draft) || draft.coordinateDisclosureConfirmed) { "Подготовленный текст содержит возможные координаты без отдельного подтверждения." }
+            require(draft.status !in setOf(CommunityDraftStatus.READY_FOR_PUBLICATION, CommunityDraftStatus.PUBLISHED) || !communityDraftContainsCoordinates(draft) || draft.coordinateDisclosureConfirmed) { "Подготовленный текст содержит возможные координаты без отдельного подтверждения." }
             require(draft.status != CommunityDraftStatus.DRAFT || draft.visibility == CommunityVisibility.PERSONAL) { "Черновик по умолчанию остаётся личным." }
+            require(draft.status !in setOf(CommunityDraftStatus.READY_FOR_PUBLICATION, CommunityDraftStatus.PUBLISHED) || (draft.title.isNotBlank() && draft.body.isNotBlank())) { "Подготовленная публикация должна содержать заголовок и текст." }
             require(draft.serverPostId == null || draft.serverPostId.length <= 200) { "ID серверной публикации превышает допустимую длину." }
         }
         require(snapshot.settings.selectedThemes.distinct().size == snapshot.settings.selectedThemes.size) { "В выбранных тематиках есть повторы." }
@@ -164,11 +165,6 @@ class SharedPreferencesCommunityStorage(context: Context) : CommunityStorage {
     private fun <T : Enum<T>> JSONObject.enumArray(key: String, values: List<T>): List<T> = stringArray(key).map { name ->
         values.firstOrNull { it.name == name } ?: throw JSONException("Неизвестная категория в поле $key.")
     }
-    private fun containsCoordinatePair(draft: CommunityDraft): Boolean {
-        val pattern = Regex("(?<!\\d)-?\\d{1,3}[.,]\\d{4,}\\s*[,;/]\\s*-?\\d{1,3}[.,]\\d{4,}(?!\\d)")
-        return pattern.containsMatchIn(listOf(draft.title, draft.body, draft.tags.joinToString(" "), draft.region).joinToString(" "))
-    }
-
     private fun isSafePhotoName(value: String): Boolean = value.matches(Regex("[0-9a-fA-F-]{36}\\.img"))
 
     companion object {
