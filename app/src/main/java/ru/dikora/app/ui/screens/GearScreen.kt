@@ -593,6 +593,11 @@ private fun GearKitsPanel(
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
     var customOnly by remember { mutableStateOf(false) }
     var loadKitId by rememberSaveable { mutableStateOf<String?>(null) }
+    val confirmedItems = remember(items) {
+        items.distinct().groupBy { it.id }.mapNotNull { (id, rows) ->
+            rows.singleOrNull()?.takeIf { id.isNotBlank() && it.quantity >= 0 }?.let { id to it }
+        }.toMap()
+    }
     val filteredKits = kits.filter { kit ->
         val memberSearchText = kit.itemIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
             .joinToString(" ") { "${it.name} ${it.category.label} ${it.brand.orEmpty()} ${it.model.orEmpty()}" }
@@ -611,7 +616,14 @@ private fun GearKitsPanel(
                             Column(Modifier.padding(start = 11.dp).weight(1f)) {
                                 Text(kit.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                                 Text("${kit.itemIds.size} предметов · ${if (kit.isBuiltIn) "встроенный" else "мой комплект"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                val memberNames = kit.itemIds.mapNotNull { id -> items.firstOrNull { it.id == id }?.name }
+                                val memberIds = kit.itemIds.distinct()
+                                val memberNames = memberIds.mapNotNull { confirmedItems[it]?.name }
+                                val missing = memberIds.count { it !in confirmedItems }
+                                val zeroStock = memberIds.count { confirmedItems[it]?.quantity == 0 }
+                                if (missing > 0 || zeroStock > 0) {
+                                    Text("Недоступные записи: $missing · Нет в наличии: $zeroStock",
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                }
                                 if (memberNames.isNotEmpty()) Text(memberNames.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
