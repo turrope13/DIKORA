@@ -51,6 +51,21 @@ class KnowledgeCollectionBrowseTest {
         assertNull(report.rows.last().entry)
     }
 
+    @Test fun outdatedArticlesRemainAccessibleButAreNotRecommendedAsUnopened() {
+        val outdated = entry("old", status = KnowledgeSourceStatus.OUTDATED)
+        val current = entry("current")
+        val rows = listOf(outdated, current)
+        val saved = collection("old", "current")
+        val all = browseCollection(saved, rows)
+        assertEquals(2, all.available)
+        assertEquals(1, all.unopened)
+        assertEquals(listOf("current"), browseCollection(saved, rows,
+            filter = CollectionBrowseFilter.UNOPENED).rows.map { it.articleId })
+        assertTrue(browseCollection(saved, rows, filter = CollectionBrowseFilter.ATTENTION)
+            .rows.any { it.articleId == "old" })
+        assertEquals(listOf("old", "current"), all.rows.map { it.articleId })
+    }
+
     @Test fun unopenedAndUnicodeSearchAreConsistent() {
         val rows = listOf(entry("a", "Ёрш речной"), entry("b", "Ёрш речной", viewed = 1L))
         val report = browseCollection(collection("a", "b"), rows, "ерш\u00a0речной", CollectionBrowseFilter.UNOPENED)
