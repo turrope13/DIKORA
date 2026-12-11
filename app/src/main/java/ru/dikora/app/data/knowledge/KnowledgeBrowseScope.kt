@@ -7,7 +7,10 @@ internal fun knowledgeBrowseScope(
     archiveOnly: Boolean = false,
     includePersonalHistory: Boolean = false,
     availableOfflineOnly: Boolean = false
-): List<KnowledgeEntry> = entries.filter { entry ->
+): List<KnowledgeEntry> = entries.distinct().groupBy { it.article.id }.values
+    .mapNotNull { it.singleOrNull() }
+    .filter { it.article.id.isNotBlank() && it.article.id == it.personal.articleId }
+    .filter { entry ->
     val article = entry.article
     val archived = article.isArchived || article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN
     (categories == null || article.category in categories) &&

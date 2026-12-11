@@ -36,6 +36,19 @@ class KnowledgeBrowseScopeTest {
         assertEquals(scope.toSet(), searchKnowledge(scope).toSet())
     }
 
+    @Test fun scopesRejectConflictsAndDeduplicateExactRecords() {
+        val valid = entry("valid")
+        val archived = entry("archive", archived = true)
+        val conflict = valid.copy(article = valid.article.copy(title = "Other"))
+        val mismatch = entry("mismatch").copy(personal = KnowledgePersonalRecord("other"))
+        val blank = entry("")
+        val rows = listOf(valid, conflict, archived, archived, mismatch, blank)
+        assertTrue(knowledgeBrowseScope(rows).isEmpty())
+        assertEquals(listOf(archived), knowledgeBrowseScope(rows, archiveOnly = true))
+        assertEquals(listOf(archived), knowledgeBrowseScope(rows, includePersonalHistory = true))
+        assertEquals(listOf(valid), knowledgeBrowseScope(listOf(valid, valid), availableOfflineOnly = true))
+    }
+
     @Test fun archiveAndPersonalHistoryRemainExplicitlyAccessible() {
         val active = entry("active")
         val archived = entry("archive", archived = true)
