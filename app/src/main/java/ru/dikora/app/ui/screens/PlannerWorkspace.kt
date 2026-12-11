@@ -69,7 +69,8 @@ internal fun plannerPreparationProgress(
     val references = resolvePlannerGearReferences(plan, kits, items.map { it.id })
     val selectedIds = references.expectedIds + states.filterKeys { it.planId == plan.id }
         .filterValues { it.isSelected }.keys.map { it.gearItemId }
-    val available = selectedIds.intersect(references.availableIds)
+    val stockedIds = items.filter { it.quantity > 0 }.mapTo(hashSetOf()) { it.id }
+    val available = selectedIds.intersect(references.availableIds).intersect(stockedIds)
     val packed = available.count { states[PlannerGearPreparationKey(plan.id, it)]?.isPacked == true }
     val checked = available.count { states[PlannerGearPreparationKey(plan.id, it)]?.isChecked == true }
     return PlannerPreparationProgress(
