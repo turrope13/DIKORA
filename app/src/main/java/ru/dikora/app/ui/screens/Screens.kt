@@ -435,24 +435,79 @@ fun HomeScreen(
     var overviewOpen by remember { mutableStateOf(false) }
     var routeMode by remember { mutableStateOf<Boolean?>(null) }
     routeMode?.let { create -> RouteStudioDialog(places, startNew = create) { routeMode = null } }
-    if (overviewOpen) AlertDialog(
-        onDismissRequest = { overviewOpen = false },
-        title = { Text("Уведомления и обзор") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Локальные данные · не журнал доставки уведомлений", style = MaterialTheme.typography.bodySmall)
-                FeatureRow("Ближайшие поездки", upcomingPlan?.title ?: "Нет подтверждённого ближайшего плана", Icons.Rounded.CalendarMonth) {
-                    overviewOpen = false; onOpenPlannerSection(PlannerWorkspaceSection.ALL)
+    if (overviewOpen) {
+        androidx.activity.compose.BackHandler { overviewOpen = false }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { overviewOpen = false }) {
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Назад", modifier = Modifier.then(Modifier), tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Icon(Icons.Rounded.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Уведомления и обзор", modifier = Modifier.weight(1f).padding(start = 6.dp),
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { overviewOpen = false; onNavigate(AppTab.PROFILE) }) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Настройки")
+                    }
                 }
-                FeatureRow("Контроль возвращения", if (overduePlans == null) "Данные недоступны" else "Наступило: ${overduePlans.size} · приближается: ${approachingReturns ?: 0}", Icons.Rounded.Security) {
-                    overviewOpen = false; onOpenSafety()
-                }
-                FeatureRow("Сохранённые места", "Открыть карту", Icons.Rounded.Place) { overviewOpen = false; onNavigate(AppTab.PLACES) }
-                FeatureRow("Офлайн-режим", "Проверить локальные ресурсы", Icons.Rounded.Download) { overviewOpen = false; onOpenOfflineCenter() }
+                Text("Локальная сводка · не журнал доставки уведомлений", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        },
-        confirmButton = { TextButton(onClick = { overviewOpen = false }) { Text("Закрыть") } }
-    )
+            item {
+                SectionHeader(title = "Ближайшие поездки", actionText = "Все",
+                    onActionClick = { overviewOpen = false; onOpenPlannerSection(PlannerWorkspaceSection.ALL) })
+                Spacer(Modifier.height(6.dp))
+                if (upcomingPlan != null) HomeFeatureTile(upcomingPlan.title,
+                    formatHomeDateRange(upcomingPlan.startsAt, upcomingPlan.endsAt), Icons.Rounded.CalendarMonth,
+                    { overviewOpen = false; onOpenPlan(upcomingPlan.id) }, Modifier.fillMaxWidth(), "images/planner_hero.jpg")
+                else HomeReferenceMini("Нет подтверждённого ближайшего плана", "Открыть планировщик", Icons.Rounded.CalendarMonth,
+                    { overviewOpen = false; onOpenPlannerSection(PlannerWorkspaceSection.ALL) }, Modifier.fillMaxWidth())
+            }
+            item {
+                SectionHeader(title = "Напоминания")
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HomeReferenceMini("Проверить снаряжение", if (incompletePreparationPlans.isEmpty()) "Открыть подготовку" else "Планов с незавершённой подготовкой: ${incompletePreparationPlans.size}",
+                        Icons.Rounded.Backpack, { overviewOpen = false; onOpenGear() }, Modifier.fillMaxWidth())
+                    HomeReferenceMini("Офлайн-карты", "Проверить локальные ресурсы", Icons.Rounded.Download,
+                        { overviewOpen = false; onOpenOfflineCenter() }, Modifier.fillMaxWidth())
+                    HomeReferenceMini("Проверить прогноз погоды", "Сверить сохранённые данные", Icons.Rounded.Cloud,
+                        { overviewOpen = false; onOpenWeather() }, Modifier.fillMaxWidth())
+                    HomeReferenceMini("Контроль возвращения",
+                        if (overduePlans == null) "Данные недоступны" else "Наступило: ${overduePlans.size} · приближается: ${approachingReturns?.toString() ?: "—"}",
+                        Icons.Rounded.Security, { overviewOpen = false; onOpenSafety() }, Modifier.fillMaxWidth())
+                }
+            }
+            item {
+                SectionHeader(title = "Сохранённые места", actionText = "На карте",
+                    onActionClick = { overviewOpen = false; onNavigate(AppTab.PLACES) })
+                val preview = places.groupBy { it.id }.values.mapNotNull { it.singleOrNull() }
+                    .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                    .sortedWith(compareByDescending<PlaceEntry> { it.isFavorite }.thenByDescending { it.createdAt }).take(3)
+                when {
+                    placesResult !is PlaceLoadResult.Success -> Text("Данные мест ещё не подтверждены", style = MaterialTheme.typography.bodySmall)
+                    preview.isEmpty() -> Text("Нет сохранённых мест", style = MaterialTheme.typography.bodySmall)
+                    else -> androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val columns = if (maxWidth.value >= 300f && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f) 3 else 1
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            preview.chunked(columns).forEach { group ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    group.forEach { place -> HomeReferencePlace(place, placeRepository,
+                                        { overviewOpen = false; onOpenPlace(place.id) }, Modifier.weight(1f)) }
+                                    repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                HomeReferenceMini("Офлайн-режим", "Доступно модулей: ${workspaceHealth.readyCount} из ${WorkspaceModule.entries.size}. Проверить карты и ресурсы",
+                    Icons.Rounded.CloudOff, { overviewOpen = false; onOpenOfflineCenter() }, Modifier.fillMaxWidth())
+            }
+        }
+        return
+    }
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
