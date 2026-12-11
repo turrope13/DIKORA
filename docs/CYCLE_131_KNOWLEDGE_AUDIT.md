@@ -1,0 +1,3 @@
+# Cycle 131 — Knowledge editorial audit
+
+Observed catalog revision 21: 661 total, 659 active, 2 archived; 563 active records have no source URL and 602 have no structured evidence. 14 active covers; 16 distinct photo paths in credits (including galleries). No new verification claims. Introduces a reproducible offline editorial queue prioritizing safety/regulations, fungi/plants and guides; reports evidence gaps without blocking CI solely for missing editorial work. Structural photo/ID errors fail the check. Photo checks establish local file integrity and metadata presence only, not licensing or taxonomic identity. Four synthetic regression tests. No network, APK, new dependencies or paid service. CI pending.
