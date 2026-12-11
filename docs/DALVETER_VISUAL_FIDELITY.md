@@ -33,3 +33,11 @@ Compared original home/overview, knowledge and map boards (1122×1402 PNG). Over
 - 16: persist journal search, favorites and date filters across screen recreation, clarify completed outing cards and add reset near history count.
 - 17: separate profile, appearance, privacy and offline/data settings; explain local data and backup access without changing storage or navigation contracts.
 - Source changes only; original board fidelity, device rendering and CI remain to be verified. Functional roadmap remains paused at 175. Next: weather, safety, community and offline screens.
+
+## Stages 18–22 — weather, safety, community, offline and backup
+- 18: distinguish unavailable/error forecast states and give supplied temperature greater visual prominence; retain timestamps, provenance and missing-data behavior.
+- 19: surface overdue and approaching return deadlines, sort active plans by urgency; no change to emergency or reminder behavior.
+- 20: Russian community labels, local draft/ready counts and explicit filter resets; network publication remains unavailable.
+- 21: distinguish offline read errors, unchecked modules, restricted and available states; move status labels onto their own line.
+- 22: Russian backup verification summary and vertically arranged diagnostics; restore remains disabled even after successful archive verification.
+- Existing storage contracts and navigation preserved. Source-level refinements, not yet device-verified or compared pixel by pixel with approved boards. Functional roadmap remains paused at 175. Next: shared components, accessibility, responsive layouts and navigation consistency.
