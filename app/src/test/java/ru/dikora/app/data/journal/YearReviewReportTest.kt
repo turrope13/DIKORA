@@ -31,6 +31,14 @@ class YearReviewReportTest {
         assertFalse(formatYearReviewCsv(updated, false).contains("excluded_wrong_outing_kind"))
     }
 
+    @Test fun reportDisclosesRejectedIdentitiesWithoutLeakingIdentifiers() {
+        val updated = review.copy(statistics = review.statistics.copy(excludedOutingIdentities = 2, excludedEventIdentities = 3))
+        assertTrue(formatYearReviewReport(updated, true).contains("Исключено идентификаторов событий: 3"))
+        assertTrue(formatYearReviewCsv(updated, true).contains("excluded_outing_identities,,2"))
+        assertTrue(formatYearReviewCsv(updated, true).contains("excluded_event_identities,,3"))
+        assertFalse(formatYearReviewCsv(updated, false).contains("excluded_event_identities"))
+    }
+
     @Test fun allTwelveMonthsAreIncluded() {
         val report = formatYearReviewReport(review, true)
         assertTrue(report.contains("01: 2"))
