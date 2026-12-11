@@ -1,0 +1,3 @@
+# Cycle 084 — manual release verification
+
+Aligns manual no-APK release verification with the current main validation: shared verified Robolectric runtime cache, actual Gradle task graph guard on dry run and execution, fail-closed missing/invalid/failing test and lint reports, explicit exit-code presence and binary absence checks. Disables checkout credential persistence. No APK workflow dispatch, dependency changes or release signing. The manual host inference workflow is not executed in this cycle; its complete end-to-end behavior remains unverified. Automatic pull-request CI is a separate workflow.
