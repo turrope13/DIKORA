@@ -278,11 +278,11 @@ fun JournalScreen(
         gearRecordsResult = JournalGearListResult.Success(updated)
     }
     var selectedKind by rememberSaveable { mutableStateOf<OutingKind?>(null) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedPeriod by remember { mutableStateOf(JournalHistoryPeriod.ALL_DATES) }
-    var customStartDate by remember { mutableStateOf<LocalDate?>(null) }
-    var customEndDate by remember { mutableStateOf<LocalDate?>(null) }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedPeriod by rememberSaveable { mutableStateOf(JournalHistoryPeriod.ALL_DATES) }
+    var customStartDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    var customEndDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     var plannerLaunchForForm by rememberSaveable(stateSaver = PlannerJournalLaunchSaver) { mutableStateOf<PlannerJournalLaunch?>(null) }
     var startOutingSaving by remember { mutableStateOf(false) }
     var showStartForm by rememberSaveable { mutableStateOf(false) }
@@ -692,7 +692,10 @@ private fun JournalListScreen(
             }
         }
         item(key = "history-count") {
-            Text("ЗАВЕРШЁННЫЕ ВЫЕЗДЫ · ${historyItems.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, letterSpacing = 1.1.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Завершённые выезды · ${historyItems.size}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                if (filtersActive) TextButton(onClick = onResetFilters) { Text("Сбросить") }
+            }
         }
         if (historyItems.isEmpty()) {
             item(key = "history-empty") {
@@ -1104,7 +1107,9 @@ private fun OutingListCard(
                 }
                 Column(Modifier.padding(start = 13.dp).weight(1f)) {
                     Text(outing.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${formatDateTime(outing.startedAt)}${outing.place?.let { " · $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${outing.kind.label} · ${outing.status.label}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(formatDateTime(outing.startedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    outing.place?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     gearSummary(gear)?.let { summary ->
                         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
@@ -1112,7 +1117,6 @@ private fun OutingListCard(
                 IconButton(onClick = onToggleFavorite) {
                     Icon(if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = if (isFavorite) "Убрать из избранного" else "Добавить в избранное", tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(outing.status.label, style = MaterialTheme.typography.labelSmall, color = if (outing.status == OutingStatus.COMPLETED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
             }
             LocalExportButton(
                 request = ru.dikora.app.data.export.LocalExportRequest("JOURNAL", "OUTING", outing.id, "JOURNAL-${outing.title}")
