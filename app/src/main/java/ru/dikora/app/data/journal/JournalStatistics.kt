@@ -13,7 +13,9 @@ data class JournalStatistics(
     val recordedFishCount: Long,
     val fishingResultsWithoutValidCount: Int,
     val species: List<JournalSpeciesStatistics>,
-    val excludedFishingResults: Int = 0
+    val excludedFishingResults: Int = 0,
+    val excludedOutingIdentities: Int = 0,
+    val excludedEventIdentities: Int = 0
 )
 
 /** Read-only statistics over the supplied outing selection; missing counts are never invented. */
@@ -42,6 +44,8 @@ fun calculateJournalStatistics(
         results.sumOf { (it.fishCount ?: 0).coerceAtLeast(0).toLong() },
         results.count { it.fishCount == null || it.fishCount < 0 },
         species,
-        fishingResults.size - results.size
+        fishingResults.size - results.size,
+        outings.map { it.id }.toSet().size - uniqueOutings.size,
+        selection.ambiguousIds.size
     )
 }
