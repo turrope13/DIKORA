@@ -1,6 +1,7 @@
 package ru.dikora.app.data.knowledge
 
-data class KnowledgeReadingQueue(val unopened: List<KnowledgeEntry>, val revisit: List<KnowledgeEntry>, val excludedCount: Int)
+data class KnowledgeReadingQueue(val unopened: List<KnowledgeEntry>, val revisit: List<KnowledgeEntry>, val excludedCount: Int,
+    val unopenedTotal: Int = unopened.size, val revisitTotal: Int = revisit.size)
 
 /** Personal saved materials only. A recorded view is not proof of learning or completion. */
 fun knowledgeReadingQueue(entries: List<KnowledgeEntry>, region: KnowledgeRegion? = null,
@@ -18,9 +19,11 @@ fun knowledgeReadingQueue(entries: List<KnowledgeEntry>, region: KnowledgeRegion
             (it.article.verifiedAt ?: 0L) > 0L
     }
         .thenByDescending { it.personal.isSavedOffline }.thenBy { it.article.title }.thenBy { it.article.id }
+    val unopened = selected.filter { it.personal.lastViewedAt == null }
+    val revisit = selected.filter { it.personal.lastViewedAt != null }
     return KnowledgeReadingQueue(
-        selected.filter { it.personal.lastViewedAt == null }.sortedWith(priority).take(count),
-        selected.filter { it.personal.lastViewedAt != null }.sortedWith(
+        unopened.sortedWith(priority).take(count),
+        revisit.sortedWith(
             compareBy<KnowledgeEntry> { it.personal.lastViewedAt }.then(priority)).take(count),
-        (saved.map { it.article.id }.distinct().size - eligible.size).coerceAtLeast(0))
+        (saved.map { it.article.id }.distinct().size - eligible.size).coerceAtLeast(0), unopened.size, revisit.size)
 }
