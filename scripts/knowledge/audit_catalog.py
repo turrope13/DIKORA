@@ -6,20 +6,11 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
+from photo_policy import safe_https as https, valid_license_url, MAX_PHOTOS_PER_ARTICLE
 
 ASSETS = Path(__file__).resolve().parents[2] / "app/src/main/assets"
 PRIORITY = {"SAFETY": 0, "REGULATIONS": 0, "FUNGI": 1, "PLANTS": 1, "GUIDES": 2}
 TAXON_CATEGORIES = {"FISH", "BIRDS", "MAMMALS", "PLANTS", "FUNGI", "INSECTS", "ARACHNIDS", "AMPHIBIANS", "REPTILES"}
-
-def https(value):
-    if not isinstance(value, str):
-        return False
-    try:
-        url = urlsplit(value)
-        return url.scheme == "https" and bool(url.hostname) and url.username is None and url.password is None and url.port in (None, 443)
-    except ValueError:
-        return False
 
 def audit(catalog, credits, assets):
     articles = catalog["articles"]
@@ -50,8 +41,17 @@ def audit(catalog, credits, assets):
     for ident, credit in sorted(credits.items()):
         if ident not in article_by_id or article_by_id[ident].get("imageAssetPath") != credit.get("assetPath"):
             errors.append(f"orphan credit: {ident}")
+        gallery = credit.get("gallery", [])
+        if not isinstance(gallery, list):
+            errors.append(f"invalid gallery: {ident}")
+            gallery = []
+        if len(gallery) + 1 > MAX_PHOTOS_PER_ARTICLE:
+            errors.append(f"gallery exceeds reader capacity: {ident}")
         seen = set()
-        for photo in [credit] + credit.get("gallery", []):
+        for photo in [credit] + gallery:
+            if not isinstance(photo, dict):
+                errors.append(f"invalid gallery row: {ident}")
+                continue
             path, digest = photo.get("assetPath"), photo.get("sha256")
             if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest) or path != f"knowledge/photos/{digest}.webp":
                 errors.append(f"invalid photo path/digest: {ident}")
@@ -62,8 +62,10 @@ def audit(catalog, credits, assets):
             referenced.add(path)
             if not all(isinstance(photo.get(k), str) and photo[k].strip() for k in ("author", "license", "description", "transformations")) or not all(https(photo.get(k)) for k in ("sourceUrl", "originalUrl", "licenseUrl")) or photo.get("identityReviewed") is not True:
                 errors.append(f"incomplete photo metadata: {ident}/{path}")
+            if not valid_license_url(photo.get("license"), photo.get("licenseUrl")):
+                errors.append(f"license does not match allowed terms: {ident}/{path}")
             target = assets / path
-            if not target.is_file() or target.is_symlink() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            if not target.is_file() or target.is_symlink() or not 16 <= target.stat().st_size <= 500_000 or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
                 errors.append(f"missing or mismatched photo bytes: {path}")
     present = {p.relative_to(assets).as_posix() for p in (assets / "knowledge/photos").glob("*.webp")}
     return {

@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlparse
+from knowledge.photo_policy import LICENSE_PATHS, MAX_PHOTOS_PER_ARTICLE, safe_https, valid_license_url
 
 from PIL import Image
 
@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "app/src/main/assets"
 CATALOG = ASSETS / "knowledge/catalog-v1.json"
 CREDITS = ASSETS / "knowledge/photo-credits.json"
-LICENSES = {"CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "CC-BY-3.0", "CC-BY-SA-3.0"}
+LICENSES = frozenset(LICENSE_PATHS)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -33,6 +33,8 @@ def main():
         additional = row.get("additional") is True
         if ident not in articles or not re.fullmatch(r"[a-z0-9-]+", ident):
             raise ValueError(f"Unknown or unsafe article ID: {ident}")
+        if articles[ident].get("isArchived") or articles[ident].get("sourceStatus") == "WITHDRAWN":
+            raise ValueError(f"Cannot import a new photo for a retired article: {ident}")
         if not additional:
             if ident in seen_covers:
                 raise ValueError(f"Repeated cover for article: {ident}")
@@ -43,13 +45,9 @@ def main():
             if not isinstance(row.get(field), str) or not row[field].strip():
                 raise ValueError(f"Missing {field}: {ident}")
         for field in ("sourceUrl", "originalUrl", "licenseUrl"):
-            url = urlparse(row[field])
-            if url.scheme != "https" or not url.hostname or url.username or url.password:
+            if not safe_https(row[field]):
                 raise ValueError(f"Invalid URL: {ident}")
-        license_name, version = row["license"].lower().rsplit("-", 1)
-        expected = f"/publicdomain/zero/{version}" if license_name == "cc0" else f"/licenses/{license_name.removeprefix('cc-')}/{version}"
-        license_url = urlparse(row["licenseUrl"])
-        if license_url.hostname != "creativecommons.org" or not re.fullmatch(re.escape(expected) + r"(?:/deed\.[a-zA-Z-]+)?/?", license_url.path):
+        if not valid_license_url(row["license"], row["licenseUrl"]):
             raise ValueError(f"License URL does not match the license: {ident}")
         if row.get("identityReviewed") is not True:
             raise ValueError(f"Identity not reviewed: {ident}")
@@ -72,6 +70,7 @@ def main():
             raise ValueError(f"Repeated photo for article: {ident}")
         seen.add(key)
         current = credits.get(ident, {})
+        previous_cover = articles[ident].get("imageAssetPath")
         gallery = current.get("gallery", [])
         if additional:
             if not current.get("assetPath") or current["assetPath"] != articles[ident].get("imageAssetPath"):
@@ -80,13 +79,15 @@ def main():
                 raise ValueError(f"Gallery photo duplicates its cover: {ident}")
             photos = {item["assetPath"]: item for item in gallery}
             photos[relative] = credit
+            if 1 + len(photos) > MAX_PHOTOS_PER_ARTICLE:
+                raise ValueError(f"Gallery exceeds reader capacity: {ident}")
             updated = {**current, "gallery": list(photos.values())}
         else:
             remaining = [item for item in gallery if item["assetPath"] != relative]
             updated = {**credit, **({"gallery": remaining} if remaining else {})}
             articles[ident]["imageAssetPath"] = relative
         target = ASSETS / relative
-        if current != updated or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+        if current != updated or previous_cover != articles[ident].get("imageAssetPath") or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
             pending.append((target, data))
             updated_ids.add(ident)
         credits[ident] = updated

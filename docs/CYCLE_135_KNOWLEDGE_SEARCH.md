@@ -1,0 +1,3 @@
+# Cycle 135 — Knowledge search and queue quality
+
+Merged #127 after successful CI 48741903898; exact tested main tree 6cb9989e88ff56442cec561fb1c1560999f0fc65. Search now canonicalizes Unicode and punctuation for matching text and scientific names; punctuation-only input does not return all entries. Existing region and season filters and title tie-break order are retained. Catalog sorting computes title keys once per cache miss. Reading queue requires a positive verification date for verified priority, without hiding undated articles. Four new regression tests. No catalog changes, APK, new dependencies or paid service. CI pending. No device performance benchmark.

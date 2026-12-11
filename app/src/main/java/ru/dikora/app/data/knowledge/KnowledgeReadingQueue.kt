@@ -13,7 +13,10 @@ fun knowledgeReadingQueue(entries: List<KnowledgeEntry>, region: KnowledgeRegion
             it.article.sourceStatus !in setOf(KnowledgeSourceStatus.WITHDRAWN, KnowledgeSourceStatus.OUTDATED) }
     val selected = eligible.filter { region == null || region in it.article.regions }
     val count = limit.coerceIn(0, 100)
-    val priority = compareByDescending<KnowledgeEntry> { it.article.sourceStatus == KnowledgeSourceStatus.VERIFIED }
+    val priority = compareByDescending<KnowledgeEntry> {
+        it.article.sourceStatus == KnowledgeSourceStatus.VERIFIED &&
+            (it.article.verifiedAt ?: 0L) > 0L
+    }
         .thenByDescending { it.personal.isSavedOffline }.thenBy { it.article.title }.thenBy { it.article.id }
     return KnowledgeReadingQueue(
         selected.filter { it.personal.lastViewedAt == null }.sortedWith(priority).take(count),

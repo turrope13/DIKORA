@@ -12,6 +12,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 from PIL import Image, ImageOps
+from photo_policy import valid_license_url
 
 LICENSES = {"CC0": "CC0-1.0", "CC BY 4.0": "CC-BY-4.0", "CC BY-SA 4.0": "CC-BY-SA-4.0",
             "CC BY 3.0": "CC-BY-3.0", "CC BY-SA 3.0": "CC-BY-SA-3.0"}
@@ -101,6 +102,9 @@ def prepare(row, output, cache):
         raise ValueError("Лицензия изменилась: требуется повторная проверка")
     if row.get("expectedAuthor") and author != row["expectedAuthor"]:
         raise ValueError("Авторство изменилось: требуется повторная проверка")
+    license_url = meta["LicenseUrl"]["value"].replace("http://creativecommons.org/", "https://creativecommons.org/", 1)
+    if not valid_license_url(license_code, license_url):
+        raise ValueError("Ссылка не соответствует разрешённой лицензии")
     source = image["url"].split("?")[0]
     original = fetch(source, "upload.wikimedia.org", 16_000_000, cache)
     name = f"commons-{page}.webp"
@@ -111,7 +115,7 @@ def prepare(row, output, cache):
         photo.thumbnail((1024, 1024))
         photo.save(output / name, format="WEBP", quality=83)
     return dict(articleId=row["articleId"], file=name, author=author, sourceUrl=f"https://commons.wikimedia.org/?curid={page}",
-                originalUrl=source, license=license_code, licenseUrl=meta["LicenseUrl"]["value"].replace("http://creativecommons.org/", "https://creativecommons.org/", 1),
+                originalUrl=source, license=license_code, licenseUrl=license_url,
                 description=row["description"], transformations="Ориентация EXIF, длинная сторона до 1024 px, WebP, метаданные удалены.",
                 identityReviewed=row["reviewed"] == "yes", additional=row["role"] == "gallery")
 
