@@ -1,0 +1,3 @@
+# Cycle 073 — bounded image export
+
+Limit encoded images to 16 MiB both before opening known-size sources and during actual reads, including unknown-size or changed sources. Reject zero-progress reads; stop copying beyond verified length; forward cancellation during attachment copy. Bounds-only fallback decode precedes sampled pixel allocation; fatal Errors no longer trigger fallback. Five regression tests added. Large images above the cap cannot be exported; original files remain untouched. This does not prove complete codec safety or bound a provider that blocks inside a read. Android CI, codec/device and memory profiling pending. No APK or dependencies.
