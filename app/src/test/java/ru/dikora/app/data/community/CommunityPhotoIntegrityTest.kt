@@ -62,7 +62,9 @@ class CommunityPhotoIntegrityTest {
         )
         assertTrue(storage.update { it.copy(drafts = listOf(prepared)) } is CommunityWriteResult.Failure)
         assertEquals(saved, (storage.load() as CommunityLoadResult.Success).snapshot)
-        assertTrue(storage.update { it.copy(drafts = listOf(prepared.copy(coordinateDisclosureConfirmed = true)) } is CommunityWriteResult.Saved)
+        val confirmed = prepared.copy(coordinateDisclosureConfirmed = true)
+        assertTrue(storage.update { it.copy(drafts = listOf(confirmed)) } is CommunityWriteResult.Saved)
+        assertEquals(confirmed, (storage.load() as CommunityLoadResult.Success).snapshot.drafts.single())
     }
 
     @Test fun malformedSchemaAndDirectoryDeletionAreRejected() {
