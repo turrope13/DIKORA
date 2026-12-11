@@ -36,6 +36,29 @@ class KnowledgeSearchRankingTest {
         assertTrue(searchKnowledge(listOf(item), "perca неизвестное").isEmpty())
     }
 
+    @Test fun wholeBodyWordOutranksSubstringAndUnmatchedArticle() {
+        val substring = entry("a", "А", summary = "сомнение")
+        val exact = entry("z", "Я", summary = "речной сом")
+        val absent = entry("b", "Б", summary = "окунь")
+        assertEquals(listOf(exact, substring), searchKnowledge(listOf(substring, absent, exact), "сом"))
+    }
+
+    @Test fun bodyTermsCanMatchDifferentFieldsAndMissingTermRejects() {
+        val item = entry("a", "Рыбы", summary = "речной сом", subjects = setOf("Камчатка"))
+        assertEquals(listOf(item), searchKnowledge(listOf(item), "сом камчатка"))
+        assertTrue(searchKnowledge(listOf(item), "сом камчатка отсутствует").isEmpty())
+    }
+
+    @Test fun bodyScanningHonorsCancellation() {
+        val item = entry("a", "Рыбы", summary = "речной сом")
+        var checks = 0
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            rankKnowledgeText(item, "рыбы", "сом", listOf("сом"), { it }) {
+                if (++checks >= 5) throw java.util.concurrent.CancellationException()
+            }
+        }
+    }
+
     @Test fun identicalRelevanceUsesStableExistingOrdering() {
         val a = entry("a", "Окунь")
         val z = entry("z", "Окунь")

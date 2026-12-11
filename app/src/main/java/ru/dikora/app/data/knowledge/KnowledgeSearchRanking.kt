@@ -34,7 +34,20 @@ internal fun rankKnowledgeText(
             if (!article.isArchived) addAll(article.regions.map { it.label })
         }.map { checkCancellation(); normalize(it) }
     }
-    val bodyWords by lazy { bodyFields.flatMap { checkCancellation(); words(it) }.toHashSet() }
+    // Do not split long texts into word sets for articles that cannot match.
+    fun bodyWeight(term: String): Int {
+        var substring = false
+        for (field in bodyFields) {
+            checkCancellation()
+            if (!field.contains(term)) continue
+            substring = true
+            if (field.splitToSequence(wordSeparator).any { word ->
+                    checkCancellation()
+                    word == term
+                }) return 15
+        }
+        return if (substring) 5 else -1
+    }
     // A phrase boost exceeds all per-term contributions together.
     val phraseScore = when {
         title == query -> 6_000
@@ -58,10 +71,9 @@ internal fun rankKnowledgeText(
             title.contains(term) -> 40
             scientific.contains(term) -> 35
             subjects.any { it.contains(term) } -> 25
-            term in bodyWords -> 15
-            bodyFields.any { it.contains(term) } -> 5
-            else -> return -1
+            else -> bodyWeight(term)
         }
+        if (weight < 0) return -1
         termScore += weight
     }
     if (terms.isNotEmpty()) score += (termScore / terms.size).toInt()

@@ -316,13 +316,14 @@ class GlobalSearchCoordinator(
 
         knowledge?.let { data ->
             data.entries.forEach { entry ->
+                activeContext.ensureActive()
                 val article = entry.article
                 if (article.isArchived || article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN) return@forEach
                 add(GlobalSearchModule.KNOWLEDGE, result(
                     normalized, GlobalSearchModule.KNOWLEDGE, GlobalSearchTarget.KNOWLEDGE_ARTICLE, article.id,
                     article.title, listOf(article.category.label, article.sourceStatus.label, article.sourceTitle, article.regionalNotes, article.seasonalNotes, article.summary).filter(String::isNotBlank).joinToString(" · "),
                     article.category.label, article.sourceStatus.label, entry.personal.lastViewedAt ?: article.verifiedAt, if (data.personalReadable) entry.personal.isFavorite else null,
-                    listOf(article.title, article.scientificName.orEmpty(), article.summary, article.body, article.category.label, article.sourceTitle, article.sourceUrl.orEmpty(), article.regionalNotes, article.seasonalNotes, article.sourceStatus.label, entry.personal.note),
+                    listOf(article.title, article.scientificName.orEmpty(), article.summary, article.body, article.category.label, article.sourceTitle, article.sourceUrl.orEmpty(), article.regionalNotes, article.seasonalNotes, article.sourceStatus.label, entry.personal.note) + article.subjects + article.regions.map { it.label },
                     fieldModePlanId = explicitPlanFor(PlannerTripLinkType.KNOWLEDGE_ARTICLE, article.id)?.id
                 ))
             }
@@ -526,13 +527,7 @@ class GlobalSearchCoordinator(
     ): GlobalSearchResult? {
         if (id.isBlank()) return null
         val safeTitle = sanitizeText(title).ifBlank { "Запись без названия" }
-        val normalizedTitle = normalize(safeTitle)
-        val relevance = when {
-            normalizedTitle == query -> 0
-            normalizedTitle.startsWith(query) -> 1
-            fields.any { normalize(sanitizeText(it)).contains(query) } -> 2
-            else -> return null
-        }
+        val relevance = globalSearchRelevance(query, title, fields) ?: return null
         return GlobalSearchResult(
             module = module, target = target, recordId = id, resultKey = "${module.name}:${target.name}:$rowId",
             title = safeTitle.take(MAX_TITLE_LENGTH),
@@ -601,6 +596,23 @@ private fun sanitizeText(value: String): String = value
     .replace(PHONE_PATTERN) { match -> if (DATE_ONLY_PATTERN.matches(match.value)) match.value else "[контакт скрыт]" }
     .replace(SEARCH_WHITESPACE, " ")
     .trim()
+/** Exact and prefix hits retain their existing priority. Multiple terms may match
+ * different redacted fields; raw phone numbers and coordinates are not indexed. */
+internal fun globalSearchRelevance(normalizedQuery: String, title: String, fields: List<String>): Int? {
+    if (normalizedQuery.isBlank()) return null
+    val normalizedTitle = normalize(sanitizeText(title).ifBlank { "Запись без названия" })
+    if (normalizedTitle == normalizedQuery) return 0
+    if (normalizedTitle.startsWith(normalizedQuery)) return 1
+    val searchable = sequenceOf(normalizedTitle) + fields.asSequence().map { normalize(sanitizeText(it)) }
+    val terms = normalizedQuery.split(' ').filter(String::isNotBlank).distinct()
+    val missing = terms.toMutableSet()
+    for (field in searchable) {
+        if (field.contains(normalizedQuery)) return 2
+        if (missing.isNotEmpty()) missing.removeAll { field.contains(it) }
+    }
+    return if (terms.size > 1 && missing.isEmpty()) 3 else null
+}
+
 private fun appendWarning(current: String?, next: String): String = listOfNotNull(current, next).joinToString(" ")
 
 private val PHONE_PATTERN = Regex("(?<!\\w)(?:\\+?\\d[\\d\\s().-]{5,}\\d)(?!\\w)")

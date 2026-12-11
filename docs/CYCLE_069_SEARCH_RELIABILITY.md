@@ -1,0 +1,3 @@
+# Cycle 069 — search reliability
+
+Global search now includes structured Knowledge subjects and declared region labels, and matches multi-term queries across redacted fields while retaining exact/prefix/phrase priority. No new index or network calls. Knowledge ranking skips word tokenization of nonmatching body fields, checks cancellation during scanning, and reuses the whitespace regex. Five regression tests cover ranking, cross-field matching, cancellation and redaction. No benchmark or Android verification yet; no new dependencies or APK. Integration of PRs #61 and #66 remains gated by CI. Changes are based on c7b48e3.
