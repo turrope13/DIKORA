@@ -19,6 +19,9 @@ internal enum class RestoreProtocolAction {
 
 internal enum class RestoreLiveResult { NOT_ATTEMPTED, VERIFIED, FAILED_OR_UNCERTAIN }
 
+/** A live readback is valid only for the operation and checkpoint role just applied. */
+internal data class RestoreLiveEvidence(val operationId: UUID, val role: RestoreCheckpointRole)
+
 /**
  * Pure decision protocol, not an executor. The caller must independently prove isolation,
  * persist and reread journal transitions, and supply actual verification evidence.
@@ -31,7 +34,8 @@ internal data class RestoreProtocolInput(
     val exclusiveIsolationProven: Boolean = false,
     val recoveringAfterRestart: Boolean = false,
     val abortRequested: Boolean = false,
-    val liveResult: RestoreLiveResult = RestoreLiveResult.NOT_ATTEMPTED
+    val liveResult: RestoreLiveResult = RestoreLiveResult.NOT_ATTEMPTED,
+    val liveEvidence: RestoreLiveEvidence? = null
 )
 
 internal fun nextRestoreAction(input: RestoreProtocolInput): RestoreProtocolAction {
@@ -41,13 +45,17 @@ internal fun nextRestoreAction(input: RestoreProtocolInput): RestoreProtocolActi
     fun verified(evidence: RestoreCheckpointEvidence?, role: RestoreCheckpointRole): Boolean =
         evidence != null && evidence.operationId == record.id &&
             evidence.role == role && evidence.verification.verified
+    fun liveVerified(role: RestoreCheckpointRole): Boolean =
+        input.liveResult == RestoreLiveResult.VERIFIED &&
+            input.liveEvidence == RestoreLiveEvidence(record.id, role)
+    val unexpectedLiveEvidence = input.liveResult == RestoreLiveResult.NOT_ATTEMPTED && input.liveEvidence != null
     val baselineOk = verified(input.baseline, RestoreCheckpointRole.BASELINE)
     val candidateOk = verified(input.candidate, RestoreCheckpointRole.CANDIDATE)
     return when (record.state) {
         RestoreJournalPhase.PREPARING, RestoreJournalPhase.PREPARED -> when {
             input.abortRequested || input.recoveringAfterRestart -> RestoreProtocolAction.ABORT_PREPARATION
             !baselineOk || !candidateOk -> RestoreProtocolAction.HOLD
-            input.liveResult != RestoreLiveResult.NOT_ATTEMPTED -> RestoreProtocolAction.HOLD
+            input.liveResult != RestoreLiveResult.NOT_ATTEMPTED || unexpectedLiveEvidence -> RestoreProtocolAction.HOLD
             record.state == RestoreJournalPhase.PREPARING -> RestoreProtocolAction.RECORD_PREPARED
             else -> RestoreProtocolAction.RECORD_APPLYING
         }
@@ -56,14 +64,18 @@ internal fun nextRestoreAction(input: RestoreProtocolInput): RestoreProtocolActi
             input.recoveringAfterRestart || input.abortRequested ||
                 input.liveResult == RestoreLiveResult.FAILED_OR_UNCERTAIN || !candidateOk ->
                 RestoreProtocolAction.RECORD_ROLLING_BACK
-            input.liveResult == RestoreLiveResult.VERIFIED -> RestoreProtocolAction.RECORD_COMMITTED
+            liveVerified(RestoreCheckpointRole.CANDIDATE) -> RestoreProtocolAction.RECORD_COMMITTED
+            input.liveResult == RestoreLiveResult.VERIFIED || unexpectedLiveEvidence ->
+                RestoreProtocolAction.RECORD_ROLLING_BACK
             else -> RestoreProtocolAction.APPLY_CANDIDATE
         }
         RestoreJournalPhase.ROLLING_BACK -> when {
             !baselineOk || input.liveResult == RestoreLiveResult.FAILED_OR_UNCERTAIN ->
                 RestoreProtocolAction.RECORD_RECOVERY_REQUIRED
-            input.liveResult == RestoreLiveResult.VERIFIED && !input.recoveringAfterRestart ->
-                RestoreProtocolAction.RECORD_ROLLED_BACK
+            input.recoveringAfterRestart -> RestoreProtocolAction.RESTORE_BASELINE
+            liveVerified(RestoreCheckpointRole.BASELINE) -> RestoreProtocolAction.RECORD_ROLLED_BACK
+            input.liveResult == RestoreLiveResult.VERIFIED || unexpectedLiveEvidence ->
+                RestoreProtocolAction.RECORD_RECOVERY_REQUIRED
             else -> RestoreProtocolAction.RESTORE_BASELINE
         }
         RestoreJournalPhase.RECOVERY_REQUIRED -> if (baselineOk)

@@ -1,0 +1,3 @@
+# Cycle 091 — operation-bound live restore evidence
+
+The experimental decision protocol now requires a live readback identity matching both operation and checkpoint role before COMMITTED or ROLLED_BACK. Missing, mismatched and contradictory results cannot authorize completion or candidate replay. Coordinator creates this evidence only after its current synchronous apply/readback invocation. Three new protocol tests and two strengthened success tests. This is a typed contract, not independent proof of durable writes, real adapter isolation or crash recovery; the existing boolean session verification remains experimental. Public restoration remains disabled. No APK, dependencies or paid service. CI pending.
