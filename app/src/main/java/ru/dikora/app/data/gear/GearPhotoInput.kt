@@ -11,9 +11,10 @@ internal fun copyBoundedGearPhoto(input: InputStream, output: OutputStream, limi
     while (true) {
         checkCancellation()
         val count = input.read(buffer)
-        if (count < 0) break
-        if (count == 0) throw IOException("Источник фотографии не возвращает данные.")
+        if (count == -1) break
+        if (count <= 0 || count > buffer.size) throw IOException("Источник фотографии вернул недопустимый размер.")
         if (count > limit - copied) throw IOException("Фото превышает допустимый объём.")
+        checkCancellation()
         output.write(buffer, 0, count)
         copied += count
     }

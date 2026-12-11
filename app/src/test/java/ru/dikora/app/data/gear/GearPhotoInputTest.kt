@@ -17,6 +17,27 @@ class GearPhotoInputTest {
         }
     }
 
+    @Test fun invalidReadCountAndCancellationAfterReadNeverWrite() {
+        for (invalidCount in listOf(-2, 8193)) {
+            val invalid = object : InputStream() {
+                override fun read(): Int = invalidCount
+                override fun read(b: ByteArray, off: Int, len: Int): Int = invalidCount
+            }
+            val output = ByteArrayOutputStream()
+            assertThrows(IOException::class.java) { copyBoundedGearPhoto(invalid, output, 10000) }
+            assertEquals(0, output.size())
+        }
+        val output = ByteArrayOutputStream()
+        var checks = 0
+        val cancelled = kotlinx.coroutines.CancellationException("test")
+        assertSame(cancelled, runCatching {
+            copyBoundedGearPhoto(byteArrayOf(1).inputStream(), output, 3) {
+                if (++checks == 2) throw cancelled
+            }
+        }.exceptionOrNull())
+        assertEquals(0, output.size())
+    }
+
     @Test fun zeroProgressAndCancellationTerminateTheCopy() {
         val stalled = object : InputStream() {
             override fun read(): Int = 0

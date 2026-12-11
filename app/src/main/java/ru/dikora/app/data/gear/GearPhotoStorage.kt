@@ -34,6 +34,9 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
         check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог фотографий GEAR." }
         val usedBytes = directory.listFiles()?.filter { it.isFile }?.sumOf { it.length() }
             ?: throw IOException("Не удалось проверить объём хранилища фотографий.")
+        val budget = minOf(MAX_PHOTO_BYTES, MAX_TOTAL_BYTES - usedBytes)
+        require(budget > 0) { "Достигнут общий лимит фотографий GEAR." }
+        operation.ensureActive()
         val mimeType = resolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
         val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
             ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: "jpg"
@@ -43,8 +46,11 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
         try {
             val input = resolver.openInputStream(uri) ?: throw IOException("Не удалось открыть выбранную фотографию.")
             input.use { source ->
-                temporary.outputStream().buffered().use { output ->
-                    copyBoundedGearPhoto(source, output, MAX_PHOTO_BYTES) { operation.ensureActive() }
+                temporary.outputStream().use { fileOutput ->
+                    val output = fileOutput.buffered()
+                    copyBoundedGearPhoto(source, output, budget) { operation.ensureActive() }
+                    output.flush()
+                    fileOutput.fd.sync()
                 }
             }
             operation.ensureActive()

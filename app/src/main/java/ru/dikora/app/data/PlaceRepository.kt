@@ -52,7 +52,7 @@ class LocalPlaceRepository(
     private val storage: PlaceStorage,
     private val photoStorage: PlacePhotoStorage
 ) : PlaceRepository {
-    private val mutationMutex = Mutex()
+    private val mutationMutex = MAP_MUTATION_MUTEX
 
     override fun loadPlaces(): PlaceLoadResult = storage.loadPlaces()
 
@@ -205,6 +205,7 @@ class LocalPlaceRepository(
     override fun photoFile(fileName: String): File = photoStorage.file(fileName)
 
     private companion object {
+        val MAP_MUTATION_MUTEX = Mutex()
         const val MAX_PHOTOS_PER_PLACE = 6
     }
 }
