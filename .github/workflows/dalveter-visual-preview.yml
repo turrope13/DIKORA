@@ -84,8 +84,22 @@ jobs:
             accel=on
           fi
           printf 'Acceleration: %s\n' "$accel" | tee screenshots/boot-status.txt
-          avdmanager list device
-          printf 'no\n' | avdmanager create avd --force --name dalveter-preview --package 'system-images;android-35;google_apis;x86_64'
+          export ANDROID_USER_HOME="$RUNNER_TEMP/dalveter-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'ANDROID_USER_HOME=%s\nANDROID_EMULATOR_HOME=%s\nANDROID_AVD_HOME=%s\n' "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'no\n' | avdmanager create avd --force --name dalveter-preview --package 'system-images;android-35;google_apis;x86_64' --device pixel_6 --path "$ANDROID_AVD_HOME/dalveter-preview.avd"
+          avdmanager list avd
+          ls -la "$ANDROID_AVD_HOME"
+          test -s "$ANDROID_AVD_HOME/dalveter-preview.avd/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/dalveter-preview.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/dalveter-preview.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME/dalveter-preview.avd" > "$ANDROID_AVD_HOME/dalveter-preview.ini"
+          fi
+          emulator -list-avds | tee screenshots/avd-list.txt
+          grep -Fxq 'dalveter-preview' screenshots/avd-list.txt
+          cp "$ANDROID_AVD_HOME/dalveter-preview.ini" screenshots/avd-location.txt
+          cp "$ANDROID_AVD_HOME/dalveter-preview.avd/config.ini" screenshots/avd-config.txt
           nohup emulator -avd dalveter-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel "$accel" -memory 2048 -cores 2 > /tmp/dalveter-emulator.log 2>&1 < /dev/null &
           emulator_pid=$!
           adb start-server
