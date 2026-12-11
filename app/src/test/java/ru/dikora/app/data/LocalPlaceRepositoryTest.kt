@@ -224,6 +224,32 @@ class LocalPlaceRepositoryTest {
         assertTrue(failingStore.places().isEmpty())
     }
 
+    @Test
+    fun exceptionAfterMetadataWriteDoesNotDeleteNewlyReferencedPhoto() = runBlocking {
+        val actual = context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE)
+        val throwing = object : SharedPreferences by actual {
+            override fun edit(): SharedPreferences.Editor {
+                val delegate = actual.edit()
+                return object : SharedPreferences.Editor by delegate {
+                    override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                        delegate.putString(key, value)
+                        return this
+                    }
+                    override fun commit(): Boolean {
+                        delegate.apply()
+                        throw IllegalStateException("Injected write exception")
+                    }
+                }
+            }
+        }
+        val repo = LocalPlaceRepository(LocalStore(throwing), photoStorage)
+        val draft = PlaceDraft(null, "Место", "", PlaceCategory.OTHER, null, null, null, emptyList(), false)
+        val result = repo.savePlace(draft, listOf(Uri.parse("content://test/new")))
+        assertTrue(result.isFailure)
+        assertEquals(listOf("picked-new.jpg"), store.places().single().photoFileNames)
+        assertTrue(photoStorage.deleted.isEmpty())
+    }
+
     private class FakePlacePhotoStorage : PlacePhotoStorage {
         val deleted = mutableSetOf<String>()
         var deleteSucceeds = true

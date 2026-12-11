@@ -65,6 +65,7 @@ class WeatherDataIntegrityTest {
 
     @Test fun weatherPhotoDeletionRejectsDirectoriesAndInvalidNames() {
         val directory = photos.file("directory.jpg")
+        directory.parentFile?.mkdirs()
         assertTrue(directory.mkdirs())
         assertFalse(photos.delete(directory.name))
         assertTrue(directory.isDirectory)

@@ -81,6 +81,7 @@ class CommunityPhotoIntegrityTest {
         assertEquals(raw, prefs.getString(key, null))
         val photos = CommunityPhotoStore(context)
         val folder = photos.file(UUID.randomUUID().toString() + ".img")
+        folder.parentFile?.mkdirs()
         assertTrue(folder.mkdirs())
         try {
             assertFalse(photos.delete(folder.name))

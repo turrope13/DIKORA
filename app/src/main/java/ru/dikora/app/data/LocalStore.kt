@@ -64,13 +64,17 @@ class LocalStore internal constructor(private val preferences: SharedPreferences
             } catch (error: Exception) {
                 return@synchronized PlaceUpdateResult.Rejected(error.message ?: "Изменение места отклонено.")
             }
-            try {
+            val encoded = try {
                 require(updated.all { place -> place.photoFileNames.all(::isSafeLocalPhotoName) }) {
                     "Имя файла фотографии недопустимо."
                 }
-                // SharedPreferences can update memory even when its disk commit fails.
-                // Never authorize photo cleanup based on an unconfirmed disk write.
-                val committed = persistPlacesUnsafe(updated)
+                JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
+            } catch (error: Exception) {
+                return@synchronized PlaceUpdateResult.Rejected(error.message ?: "Не удалось подготовить запись мест.")
+            }
+            try {
+                // From this point onward even an exception may leave changed metadata.
+                val committed = preferences.edit().putString(KEY_PLACES, encoded).commit()
                 val observed = loadPlacesUnsafe()
                 if (committed && observed is PlaceLoadResult.Success && observed.places == updated) {
                     PlaceUpdateResult.Updated(updated)
@@ -78,7 +82,7 @@ class LocalStore internal constructor(private val preferences: SharedPreferences
                     PlaceUpdateResult.WriteFailed("Запись мест на диск не подтверждена. Проверь данные перед повтором.")
                 }
             } catch (error: Exception) {
-                PlaceUpdateResult.Rejected(error.message ?: "Не удалось подготовить запись мест.")
+                PlaceUpdateResult.WriteFailed("Результат записи мест не подтверждён: " + (error.message ?: "ошибка хранилища"))
             }
         }
     }
@@ -101,12 +105,6 @@ class LocalStore internal constructor(private val preferences: SharedPreferences
         )
     }
 
-    private fun persistPlacesUnsafe(places: List<PlaceEntry>): Boolean {
-        val array = JSONArray()
-        places.forEach { array.put(it.toJson()) }
-        return preferences.edit().putString(KEY_PLACES, array.toString()).commit()
-    }
-
     private fun JSONObject.toPlaceEntry(): PlaceEntry {
         val latitude = optionalCoordinate("latitude")
         val longitude = optionalCoordinate("longitude")
@@ -127,7 +125,8 @@ class LocalStore internal constructor(private val preferences: SharedPreferences
         } else {
             buildList {
                 for (index in 0 until photoArray.length()) {
-                    val fileName = photoArray.optString(index, "")
+                    val fileName = photoArray.opt(index) as? String
+                        ?: throw JSONException("Имя фотографии должно быть строкой.")
                     require(isSafeLocalPhotoName(fileName)) {
                         "Имя файла фотографии недопустимо."
                     }
