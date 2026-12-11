@@ -18,3 +18,8 @@ internal fun dikoraControlHeightDp(fontScale: Float): Int = when {
 
 internal fun useIconOnlyDikoraNavigation(widthDp: Int, fontScale: Float): Boolean =
     widthDp < 280 || !fontScale.isFinite() || fontScale <= 0f || fontScale >= 2f
+
+/** Width is the actual available content space inside a status card, excluding padding. */
+internal fun preferStackedStatusPanel(contentWidthDp: Float, fontScale: Float): Boolean =
+    !contentWidthDp.isFinite() || contentWidthDp < 280f ||
+        !fontScale.isFinite() || fontScale <= 0f || fontScale >= 1.3f
