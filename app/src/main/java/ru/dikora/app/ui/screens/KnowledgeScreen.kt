@@ -8,6 +8,7 @@ import ru.dikora.app.ui.theme.DikoraErrorState
 import ru.dikora.app.ui.theme.DikoraAssetImage
 import ru.dikora.app.ui.theme.KNOWLEDGE_THUMBNAIL_EDGE
 import ru.dikora.app.ui.theme.KNOWLEDGE_READER_IMAGE_EDGE
+import ru.dikora.app.ui.theme.stackDikoraSection
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -19,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -93,7 +95,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -103,6 +107,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -1761,33 +1766,55 @@ private fun KnowledgeTextSizeControls(
         shape = DikoraTokens.controlRadius,
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text("Размер", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(
-                onClick = { smaller?.let(onTextScalePercentChange) },
-                enabled = smaller != null,
-                modifier = Modifier.semantics { contentDescription = "Уменьшить размер основного текста" }
-            ) { Text("A−", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            Text(
-                "$textScalePercent%",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { contentDescription = "Размер основного текста: $textScalePercent процентов" }
-            )
-            IconButton(
-                onClick = { larger?.let(onTextScalePercentChange) },
-                enabled = larger != null,
-                modifier = Modifier.semantics { contentDescription = "Увеличить размер основного текста" }
-            ) { Text("A+", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            TextButton(
-                onClick = { onTextScalePercentChange(KnowledgeReaderPreferences.DEFAULT_TEXT_SCALE_PERCENT) },
-                enabled = textScalePercent != KnowledgeReaderPreferences.DEFAULT_TEXT_SCALE_PERCENT,
-                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Обычный размер текста: 100 процентов" }
-            ) { Text("100%") }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            val stacked = stackDikoraSection(maxWidth.value, LocalDensity.current.fontScale)
+            val label: @Composable () -> Unit = {
+                Text("Размер текста", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val stepper: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center) {
+                    IconButton(
+                        onClick = { smaller?.let(onTextScalePercentChange) },
+                        enabled = smaller != null,
+                        modifier = Modifier.semantics { contentDescription = "Уменьшить размер основного текста" }
+                    ) { Text("A−", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
+                    Text(
+                        "$textScalePercent%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { contentDescription = "Размер основного текста: $textScalePercent процентов" }
+                    )
+                    IconButton(
+                        onClick = { larger?.let(onTextScalePercentChange) },
+                        enabled = larger != null,
+                        modifier = Modifier.semantics { contentDescription = "Увеличить размер основного текста" }
+                    ) { Text("A+", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
+                }
+            }
+            val reset: @Composable () -> Unit = {
+                TextButton(
+                    onClick = { onTextScalePercentChange(KnowledgeReaderPreferences.DEFAULT_TEXT_SCALE_PERCENT) },
+                    enabled = textScalePercent != KnowledgeReaderPreferences.DEFAULT_TEXT_SCALE_PERCENT,
+                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Обычный размер текста: 100 процентов" }
+                ) { Text("100%") }
+            }
+            if (stacked) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    label()
+                    stepper()
+                    reset()
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Box(Modifier.weight(1f)) { label() }
+                    stepper()
+                    reset()
+                }
+            }
         }
     }
 }
@@ -2227,22 +2254,37 @@ private fun KnowledgeGalleryContent(articleId: String, title: String, primary: S
                 androidx.compose.runtime.key(current.path) {
                     var zoom by remember { mutableFloatStateOf(1f) }
                     var translation by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+                    var viewport by remember { mutableStateOf(IntSize.Zero) }
+                    fun clamped(offset: androidx.compose.ui.geometry.Offset, scale: Float) =
+                        androidx.compose.ui.geometry.Offset(
+                            boundedKnowledgePhotoPan(offset.x, viewport.width, scale),
+                            boundedKnowledgePhotoPan(offset.y, viewport.height, scale)
+                        )
                     val transform = rememberTransformableState { change, pan, _ ->
-                        zoom = (zoom * change).coerceIn(1f, 4f)
-                        translation = if (zoom == 1f) androidx.compose.ui.geometry.Offset.Zero else translation + pan
+                        zoom = boundedKnowledgePhotoZoom(zoom, change)
+                        translation = clamped(translation + pan, zoom)
                     }
-                    Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().transformable(transform)) {
+                    Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()
+                        .onSizeChanged { size ->
+                            viewport = size
+                            translation = clamped(translation, zoom)
+                        }.transformable(transform)) {
                         DikoraAssetImage(
                             assetPath = current.path, contentDescription = current.description,
                             modifier = Modifier.fillMaxSize().graphicsLayer {
                                 scaleX = zoom
                                 scaleY = zoom
-                                translationX = translation.x
-                                translationY = translation.y
+                                translationX = boundedKnowledgePhotoPan(translation.x, viewport.width, zoom)
+                                translationY = boundedKnowledgePhotoPan(translation.y, viewport.height, zoom)
                             }, contentScale = ContentScale.Fit,
                             fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook, shape = DikoraTokens.subtleRadius
                         )
                     }
+                    TextButton(
+                        onClick = { zoom = 1f; translation = androidx.compose.ui.geometry.Offset.Zero },
+                        enabled = zoom != 1f,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) { Text("Сбросить увеличение") }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { selected = page - 1 }, enabled = page > 0) { Text("Назад") }
