@@ -16,6 +16,17 @@ class GearPlanIntegrityTest {
         assertNull(report.affectedPlans)
         assertEquals(1, report.emptyKits)
     }
+    @Test fun blankReferencesRemainUnresolvedEvenIfCatalogContainsBlankIds() {
+        val report = inspectGearPlanIntegrity(
+            setOf("", " ", "a"),
+            mapOf("" to setOf("a"), "k" to setOf("", " ", "a")),
+            mapOf("p" to setOf("", "k"))
+        )
+        assertEquals(2L, report.missingItemReferences)
+        assertEquals(1L, report.missingKitReferences!!)
+        assertEquals(1, report.affectedPlans!!)
+    }
+
     @Test fun validReferencesHaveNoIssues() {
         val report = inspectGearPlanIntegrity(setOf("a"), mapOf("k" to setOf("a")), mapOf("p" to setOf("k")))
         assertEquals(0L, report.missingItemReferences)

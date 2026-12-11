@@ -13,8 +13,8 @@ fun inspectGearPlanIntegrity(
     kitItems: Map<String, Set<String>>,
     planKits: Map<String, Set<String>>?
 ): GearPlanIntegrity = GearPlanIntegrity(
-    kitItems.values.sumOf { it.count { id -> id !in itemIds }.toLong() },
-    planKits?.values?.sumOf { it.count { id -> id !in kitItems }.toLong() },
-    planKits?.values?.count { it.any { id -> id !in kitItems } },
+    kitItems.values.sumOf { it.count { id -> id.isBlank() || id !in itemIds }.toLong() },
+    planKits?.values?.sumOf { it.count { id -> id.isBlank() || id !in kitItems }.toLong() },
+    planKits?.values?.count { it.any { id -> id.isBlank() || id !in kitItems } },
     kitItems.values.count { it.isEmpty() }
 )
