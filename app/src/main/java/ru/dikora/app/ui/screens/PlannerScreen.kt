@@ -111,6 +111,8 @@ import ru.dikora.app.data.planner.PlannerLoadResult
 import ru.dikora.app.data.planner.PlannerOutingSummary
 import ru.dikora.app.data.planner.PlannerPlan
 import ru.dikora.app.data.planner.assessPlannerReadiness
+import ru.dikora.app.data.planner.resolvePlannerGearReferences
+import ru.dikora.app.data.planner.plannedExpeditionEnd
 import ru.dikora.app.data.planner.PlannerGearPreparationKey
 import ru.dikora.app.data.planner.PlannerGearPreparationLoadResult
 import ru.dikora.app.data.planner.PlannerGearPreparationState
@@ -659,6 +661,10 @@ fun PlannerScreen(
                     prep?.let { append("\nОтметки: взято ${it.packedGear}/${it.selectedGear}, проверено ${it.checkedGear}/${it.selectedGear}.") }
                     append("\nПодготовительный список не записывается как фактически использованное снаряжение; снимок GEAR для JOURNAL выбирается отдельно.")
                     if (!preparationDataAvailable) append("\nПолный статус подготовки сейчас неизвестен: локальные данные GEAR или отметки не прочитаны.")
+                    prep?.let {
+                        if (it.missingGearCount > 0 || it.unresolvedKitCount > 0)
+                            append("\nНедоступные предметы: ${it.missingGearCount}; недоступные или неоднозначные комплекты: ${it.unresolvedKitCount}.")
+                    }
                     if (openTasks > 0 || prep?.hasIncomplete == true) {
                         append("\n\nПодготовка ещё не завершена: $openTasks пунктов чек-листа не выполнено")
                         prep?.let { append("; снаряжение взято ${it.packedGear}/${it.selectedGear}, проверено ${it.checkedGear}/${it.selectedGear}") }
@@ -721,10 +727,13 @@ private fun PlannerPlanCard(
                 Text("${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 placeName?.let { Text("⌖  $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 progress?.let { prep ->
-                    if (prep.totalWork > 0) {
+                    if (prep.unresolvedKitCount > 0) {
+                        Text("Полная оценка недоступна · комплекты: ${prep.unresolvedKitCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                    } else if (prep.totalWork > 0) {
                         LinearProgressIndicator(progress = { prep.fraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         Text("Подготовка ${prep.percent}% · задачи ${prep.completedTasks}/${prep.totalTasks} · взять ${prep.completedRequiredItems}/${prep.totalRequiredItems} · GEAR: взято ${prep.packedGear}/${prep.selectedGear}, проверено ${prep.checkedGear}/${prep.selectedGear}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     } else Text("Подготовка ещё не задана", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (prep.missingGearCount > 0) Text("Недоступные предметы: ${prep.missingGearCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
                 }
                 val outingCount = visiblePlannerOutings(plan, liveOutings).size
                 if (outingCount > 0) Text("Фактических выездов: $outingCount", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -823,9 +832,9 @@ private fun PlannerPlanDetailsDialog(
         text = {
             Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (gearError == null && preparationError == null) {
-                    val expected = kits.filter { it.id in plan.gearKitIds }.flatMap { it.itemIds }.toSet()
-                    val missingKits = ru.dikora.app.data.core.unresolvedReferenceIds(plan.gearKitIds, kits.map { it.id })
-                    val readiness = assessPlannerReadiness(plan, expected, items.map { it.id }.toSet(), preparation)
+                    val references = resolvePlannerGearReferences(plan, kits, items.map { it.id })
+                    val missingKits = references.unresolvedKitIds
+                    val readiness = assessPlannerReadiness(plan, references.expectedIds, references.availableIds, preparation)
                     Text("ГОТОВНОСТЬ К ВЫЕЗДУ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     Text(if (missingKits.isNotEmpty()) "Полная оценка недоступна: отсутствуют комплекты" else readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
                     Text("Задачи: ${readiness.completedTasks}/${readiness.totalTasks} · Обязательные предметы: ${readiness.completedRequiredItems}/${readiness.totalRequiredItems}")
@@ -857,8 +866,9 @@ private fun PlannerPlanDetailsDialog(
                 PlanRoutePanel(plan.id, editable = true)
                 Text("ПОГОДНЫЕ НАБЛЮДЕНИЯ", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("Только ручные записи WEATHER с тем же MAP ID и внутри интервала плана. Прогноз не подключён.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                val planEnd = plan.startsAt + plan.durationMinutes.toLong() * 60_000L
-                val weatherRows = if (plan.placeId == null) emptyList() else weatherObservations.filter { it.mapPlaceId == plan.placeId && it.observedAt in plan.startsAt..planEnd }.sortedBy(WeatherObservation::observedAt)
+                val planEnd = plannedExpeditionEnd(plan.startsAt, plan.durationMinutes)
+                if (planEnd == null) Text("Период плана некорректен. Наблюдения не сопоставлены.", color = MaterialTheme.colorScheme.error)
+                val weatherRows = if (plan.placeId == null || planEnd == null) emptyList() else weatherObservations.filter { it.mapPlaceId == plan.placeId && it.observedAt in plan.startsAt..planEnd }.sortedBy(WeatherObservation::observedAt)
                 val expedition = ru.dikora.app.data.core.reviewExpedition(
                     ru.dikora.app.data.core.ExpeditionReviewInput(
                         destinationSelected = plan.placeId != null,

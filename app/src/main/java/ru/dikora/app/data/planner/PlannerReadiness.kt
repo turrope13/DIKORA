@@ -1,5 +1,7 @@
 package ru.dikora.app.data.planner
 
+import ru.dikora.app.data.gear.GearKit
+
 data class PlannerReadiness(
     val completedTasks: Int,
     val totalTasks: Int,
@@ -14,6 +16,26 @@ data class PlannerReadiness(
     val completed: Int get() = completedTasks + completedRequiredItems + packedGear
     val percent: Int? get() = if (total == 0) null else (completed.toLong() * 100 / total).toInt()
     val isPreparationComplete: Boolean get() = total > 0 && completed == total && missingGearIds.isEmpty()
+}
+
+/** Resolve references without silently accepting ambiguous or missing inventory rows. */
+internal data class PlannerGearReferences(
+    val expectedIds: Set<String>,
+    val availableIds: Set<String>,
+    val unresolvedKitIds: Set<String>
+)
+
+internal fun resolvePlannerGearReferences(plan: PlannerPlan, kits: List<GearKit>,
+    itemIds: List<String>): PlannerGearReferences {
+    val uniqueKits = kits.groupBy { it.id }.mapNotNull { (id, rows) ->
+        rows.singleOrNull()?.takeIf { id.isNotBlank() }?.let { id to it }
+    }.toMap()
+    val requested = plan.gearKitIds.toSet()
+    val expected = requested.flatMap { uniqueKits[it]?.itemIds.orEmpty() }.toSet()
+    val available = itemIds.groupingBy { it }.eachCount().filter { (id, count) ->
+        id.isNotBlank() && count == 1
+    }.keys
+    return PlannerGearReferences(expected, available, requested - uniqueKits.keys)
 }
 
 /** Checklist progress only, not a safety assessment. No storage or network side effects. */
