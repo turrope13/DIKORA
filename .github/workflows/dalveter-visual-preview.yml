@@ -53,6 +53,12 @@ jobs:
           p.write_text(s.replace(old, 'abiFilters += listOf("x86_64")'))
           PY
           ./gradlew --no-daemon :app:assembleDebug
+      - name: Install Linux emulator runtime libraries
+        timeout-minutes: 5
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libegl1 libnss3 libx11-6 libxcb1 libxkbcommon0 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxtst6
       - name: Install emulator and system image
         timeout-minutes: 12
         run: |
@@ -60,6 +66,8 @@ jobs:
           sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
           test -x "$ANDROID_HOME/emulator/emulator"
           test -x "$ANDROID_HOME/platform-tools/adb"
+          qemu="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          ldd "$qemu" | tee /tmp/dalveter-emulator-libraries.txt
           "$ANDROID_HOME/emulator/emulator" -version
           echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
@@ -186,6 +194,7 @@ jobs:
           timeout 20 adb devices -l > screenshots/adb-devices.txt 2>&1 || true
           timeout 30 adb logcat -d -t 1500 > screenshots/logcat.txt 2>&1 || true
           cp /tmp/dalveter-emulator.log screenshots/emulator.log || true
+          cp /tmp/dalveter-emulator-libraries.txt screenshots/emulator-libraries.txt || true
           if [ -f screenshots/emulator.log ]; then tail -100 screenshots/emulator.log; fi
       - uses: actions/upload-artifact@v4
         if: always()
