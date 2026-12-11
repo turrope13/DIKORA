@@ -30,6 +30,18 @@ class PlannerPreparationIntegrityTest {
         assertTrue(result.hasIncomplete)
     }
 
+    @Test fun invalidChecklistIsExcludedFromWorkspaceAverage() {
+        val task = PlannerChecklistEntry("same", "Проверка", PlannerChecklistKind.TASK, true)
+        val valid = PlannerChecklistEntry("valid", "Аптечка", PlannerChecklistKind.REQUIRED_ITEM, true)
+        val result = plannerPreparationProgress(plan.copy(gearKitIds = emptyList(),
+            checklist = listOf(task, task, valid)), emptyList(), emptyList(), emptyMap())
+        assertEquals(2, result.invalidChecklistCount)
+        assertNull(result.percent)
+        assertEquals(0f, result.fraction, 0f)
+        assertTrue(result.hasIncomplete)
+        assertNull(averagePlannerPreparationProgress(listOf(result)))
+    }
+
     @Test fun emptyPreparationHasNoPercentage() {
         val result = plannerPreparationProgress(plan.copy(gearKitIds = emptyList()), emptyList(), emptyList(), emptyMap())
         assertNull(result.percent)
