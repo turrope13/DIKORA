@@ -19,9 +19,13 @@ class KnowledgeRepository(
             is KnowledgeCatalogLoadResult.Success -> synced.catalog
             is KnowledgeCatalogLoadResult.Failure -> return KnowledgeLoadResult.Failure(synced.message)
         } ?: return KnowledgeLoadResult.Failure("Встроенный каталог знаний пуст.")
-        val personalResult = personalStorage.load()
+        val personalResult = readValidatedPersonal()
         val personalRecords = (personalResult as? KnowledgePersonalLoadResult.Success)?.records.orEmpty()
         val personal = personalRecords.associateBy { it.articleId }
+        val ids = catalog.articles.map { it.id }
+        if (ids.any { it.isBlank() } || ids.toSet().size != ids.size) {
+            return KnowledgeLoadResult.Failure("Каталог содержит пустые или неоднозначные ID материалов.")
+        }
         val entries = articleOrder.sorted(catalog).map { article ->
             KnowledgeEntry(article, personal[article.id] ?: KnowledgePersonalRecord(articleId = article.id))
         }
@@ -41,8 +45,22 @@ class KnowledgeRepository(
 
     }
 
+    /** Validate all rows, even when a storage implementation returns a malformed success. */
+    private fun readValidatedPersonal(): KnowledgePersonalLoadResult = when (val loaded = personalStorage.load()) {
+        is KnowledgePersonalLoadResult.Success -> try {
+            validatePersonalRecords(loaded.records)
+            loaded
+        } catch (error: IllegalArgumentException) {
+            KnowledgePersonalLoadResult.Failure(
+                "Личная библиотека содержит некорректные записи. Исходные данные не изменены. " +
+                    error.message.orEmpty()
+            )
+        }
+        is KnowledgePersonalLoadResult.Failure -> loaded
+    }
+
     /** Reads raw personal rows independently of the catalogue, preserving retired article IDs. */
-    fun loadPersonalRecords(): Result<List<KnowledgePersonalRecord>> = when (val loaded = personalStorage.load()) {
+    fun loadPersonalRecords(): Result<List<KnowledgePersonalRecord>> = when (val loaded = readValidatedPersonal()) {
         is KnowledgePersonalLoadResult.Success -> Result.success(loaded.records)
         is KnowledgePersonalLoadResult.Failure -> Result.failure(IllegalStateException(loaded.message))
     }
@@ -50,7 +68,7 @@ class KnowledgeRepository(
     /** Reads the raw personal record by stable ID, including records whose article left the catalogue. */
     fun loadPersonalRecord(articleId: String): Result<KnowledgePersonalRecord> {
         if (articleId.isBlank()) return Result.failure(IllegalArgumentException("ID статьи указан неверно."))
-        return when (val loaded = personalStorage.load()) {
+        return when (val loaded = readValidatedPersonal()) {
             is KnowledgePersonalLoadResult.Success -> {
                 val matches = loaded.records.filter { it.articleId == articleId }
                 if (matches.size > 1) Result.failure(IllegalStateException("Личная запись имеет неоднозначный ID."))
@@ -61,9 +79,10 @@ class KnowledgeRepository(
     }
 
     fun openArticle(articleId: String): Result<KnowledgeEntry> {
+        if (articleId.isBlank()) return Result.failure(IllegalArgumentException("ID статьи указан неверно."))
         val article = when (val loaded = syncBundledCatalog()) {
-            is KnowledgeCatalogLoadResult.Success -> loaded.catalog?.articles?.firstOrNull { it.id == articleId }
-                ?: return Result.failure(IllegalArgumentException("Материал не найден."))
+            is KnowledgeCatalogLoadResult.Success -> loaded.catalog?.articles?.singleOrNull { it.id == articleId }
+                ?: return Result.failure(IllegalArgumentException("Материал не найден или его ID неоднозначен."))
             is KnowledgeCatalogLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
         }
         // The article was already resolved above; avoid loading/sorting the whole catalogue again.
@@ -161,15 +180,18 @@ class KnowledgeRepository(
             is KnowledgeCatalogLoadResult.Success -> loaded.catalog?.articles.orEmpty()
             is KnowledgeCatalogLoadResult.Failure -> return Result.failure(IllegalStateException(loaded.message))
         }
-        if (articles.none { it.id == articleId }) return Result.failure(IllegalArgumentException("Материал больше не существует."))
+        if (articleId.isBlank() || articles.count { it.id == articleId } != 1) {
+            return Result.failure(IllegalArgumentException("Материал не найден или его ID неоднозначен."))
+        }
         return updateKnownPersonal(articleId, transform)
     }
 
     private fun updateKnownPersonal(articleId: String, transform: (KnowledgePersonalRecord) -> KnowledgePersonalRecord): Result<KnowledgePersonalRecord> {
         var updatedRecord: KnowledgePersonalRecord? = null
         return when (val write = personalStorage.update { records ->
+            // Validate before the transform so a malformed unrelated record cannot be silently retained.
+            validatePersonalRecords(records)
             val matches = records.filter { it.articleId == articleId }
-            require(matches.size <= 1) { "Личная запись имеет неоднозначный ID." }
             val existing = matches.singleOrNull() ?: KnowledgePersonalRecord(articleId)
             val changed = transform(existing).copy(articleId = articleId)
             updatedRecord = changed

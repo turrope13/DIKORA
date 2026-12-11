@@ -325,7 +325,7 @@ private fun validateCatalog(catalog: KnowledgeCatalog) {
     }
 }
 
-private fun validatePersonalRecords(records: List<KnowledgePersonalRecord>) {
+internal fun validatePersonalRecords(records: List<KnowledgePersonalRecord>) {
     require(records.map { it.articleId }.distinct().size == records.size) { "В личном хранилище повторяются ID статей." }
     require(records.all { it.articleId.isNotBlank() && (it.lastViewedAt == null || it.lastViewedAt > 0L) }) { "Личная запись имеет неверный формат." }
 }
