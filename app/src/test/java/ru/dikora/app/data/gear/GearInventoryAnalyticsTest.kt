@@ -81,6 +81,23 @@ class GearInventoryAnalyticsTest {
     }
 
     @Test
+    fun readinessCountsEachProblemPositionOnce() {
+        val zeroAndWorn = item("a", GearCondition.WORN, 0)
+        val good = item("b", GearCondition.GOOD, 2)
+        val report = analyzeGearInventory(GearSnapshot(listOf(zeroAndWorn, good), listOf(
+            GearKit("check", "Проверка", listOf("a", "missing", "b", "b"), false),
+            GearKit("good", "Без проблем", listOf("b"), false),
+            GearKit("empty", "Пустой", emptyList(), false)
+        ))).kits.associateBy { it.kitId }
+        val check = report.getValue("check")
+        assertEquals(GearKitStatus.NEEDS_ATTENTION, check.status)
+        assertEquals(setOf("a", "missing"), check.attentionItemIds)
+        assertEquals(1, check.knownIssueFreeReferences)
+        assertEquals(GearKitStatus.NO_RECORDED_ISSUES, report.getValue("good").status)
+        assertEquals(GearKitStatus.EMPTY, report.getValue("empty").status)
+    }
+
+    @Test
     fun searchIncludesNormalizedNotes() {
         val a = item("a", GearCondition.GOOD)
         assertEquals(listOf(a), filterGear(listOf(a), query = "ЗЕЛЕНЫЙ чехол"))

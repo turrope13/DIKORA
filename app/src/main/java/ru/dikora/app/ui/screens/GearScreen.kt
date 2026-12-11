@@ -17,6 +17,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,6 +59,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -102,6 +105,9 @@ import ru.dikora.app.data.gear.GearDraft
 import ru.dikora.app.data.gear.GearItem
 import ru.dikora.app.data.gear.GearKit
 import ru.dikora.app.data.gear.GearKitDraft
+import ru.dikora.app.data.gear.GearKitStatus
+import ru.dikora.app.ui.theme.StatusBadge
+import ru.dikora.app.ui.theme.StatusBadgeTone
 import ru.dikora.app.data.gear.GearLoadResult
 import ru.dikora.app.data.gear.GearRepository
 import ru.dikora.app.data.export.gearKitExportRecord
@@ -122,6 +128,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun GearScreen(
     repository: GearRepository,
     favoriteStore: GearFavoriteStore,
@@ -279,7 +286,7 @@ fun GearScreen(
             icon = Icons.Rounded.Build,
             onBack = onBack
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = !showKits, onClick = { showKits = false }, label = { Text("Инвентарь · ${items.size}") })
             FilterChip(selected = showKits, onClick = { showKits = true }, label = { Text("Комплекты · ${kits.size}") })
         }
@@ -309,14 +316,14 @@ fun GearScreen(
                 if (inventory != null && !loading && loadError == null) {
                     Card(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Состояние инвентаря", style = MaterialTheme.typography.titleMedium)
+                            Text("Мой инвентарь", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text("Позиций: ${inventory.distinctItems} · Единиц: ${inventory.totalUnits}")
                             Text("Требуют ремонта: ${inventory.repairItems.size} · Изношены: ${inventory.wornItems.size}")
                             if (inventory.excludedItemIds.isNotEmpty() || inventory.excludedKitIds.isNotEmpty()) {
                                 Text("Исключено из итогов: предметов ${inventory.excludedItemIds.size}, комплектов ${inventory.excludedKitIds.size}. Проверьте неоднозначные или некорректные записи.",
                                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(selected = conditionFilter == GearCondition.REPAIR,
                                     onClick = { conditionFilter = if (conditionFilter == GearCondition.REPAIR) null else GearCondition.REPAIR },
                                     label = { Text("Ремонт") })
@@ -579,6 +586,7 @@ fun GearScreen(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun GearKitsPanel(
     kits: List<GearKit>,
     items: List<GearItem>,
@@ -591,22 +599,47 @@ private fun GearKitsPanel(
     initialQuery: String = ""
 ) {
     var query by remember(initialQuery) { mutableStateOf(initialQuery) }
-    var customOnly by remember { mutableStateOf(false) }
+    var customOnly by rememberSaveable { mutableStateOf(false) }
+    var attentionOnly by rememberSaveable { mutableStateOf(false) }
     var loadKitId by rememberSaveable { mutableStateOf<String?>(null) }
     val confirmedItems = remember(items) {
         items.distinct().groupBy { it.id }.mapNotNull { (id, rows) ->
             rows.singleOrNull()?.takeIf { id.isNotBlank() && it.quantity >= 0 }?.let { id to it }
         }.toMap()
     }
+    val healthById = remember(kits, items) {
+        analyzeGearInventory(GearSnapshot(items, kits)).kits.associateBy { it.kitId }
+    }
+    val attentionCount = kits.distinctBy { it.id }.count {
+        healthById[it.id]?.status != GearKitStatus.NO_RECORDED_ISSUES
+    }
     val filteredKits = kits.filter { kit ->
         val memberSearchText = kit.itemIds.mapNotNull { id -> items.firstOrNull { it.id == id } }
             .joinToString(" ") { "${it.name} ${it.category.label} ${it.brand.orEmpty()} ${it.model.orEmpty()}" }
-        (!customOnly || !kit.isBuiltIn) && (query.isBlank() || kit.name.contains(query.trim(), ignoreCase = true) || memberSearchText.contains(query.trim(), ignoreCase = true))
+        (!customOnly || !kit.isBuiltIn) &&
+            (!attentionOnly || healthById[kit.id]?.status != GearKitStatus.NO_RECORDED_ISSUES) &&
+            (query.isBlank() || kit.name.contains(query.trim(), ignoreCase = true) || memberSearchText.contains(query.trim(), ignoreCase = true))
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter)) {
-        Text("Комплекты собирают вещи вместе, не дублируя предметы.", modifier = Modifier.padding(top = 14.dp, bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(vertical = DikoraTokens.spaceSmall),
+            shape = DikoraTokens.cardRadius,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Готовность комплектов", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Без отмеченных проблем: ${healthById.values.count { it.hasNoKnownConditionIssues }} · Проверить: $attentionCount",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text("По записям инвентаря. Перед выездом проверь вещи вручную.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         DikoraSearchField(value = query, onValueChange = { query = it }, label = "Найти комплект", modifier = Modifier.padding(bottom = 7.dp))
-        FilterChip(selected = customOnly, onClick = { customOnly = !customOnly }, label = { Text(if (customOnly) "Мои комплекты" else "Все комплекты") })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = customOnly, onClick = { customOnly = !customOnly }, label = { Text("Мои комплекты") })
+            FilterChip(selected = attentionOnly, onClick = { attentionOnly = !attentionOnly }, label = { Text("Требуют проверки") })
+        }
         filteredKits.forEach { kit ->
             Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -615,14 +648,33 @@ private fun GearKitsPanel(
                             Icon(Icons.Rounded.Build, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.padding(start = 11.dp).weight(1f)) {
                                 Text(kit.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text("${kit.itemIds.size} предметов · ${if (kit.isBuiltIn) "встроенный" else "мой комплект"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                val memberIds = kit.itemIds.distinct()
-                                val memberNames = memberIds.mapNotNull { confirmedItems[it]?.name }
-                                val missing = memberIds.count { it !in confirmedItems }
-                                val zeroStock = memberIds.count { confirmedItems[it]?.quantity == 0 }
-                                if (missing > 0 || zeroStock > 0) {
-                                    Text("Недоступные записи: $missing · Нет в наличии: $zeroStock",
-                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                val health = healthById[kit.id]
+                                val memberNames = kit.itemIds.distinct().mapNotNull { confirmedItems[it]?.name }
+                                Text(if (kit.isBuiltIn) "Встроенный комплект" else "Мой комплект",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                when (health?.status) {
+                                    GearKitStatus.NO_RECORDED_ISSUES -> StatusBadge("Нет отмеченных проблем", StatusBadgeTone.ACTIVE)
+                                    GearKitStatus.NEEDS_ATTENTION -> StatusBadge("Требует проверки", StatusBadgeTone.WARNING)
+                                    GearKitStatus.EMPTY -> StatusBadge("Нет предметов", StatusBadgeTone.COMPLETED)
+                                    null -> StatusBadge("Данные требуют проверки", StatusBadgeTone.WARNING)
+                                }
+                                if (health != null && health.totalReferences > 0) {
+                                    Text("Позиций без отмеченных проблем: ${health.knownIssueFreeReferences} из ${health.totalReferences}",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    LinearProgressIndicator(
+                                        progress = { health.knownIssueFreeReferences.toFloat() / health.totalReferences },
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                    )
+                                    val issues = listOf(
+                                        "Запись недоступна" to health.missingItemIds.size,
+                                        "Нет в наличии" to health.outOfStockItemIds.size,
+                                        "Ремонт" to health.repairItemIds.size,
+                                        "Износ" to health.wornItemIds.size
+                                    ).filter { it.second > 0 }
+                                    if (issues.isNotEmpty()) Text(
+                                        issues.joinToString(" · ") { (label, count) -> "$label: $count" },
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 if (memberNames.isNotEmpty()) Text(memberNames.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
@@ -651,6 +703,7 @@ private fun GearKitsPanel(
                 DikoraSecondaryButton(onClick = {
                     query = ""
                     customOnly = false
+                    attentionOnly = false
                 }) { Text("Сбросить поиск и фильтры") }
             }
         }
@@ -669,9 +722,13 @@ private fun GearItemCard(item: GearItem, repository: GearRepository, favorite: B
         Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
             GearPhotoThumb(item.photoFileName?.let { runCatching { repository.photoFile(it) }.getOrNull() }, Modifier.size(76.dp))
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${item.category.label} · ${item.direction.label}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${item.condition.label} · ${item.quantity} шт.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    if (item.quantity == 0) "Нет в наличии · ${item.condition.label}" else "В наличии: ${item.quantity} · ${item.condition.label}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (item.quantity == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 val brandModel = listOfNotNull(item.brand, item.model).joinToString(" · ")
                 if (brandModel.isNotBlank()) Text(brandModel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -1064,6 +1121,7 @@ private fun GearKitEditorDialog(
 ) {
     var name by rememberSaveable(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var selectedItemIds by rememberSaveable(initial?.id, stateSaver = listSaver<Set<String>, String>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf(initial?.itemIds?.toSet().orEmpty()) }
+    val missingSelectedIds = selectedItemIds - items.mapTo(hashSetOf()) { it.id }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Новый комплект" else "${initial.name}", fontWeight = FontWeight.Bold) },
@@ -1075,6 +1133,14 @@ private fun GearKitEditorDialog(
                     Text("Встроенный комплект. Предметы можно свободно добавлять и убирать.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(8.dp))
+                Text("Выбрано позиций: ${selectedItemIds.size}", style = MaterialTheme.typography.titleSmall)
+                if (missingSelectedIds.isNotEmpty()) {
+                    Text("Недоступные записи: ${missingSelectedIds.size}. Проверь их перед сохранением.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { selectedItemIds = selectedItemIds - missingSelectedIds }) {
+                        Text("Убрать недоступные ссылки из комплекта")
+                    }
+                }
                 if (items.isEmpty()) {
                     Text("Сначала добавь предметы в общий инвентарь.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else items.forEach { item ->
@@ -1084,7 +1150,10 @@ private fun GearKitEditorDialog(
                         })
                         Column {
                             Text(item.name, style = MaterialTheme.typography.bodyMedium)
-                            Text(item.category.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                listOf(item.category.label, if (item.quantity == 0) "Нет в наличии" else "В наличии: ${item.quantity}").joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -1092,7 +1161,7 @@ private fun GearKitEditorDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = initial?.isBuiltIn == true || name.isNotBlank(),
+                enabled = (initial?.isBuiltIn == true || name.isNotBlank()) && missingSelectedIds.isEmpty(),
                 onClick = { onSave(GearKitDraft(initial?.id, if (initial?.isBuiltIn == true) initial.name else name, selectedItemIds)) }
             ) { Text("Сохранить") }
         },

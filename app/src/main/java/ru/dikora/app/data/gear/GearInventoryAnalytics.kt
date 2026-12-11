@@ -8,9 +8,17 @@ data class GearKitHealth(
     val wornItemIds: Set<String>,
     val outOfStockItemIds: Set<String> = emptySet()
 ) {
-    val hasNoKnownConditionIssues: Boolean get() =
-        totalReferences > 0 && missingItemIds.isEmpty() && repairItemIds.isEmpty() && wornItemIds.isEmpty() && outOfStockItemIds.isEmpty()
+    val attentionItemIds: Set<String> get() = missingItemIds + repairItemIds + wornItemIds + outOfStockItemIds
+    val knownIssueFreeReferences: Int get() = totalReferences - attentionItemIds.size
+    val status: GearKitStatus get() = when {
+        totalReferences == 0 -> GearKitStatus.EMPTY
+        attentionItemIds.isNotEmpty() -> GearKitStatus.NEEDS_ATTENTION
+        else -> GearKitStatus.NO_RECORDED_ISSUES
+    }
+    val hasNoKnownConditionIssues: Boolean get() = status == GearKitStatus.NO_RECORDED_ISSUES
 }
+
+enum class GearKitStatus { EMPTY, NEEDS_ATTENTION, NO_RECORDED_ISSUES }
 
 data class GearInventoryAnalytics(
     val distinctItems: Int,
