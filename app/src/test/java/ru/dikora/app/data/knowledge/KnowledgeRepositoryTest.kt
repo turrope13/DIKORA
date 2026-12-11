@@ -367,6 +367,67 @@ class KnowledgeRepositoryTest {
         assertEquals(listOf("a", "b"), order.sorted(KnowledgeCatalog(2, listOf(a, b))).map { it.id })
     }
 
+    @Test
+    fun malformedPersonalSuccessNeverSilentlySelectsOneDuplicate() {
+        val rows = listOf(KnowledgePersonalRecord("fish-perch-eu", note = "First"),
+            KnowledgePersonalRecord("fish-perch-eu", note = "Second"))
+        val personal = object : KnowledgePersonalStorage {
+            override fun load() = KnowledgePersonalLoadResult.Success(rows)
+            override fun update(transform: (List<KnowledgePersonalRecord>) -> List<KnowledgePersonalRecord>) =
+                KnowledgeWriteResult.Failure("Test write refused")
+        }
+        val repo = KnowledgeRepository(SharedPreferencesKnowledgeCatalogStorage(context), personal,
+            KnowledgeCatalogProvider { Result.success(catalog) })
+        val result = repo.load() as KnowledgeLoadResult.Success
+        assertTrue(result.personalWarning != null)
+        assertTrue(result.personalRecords.isEmpty())
+        assertEquals("", result.entries.single { it.article.id == "fish-perch-eu" }.personal.note)
+        assertTrue(repo.loadPersonalRecords().isFailure)
+        assertTrue(repo.loadPersonalRecord("fish-perch-eu").isFailure)
+        assertEquals("Окунь", repo.openArticle("fish-perch-eu").getOrThrow().article.title)
+        assertEquals(listOf("First", "Second"), rows.map { it.note })
+    }
+
+    @Test
+    fun unrelatedMalformedPersonalRecordCannotBeRetainedByMutation() {
+        val rows = listOf(KnowledgePersonalRecord("retired", lastViewedAt = 0L))
+        var persisted = rows
+        val personal = object : KnowledgePersonalStorage {
+            override fun load() = KnowledgePersonalLoadResult.Success(persisted)
+            override fun update(transform: (List<KnowledgePersonalRecord>) -> List<KnowledgePersonalRecord>): KnowledgeWriteResult =
+                try {
+                    persisted = transform(persisted)
+                    KnowledgeWriteResult.Updated
+                } catch (error: IllegalArgumentException) {
+                    KnowledgeWriteResult.Failure(error.message.orEmpty())
+                }
+        }
+        val repo = KnowledgeRepository(SharedPreferencesKnowledgeCatalogStorage(context), personal,
+            KnowledgeCatalogProvider { Result.success(catalog) })
+        assertTrue(repo.setFavorite("fish-perch-eu", true).isFailure)
+        assertEquals(rows, persisted)
+    }
+
+    @Test
+    fun ambiguousCatalogIdentityCannotOpenOrModifyPersonalRecords() {
+        val first = catalog.articles.first()
+        val damaged = catalog.copy(articles = listOf(first, first.copy(title = "Other")))
+        val stored = object : KnowledgeCatalogStorage {
+            override fun load() = KnowledgeCatalogLoadResult.Success(damaged)
+            override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult = error("Must not write")
+        }
+        val personal = object : KnowledgePersonalStorage {
+            override fun load() = KnowledgePersonalLoadResult.Success(emptyList())
+            override fun update(transform: (List<KnowledgePersonalRecord>) -> List<KnowledgePersonalRecord>): KnowledgeWriteResult =
+                error("Must not update ambiguous article")
+        }
+        val repo = KnowledgeRepository(stored, personal, KnowledgeCatalogProvider { Result.success(catalog) })
+        assertTrue(repo.load() is KnowledgeLoadResult.Failure)
+        assertTrue(repo.openArticle(first.id).isFailure)
+        assertTrue(repo.saveNote(first.id, "note").isFailure)
+        assertTrue(repo.openArticle(" ").isFailure)
+    }
+
     private fun newRepository(seed: KnowledgeCatalog) = KnowledgeRepository(
         catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
         personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
