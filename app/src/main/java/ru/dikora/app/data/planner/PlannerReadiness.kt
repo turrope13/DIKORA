@@ -50,9 +50,10 @@ fun assessPlannerReadiness(
     val selected = states.filter { (key, state) -> key.planId == plan.id && state.isSelected }
         .keys.map { it.gearItemId }.toSet()
     val gear = expectedGearIds + selected
-    val missing = gear - availableGearIds
+    val resolvedAvailable = availableGearIds.filterTo(hashSetOf()) { it.isNotBlank() }
+    val missing = gear - resolvedAvailable
     val packed = gear.count { id ->
-        id in availableGearIds && states[PlannerGearPreparationKey(plan.id, id)]?.isPacked == true
+        id in resolvedAvailable && states[PlannerGearPreparationKey(plan.id, id)]?.isPacked == true
     }
     return PlannerReadiness(
         tasks.count { it.isCompleted }, tasks.size,

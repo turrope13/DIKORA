@@ -11,8 +11,7 @@ data class KnowledgeIntegrityReport(
 
 fun inspectKnowledgeIntegrity(context: Context): Result<KnowledgeIntegrityReport> = runCatching {
     val stored = SharedPreferencesKnowledgeCatalogStorage(context).load()
-    val existing = (stored as? KnowledgeCatalogLoadResult.Success)?.catalog
-    val catalog = existing ?: AssetKnowledgeCatalogProvider(context).load().getOrThrow()
+    val (catalog, fromBundle) = resolveIntegrityCatalog(stored, AssetKnowledgeCatalogProvider(context))
     val ids = catalog.articles.mapTo(hashSetOf()) { it.id }
     val personal = SharedPreferencesKnowledgePersonalStorage(context).load()
     val collections = KnowledgeCollectionRepository(SharedPreferencesKnowledgeCollectionStorage(context)).getAllCollections()
@@ -23,6 +22,14 @@ fun inspectKnowledgeIntegrity(context: Context): Result<KnowledgeIntegrityReport
             is CollectionOperationResult.Success -> collections.value.sumOf { collection -> collection.articleIds.count { it !in ids }.toLong() }
             else -> null
         },
-        existing == null
+        fromBundle
     )
+}
+
+/** An absent catalog may use bundled data; an unreadable catalog must stay visibly unavailable. */
+internal fun resolveIntegrityCatalog(stored: KnowledgeCatalogLoadResult,
+    bundle: KnowledgeCatalogProvider): Pair<KnowledgeCatalog, Boolean> = when (stored) {
+    is KnowledgeCatalogLoadResult.Success -> stored.catalog?.let { it to false }
+        ?: (bundle.load().getOrThrow() to true)
+    is KnowledgeCatalogLoadResult.Failure -> throw IllegalStateException(stored.message)
 }
