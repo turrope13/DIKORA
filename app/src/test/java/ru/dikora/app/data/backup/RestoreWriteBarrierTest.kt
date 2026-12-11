@@ -34,6 +34,51 @@ class RestoreWriteBarrierTest {
         requireNotNull(barrier.tryWriter()).close()
     }
 
+    @Test fun staleExclusiveLeaseNeverRegainsProofAfterReacquisition() {
+        val barrier = RestoreWriteBarrier()
+        val first = requireNotNull(barrier.tryExclusive())
+        assertTrue(first.isHeld())
+        first.close()
+        assertFalse(first.isHeld())
+        requireNotNull(barrier.tryExclusive()).use { second ->
+            assertTrue(second.isHeld())
+            assertFalse(first.isHeld())
+            first.close()
+            assertTrue(second.isHeld())
+            assertNull(barrier.tryWriter())
+        }
+        assertFalse(first.isHeld())
+        assertFalse(barrier.state().exclusive)
+    }
+
+    @Test fun leaseProofObservesReleaseAcrossThreads() {
+        val barrier = RestoreWriteBarrier()
+        val lease = requireNotNull(barrier.tryExclusive())
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            assertTrue(executor.submit<Boolean> { lease.isHeld() }.get(5, TimeUnit.SECONDS))
+            executor.submit { lease.close() }.get(5, TimeUnit.SECONDS)
+            assertFalse(lease.isHeld())
+            requireNotNull(barrier.tryWriter()).close()
+        } finally {
+            lease.close()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun exceptionReleasesSpecificExclusiveLease() {
+        val barrier = RestoreWriteBarrier()
+        val lease = requireNotNull(barrier.tryExclusive())
+        assertThrows(IllegalStateException::class.java) {
+            lease.use { error("simulated restore failure") }
+        }
+        assertFalse(lease.isHeld())
+        requireNotNull(barrier.tryExclusive()).use { next ->
+            assertTrue(next.isHeld())
+            assertFalse(lease.isHeld())
+        }
+    }
+
     @Test fun exceptionReleasesWriterLease() {
         val barrier = RestoreWriteBarrier()
         assertTrue(runCatching {

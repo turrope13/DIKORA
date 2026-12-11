@@ -2,6 +2,9 @@ package ru.dikora.app.data.backup
 
 import java.util.UUID
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -148,6 +151,65 @@ class RestoreTransactionCoordinatorTest {
         assertTrue(RestoreTransactionCoordinator(reopened).execute(session) is RestoreExecutionOutcome.Terminal)
         assertEquals(RestoreJournalPhase.ABORTED, reopened.read()?.state)
         assertTrue(session.writes.isEmpty())
+    }
+
+    @Test fun concurrentCoordinatorCannotRollbackAnActiveApplication() {
+        val journal = RestoreOperationJournal(folder.root)
+        val record = journal.begin()
+        val primary = FakeSession(record.id, journal)
+        val competing = FakeSession(record.id, journal)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val session = object : RestoreExecutionSession by primary {
+            override fun applyCheckpoint(role: RestoreCheckpointRole) {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                primary.applyCheckpoint(role)
+            }
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val task = executor.submit<RestoreExecutionOutcome> {
+                RestoreTransactionCoordinator(journal).execute(session, recoverInterrupted = false)
+            }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertEquals(RestoreJournalPhase.APPLYING, journal.read()?.state)
+            assertTrue(RestoreTransactionCoordinator(journal).execute(competing) is RestoreExecutionOutcome.Blocked)
+            assertTrue(competing.writes.isEmpty())
+            release.countDown()
+            assertTrue(task.get(5, TimeUnit.SECONDS) is RestoreExecutionOutcome.Terminal)
+            assertEquals(RestoreJournalPhase.COMMITTED, journal.read()?.state)
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun reentrantExecutionCannotMutateDuringVerification() {
+        val journal = RestoreOperationJournal(folder.root)
+        val record = journal.begin()
+        val primary = FakeSession(record.id, journal)
+        val competing = FakeSession(record.id, journal)
+        val session = object : RestoreExecutionSession by primary {
+            override fun verifyCheckpoint(role: RestoreCheckpointRole): RestoreCheckpointVerification {
+                assertTrue(RestoreTransactionCoordinator(journal).execute(competing) is RestoreExecutionOutcome.Blocked)
+                return primary.verifyCheckpoint(role)
+            }
+        }
+        assertTrue(RestoreTransactionCoordinator(journal).execute(session, recoverInterrupted = false) is RestoreExecutionOutcome.Terminal)
+        assertTrue(competing.writes.isEmpty())
+        assertEquals(listOf(RestoreCheckpointRole.CANDIDATE), primary.writes)
+    }
+
+    @Test fun cancellationReleasesAdmissionForAnotherOperation() {
+        val journal = RestoreOperationJournal(folder.root)
+        val cancelled = FakeSession(journal.begin().id, journal).apply { cancelCandidate = true }
+        assertThrows(CancellationException::class.java) {
+            RestoreTransactionCoordinator(journal).execute(cancelled, recoverInterrupted = false)
+        }
+        val resumed = FakeSession(cancelled.operationId, journal)
+        assertTrue(RestoreTransactionCoordinator(journal).execute(resumed) is RestoreExecutionOutcome.Terminal)
+        assertEquals(RestoreJournalPhase.ROLLED_BACK, journal.read()?.state)
     }
 
     @Test fun missingIsolationOrMismatchedOperationNeverWrites() {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -55,16 +56,15 @@ import ru.dikora.app.data.search.GlobalSearchCoordinator
 import ru.dikora.app.data.search.GlobalSearchLoad
 import ru.dikora.app.data.search.GlobalSearchModule
 import ru.dikora.app.data.search.GlobalSearchResult
+import ru.dikora.app.data.search.searchFacetChoices
+import ru.dikora.app.data.search.searchVisibleDiagnostics
+import ru.dikora.app.data.search.searchResultsLimited
 import ru.dikora.app.ui.theme.DikoraClickableCard
 import ru.dikora.app.ui.theme.DikoraModuleHeader
 import ru.dikora.app.ui.theme.DikoraTokens
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-
-private enum class SearchPeriod(val label: String) {
-    ANY("Любой период"), LAST_30_DAYS("30 дней"), CURRENT_YEAR("Этот год")
-}
 
 @Composable
 fun GlobalSearchScreen(
@@ -80,14 +80,16 @@ fun GlobalSearchScreen(
     var loading by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var lastAttemptedRetry by remember { mutableIntStateOf(0) }
-    var moduleFilter by remember { mutableStateOf(GlobalSearchModule.ALL) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var recentOnly by remember { mutableStateOf(false) }
-    var period by remember { mutableStateOf(SearchPeriod.ANY) }
-    var categoryFilter by remember { mutableStateOf<String?>(null) }
-    var statusFilter by remember { mutableStateOf<String?>(null) }
-    var photosOnly by remember { mutableStateOf(false) }
-    var linkedOnly by remember { mutableStateOf(false) }
+    val filters = rememberGlobalSearchFilters()
+    var moduleFilter by filters.module
+    var favoritesOnly by filters.favorites
+    var recentOnly by filters.recent
+    var period by filters.period
+    var categoryFilter by filters.category
+    var statusFilter by filters.status
+    var photosOnly by filters.photos
+    var linkedOnly by filters.linked
+    val resultsListState = rememberLazyListState()
 
     LaunchedEffect(query, retry) {
         val normalized = query.trim()
@@ -120,6 +122,7 @@ fun GlobalSearchScreen(
     val currentLoad = load.takeIf { loadedQuery == query.trim() }
     val moduleResults = currentLoad?.results.orEmpty().filter { moduleFilter == GlobalSearchModule.ALL || it.module == moduleFilter }
     val now = System.currentTimeMillis()
+    val yearStart = if (period == SearchPeriod.CURRENT_YEAR) currentYearStartMillis() else Long.MIN_VALUE
     val filteredResults = moduleResults.filter { result ->
         (!favoritesOnly || result.isFavorite == true) &&
             (moduleFilter != GlobalSearchModule.COMMUNITY || !photosOnly || result.hasPhotos == true) &&
@@ -128,20 +131,23 @@ fun GlobalSearchScreen(
             when (period) {
                 SearchPeriod.ANY -> true
                 SearchPeriod.LAST_30_DAYS -> result.timestamp?.let { it in (now - THIRTY_DAYS_MILLIS)..now } == true
-                SearchPeriod.CURRENT_YEAR -> result.timestamp?.let { it in currentYearStartMillis()..now } == true
+                SearchPeriod.CURRENT_YEAR -> result.timestamp?.let { it in yearStart..now } == true
             } &&
             (categoryFilter == null || result.category == categoryFilter) &&
             (statusFilter == null || result.status == statusFilter)
     }
-    val dynamicCategories = moduleResults.mapNotNull(GlobalSearchResult::category).distinct().take(MAX_TYPE_CHIPS)
-    val dynamicStatuses = moduleResults.mapNotNull(GlobalSearchResult::status).distinct().take(MAX_TYPE_CHIPS)
+    val dynamicCategories = searchFacetChoices(moduleResults.mapNotNull(GlobalSearchResult::category), categoryFilter, MAX_TYPE_CHIPS)
+    val dynamicStatuses = searchFacetChoices(moduleResults.mapNotNull(GlobalSearchResult::status), statusFilter, MAX_TYPE_CHIPS)
+    val hasFilters = moduleFilter != GlobalSearchModule.ALL || favoritesOnly || recentOnly ||
+        period != SearchPeriod.ANY || categoryFilter != null || statusFilter != null || photosOnly || linkedOnly
+    val resultsLimited = searchResultsLimited(currentLoad?.limitedModules.orEmpty(), moduleFilter)
     val grouped = filteredResults.groupBy(GlobalSearchResult::module)
     val orderedGroups = grouped.entries.sortedWith(
         compareBy<Map.Entry<GlobalSearchModule, List<GlobalSearchResult>>> { it.value.minOfOrNull(GlobalSearchResult::relevance) ?: Int.MAX_VALUE }
             .thenByDescending { entry -> entry.value.maxOfOrNull { it.timestamp ?: Long.MIN_VALUE } ?: Long.MIN_VALUE }
     )
-    val visibleErrors = currentLoad?.errors.orEmpty().filterKeys { moduleFilter == GlobalSearchModule.ALL || it == moduleFilter }
-    val visibleWarnings = currentLoad?.warnings.orEmpty().filterKeys { moduleFilter == GlobalSearchModule.ALL || it == moduleFilter }
+    val visibleErrors = searchVisibleDiagnostics(currentLoad?.errors.orEmpty(), moduleFilter)
+    val visibleWarnings = searchVisibleDiagnostics(currentLoad?.warnings.orEmpty(), moduleFilter)
     val failedModuleCount = currentLoad?.errors?.keys?.count { it != GlobalSearchModule.ALL } ?: 0
     val anySearchSourceWorked = GlobalSearchModule.ALL !in currentLoad?.errors.orEmpty() && failedModuleCount < SEARCHABLE_MODULE_COUNT
 
@@ -168,7 +174,15 @@ fun GlobalSearchScreen(
         )
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlobalSearchModule.entries.forEach { module ->
-                FilterChip(selected = moduleFilter == module, onClick = { moduleFilter = module }, label = { Text(module.label) })
+                FilterChip(selected = moduleFilter == module, onClick = {
+                    if (moduleFilter != module) {
+                        moduleFilter = module
+                        categoryFilter = null
+                        statusFilter = null
+                        photosOnly = false
+                        linkedOnly = false
+                    }
+                }, label = { Text(module.label) })
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -178,7 +192,7 @@ fun GlobalSearchScreen(
                 FilterChip(selected = period == option, onClick = { period = option }, label = { Text(option.label) })
             }
         }
-        if (dynamicCategories.size > 1 || moduleFilter == GlobalSearchModule.COMMUNITY) {
+        if (dynamicCategories.size > 1 || categoryFilter != null || moduleFilter == GlobalSearchModule.COMMUNITY) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Тип:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FilterChip(selected = categoryFilter == null, onClick = { categoryFilter = null }, label = { Text("Любой") })
@@ -187,7 +201,7 @@ fun GlobalSearchScreen(
                 }
             }
         }
-        if (dynamicStatuses.size > 1 || moduleFilter == GlobalSearchModule.COMMUNITY) {
+        if (dynamicStatuses.size > 1 || statusFilter != null || moduleFilter == GlobalSearchModule.COMMUNITY) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Статус:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FilterChip(selected = statusFilter == null, onClick = { statusFilter = null }, label = { Text("Любой") })
@@ -203,10 +217,23 @@ fun GlobalSearchScreen(
             }
         }
 
+        if (hasFilters) {
+            TextButton(onClick = {
+                moduleFilter = GlobalSearchModule.ALL
+                favoritesOnly = false
+                recentOnly = false
+                period = SearchPeriod.ANY
+                categoryFilter = null
+                statusFilter = null
+                photosOnly = false
+                linkedOnly = false
+            }, modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter)) { Text("Сбросить фильтры") }
+        }
+
         when {
             query.isBlank() -> SearchMessage("Введите запрос", "Поиск выполняется только по сохранённым данным на этом устройстве.")
             loading && currentLoad == null -> SearchMessage("Ищем…", "Проверяем подключённые локальные модули.")
-            currentLoad == null -> SearchMessage("Поиск недоступен", "Повторите запрос.")
+            currentLoad == null -> SearchMessage("Ищем…", "Подготавливаем результаты нового запроса.")
             else -> {
                 if (visibleErrors.isNotEmpty() || visibleWarnings.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -221,11 +248,12 @@ fun GlobalSearchScreen(
                 }
                 when {
                     filteredResults.isNotEmpty() -> LazyColumn(
+                        state = resultsListState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = DikoraTokens.pageGutter, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
                     ) {
-                        if (currentLoad.limitedModules.any { moduleFilter == GlobalSearchModule.ALL || moduleFilter == it }) {
+                        if (resultsLimited) {
                             item(key = "result-limit-note") {
                                 Text("Показаны первые 40 совпадений на модуль; уточните запрос, чтобы сузить выдачу.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -241,6 +269,7 @@ fun GlobalSearchScreen(
                     }
                     currentLoad.errors.isNotEmpty() && !anySearchSourceWorked -> SearchMessage("Источники недоступны", "Не удалось прочитать локальные данные. Проверьте сообщения выше и повторите поиск.")
                     visibleErrors.isNotEmpty() && filteredResults.isEmpty() -> SearchMessage("Модуль недоступен", "Не удалось прочитать выбранный модуль. Повторите поиск.")
+                    resultsLimited -> SearchMessage("Нет совпадений среди показанных результатов", "Выдача ограничена первыми 40 совпадениями на модуль. Уточните запрос или сбросьте фильтры: другие записи могут существовать.")
                     else -> SearchMessage("Совпадений нет", "Попробуйте изменить запрос или фильтры. Совпадения ищутся буквально, без приблизительных догадок.")
                 }
             }

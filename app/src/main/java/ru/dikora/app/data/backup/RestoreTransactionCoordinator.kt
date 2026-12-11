@@ -2,6 +2,7 @@ package ru.dikora.app.data.backup
 
 import java.util.UUID
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Experimental adapter contract. No production implementation exists.
@@ -24,6 +25,18 @@ internal sealed interface RestoreExecutionOutcome {
 /** Experimental synchronous coordinator. Run on a worker thread with an isolated session. */
 internal class RestoreTransactionCoordinator(private val journal: RestoreOperationJournal) {
     fun execute(session: RestoreExecutionSession, recoverInterrupted: Boolean = true): RestoreExecutionOutcome {
+        // Reject concurrent and reentrant calls even across coordinator instances.
+        // This is supplementary to the caller's exclusive store isolation.
+        if (!executing.compareAndSet(false, true))
+            return RestoreExecutionOutcome.Blocked("Another restore execution is active")
+        try {
+            return executeAdmitted(session, recoverInterrupted)
+        } finally {
+            executing.set(false)
+        }
+    }
+
+    private fun executeAdmitted(session: RestoreExecutionSession, recoverInterrupted: Boolean): RestoreExecutionOutcome {
         var enteredApplying = false
         try {
             repeat(8) {
@@ -65,7 +78,8 @@ internal class RestoreTransactionCoordinator(private val journal: RestoreOperati
                 if (!session.isolationStillHeld() || journal.read() != record)
                     return RestoreExecutionOutcome.Blocked("Operation changed before transition")
                 val persisted = journal.transition(record, next)
-                if (journal.read() != persisted) return RestoreExecutionOutcome.Blocked("Transition not confirmed")
+                if (!session.isolationStillHeld() || journal.read() != persisted)
+                    return RestoreExecutionOutcome.Blocked("Transition or isolation not confirmed")
                 if (next == RestoreJournalPhase.APPLYING) enteredApplying = true
                 if (next.isTerminal) return RestoreExecutionOutcome.Terminal(persisted)
                 // Never loop on a failed rollback in the same attempt.
@@ -79,6 +93,10 @@ internal class RestoreTransactionCoordinator(private val journal: RestoreOperati
             // An uncertain journal or adapter failure is not permission to continue.
             return RestoreExecutionOutcome.Blocked("Restore operation could not be confirmed")
         }
+    }
+
+    private companion object {
+        val executing = AtomicBoolean(false)
     }
 
     private fun evidence(

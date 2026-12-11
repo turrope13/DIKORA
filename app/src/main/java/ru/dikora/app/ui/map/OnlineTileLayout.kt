@@ -38,3 +38,31 @@ internal fun visibleOnlineTiles(
         }
     }
 }
+
+internal const val MAX_VISIBLE_ONLINE_TILES = 96
+
+internal data class VisibleTileSelection(val keys: List<OnlineTileCoordinates>, val limited: Boolean)
+
+/** Deduplicate wrapped tiles before ranking; retain the nearest displayed copy. */
+internal fun selectVisibleOnlineTiles(
+    tiles: List<VisibleOnlineTile>,
+    width: Int,
+    height: Int,
+    limit: Int = MAX_VISIBLE_ONLINE_TILES
+): VisibleTileSelection {
+    require(limit in 1..MAX_VISIBLE_ONLINE_TILES)
+    if (width <= 0 || height <= 0) return VisibleTileSelection(emptyList(), false)
+    val distances = HashMap<OnlineTileCoordinates, Double>()
+    for (visible in tiles) {
+        val dx = visible.left + 128.0 - width / 2.0
+        val dy = visible.top + 128.0 - height / 2.0
+        val distance = dx * dx + dy * dy
+        val previous = distances[visible.tile]
+        if (previous == null || distance < previous) distances[visible.tile] = distance
+    }
+    val keys = distances.entries.sortedWith(
+        compareBy<Map.Entry<OnlineTileCoordinates, Double>> { it.value }
+            .thenBy { it.key.zoom }.thenBy { it.key.y }.thenBy { it.key.x }
+    ).take(limit).map { it.key }
+    return VisibleTileSelection(keys, distances.size > limit)
+}
