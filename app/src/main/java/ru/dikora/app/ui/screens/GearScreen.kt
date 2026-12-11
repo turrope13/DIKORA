@@ -173,6 +173,7 @@ fun GearScreen(
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var recentlyAddedOnly by rememberSaveable { mutableStateOf(false) }
     var groupByCategory by rememberSaveable { mutableStateOf(false) }
+    var inventoryFiltersOpen by rememberSaveable { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(GearSort.NAME) }
     var showSortMenu by remember { mutableStateOf(false) }
     var mutationInProgress by remember { mutableStateOf(false) }
@@ -341,7 +342,14 @@ fun GearScreen(
                     label = "Название, бренд, модель, описание или заметки",
                     modifier = Modifier.padding(top = DikoraTokens.spaceSmall)
                 )
-                Spacer(Modifier.height(8.dp))
+                val filterCount = listOf(direction != null, category != null, conditionFilter != null, favoritesOnly, recentlyAddedOnly).count { it }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Найдено: ${visibleItems.size} из ${items.size}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    TextButton(onClick = { inventoryFiltersOpen = !inventoryFiltersOpen }) {
+                        Text((if (inventoryFiltersOpen) "Скрыть фильтры" else "Фильтры") + (if (filterCount > 0) " ($filterCount)" else ""))
+                    }
+                }
+                if (inventoryFiltersOpen) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     FilterChip(selected = direction == null, onClick = { direction = null }, label = { Text("Все направления") })
                     GearDirection.entries.forEach { option ->
@@ -368,6 +376,10 @@ fun GearScreen(
                     }
                     FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly; if (favoritesOnly) recentlyAddedOnly = false }, label = { Text("★ Избранное · ${favoriteIds.size}") })
                     FilterChip(selected = recentlyAddedOnly, onClick = { recentlyAddedOnly = !recentlyAddedOnly; if (recentlyAddedOnly) favoritesOnly = false }, label = { Text("Новые · ${items.count { it.createdAt >= recentThreshold }}") })
+                }
+                if (filterCount > 0) TextButton(onClick = {
+                    direction = null; category = null; conditionFilter = null; favoritesOnly = false; recentlyAddedOnly = false
+                }) { Text("Сбросить фильтры") }
                 }
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
@@ -598,7 +610,7 @@ private fun GearKitsPanel(
     onOpenRelatedPlans: (String) -> Unit,
     initialQuery: String = ""
 ) {
-    var query by remember(initialQuery) { mutableStateOf(initialQuery) }
+    var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
     var customOnly by rememberSaveable { mutableStateOf(false) }
     var attentionOnly by rememberSaveable { mutableStateOf(false) }
     var loadKitId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -640,6 +652,7 @@ private fun GearKitsPanel(
             FilterChip(selected = customOnly, onClick = { customOnly = !customOnly }, label = { Text("Мои комплекты") })
             FilterChip(selected = attentionOnly, onClick = { attentionOnly = !attentionOnly }, label = { Text("Требуют проверки") })
         }
+        Text("Найдено комплектов: ${filteredKits.size} из ${kits.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
         filteredKits.forEach { kit ->
             Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
