@@ -19,6 +19,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -387,7 +389,10 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
 
     override suspend fun copyIntoPrivateStorage(uri: Uri): StoredJournalPhoto = withRestoreWriter {
         withContext(Dispatchers.IO) {
+        val copyContext = currentCoroutineContext()
         synchronized(PHOTO_LOCK) {
+            copyContext.ensureActive()
+            check(!java.nio.file.Files.isSymbolicLink(directory.toPath())) { "Недопустимый каталог фотографий." }
             check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог для фотографий JOURNAL." }
 
             val initialUsableSpace = directory.usableSpace
@@ -407,20 +412,15 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                 var copiedBytes = 0L
                 input.use { source ->
                     FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(COPY_BUFFER_SIZE)
-                        while (true) {
-                            val count = source.read(buffer)
-                            if (count < 0) break
-                            copiedBytes += count
-                            if (copiedBytes > MAX_PHOTO_BYTES) {
-                                throw IOException("Фотография превышает допустимый размер 20 МБ.")
-                            }
-                            val currentUsable = directory.usableSpace
-                            if (currentUsable > 0 && currentUsable < MIN_FREE_SPACE_BYTES) {
-                                throw IOException("Память устройства почти заполнена. Запись фотографии остановлена для защиты базы данных.")
-                            }
-                            output.write(buffer, 0, count)
-                        }
+                        copiedBytes = copyJournalPhotoBytes(source, output, MAX_PHOTO_BYTES,
+                            checkCancellation = { copyContext.ensureActive() },
+                            beforeWrite = {
+                                val currentUsable = directory.usableSpace
+                                if (currentUsable > 0 && currentUsable < MIN_FREE_SPACE_BYTES) {
+                                    throw IOException("Память устройства почти заполнена. Запись фотографии остановлена для защиты базы данных.")
+                                }
+                            })
+
                         if (copiedBytes == 0L) {
                             throw IOException("Выбранный файл пуст.")
                         }
@@ -429,6 +429,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                     }
                 }
 
+                copyContext.ensureActive()
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(tempFile.absolutePath, options)
                 if (options.outWidth <= 0 || options.outHeight <= 0) {
@@ -472,6 +473,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                 val candidateTarget = File(directory, finalName)
                 targetFile = candidateTarget
 
+                copyContext.ensureActive()
                 finalizePhotoFile(tempFile, candidateTarget)
                 targetCreated = true
 
@@ -547,18 +549,7 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         return File(directory, localFileName)
     }
 
-    private fun isSafeFileName(name: String): Boolean {
-        if (name.isBlank()) return false
-        if (File(name).name != name) return false
-        if (name.contains('/') || name.contains('\\') || name.contains("..")) return false
-        if (name.endsWith(".tmp", ignoreCase = true) || name.endsWith(".finalizing", ignoreCase = true)) return false
-        val extension = name.substringAfterLast('.', "").lowercase()
-        if (extension !in ALLOWED_EXTENSIONS) return false
-        return runCatching {
-            val target = File(directory, name).canonicalFile
-            target.parentFile?.canonicalFile == directory.canonicalFile
-        }.getOrDefault(false)
-    }
+    private fun isSafeFileName(name: String): Boolean = isSafeJournalPhotoPath(directory, name)
 
     companion object {
         const val MAX_PHOTO_BYTES = 20L * 1024L * 1024L // 20 MB
@@ -567,7 +558,6 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
         private const val COPY_BUFFER_SIZE = 16 * 1024 // 16 KB
         private val PHOTO_LOCK = Any()
         private val TEMP_FILE_REGEX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.tmp$")
-        private val ALLOWED_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
         private val SUPPORTED_MIME_TYPES = mapOf(
             "image/jpeg" to "jpg",
             "image/jpg" to "jpg",
