@@ -255,7 +255,11 @@ internal fun PersonalControlCenterScreen(
             }, "Сохранённые локальные маршруты")
             if (saved != null) {
                 val stats = remember(saved) { ru.dikora.app.data.map.personalRouteStatistics(saved) }
-                CenterRow("Остановки", stats.stops.toString(), "Сумма остановок всех маршрутов")
+                CenterRow("Остановки", stats.stops.toString(), "Сумма остановок учтённых маршрутов")
+                CenterRow("Неполная геометрия", stats.incompleteRoutes.toString(), "Для этих маршрутов полное расстояние неизвестно")
+                if (stats.excludedRouteCount > 0) {
+                    CenterRow("Исключено записей", stats.excludedRouteCount.toString(), "Некорректные или неоднозначные маршруты не включены в статистику")
+                }
                 CenterRow("Маршруты с полной геометрией", stats.completeRoutes.toString(), "Расстояния по прямой, не фактически пройденный путь")
                 CenterRow("Запланировано по прямой", String.format(java.util.Locale.ROOT, "%.1f км", stats.plannedDirectMeters / 1000), "Только маршруты с полной геометрией")
                 Text("Личные отметки", modifier = Modifier.padding(14.dp), fontWeight = FontWeight.Bold)
