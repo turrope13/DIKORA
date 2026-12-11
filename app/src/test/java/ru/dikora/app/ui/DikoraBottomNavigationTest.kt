@@ -1,5 +1,11 @@
 package ru.dikora.app.ui
 
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -49,4 +55,29 @@ class DikoraBottomNavigationTest {
         compose.onNodeWithText("План").performClick()
         assertEquals(1, plannerOpens)
     }
+
+    @Test
+    fun compactNavigationKeepsAccessibleTabNamesAndSelection() {
+        var selected: AppTab? = null
+        compose.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply { screenWidthDp = 240 }
+            val density = Density(LocalDensity.current.density, fontScale = 2f)
+            CompositionLocalProvider(LocalConfiguration provides configuration, LocalDensity provides density) {
+                DikoraTheme(darkTheme = true) {
+                    DikoraBottomNavigation(
+                        selectedTab = AppTab.HOME,
+                        onSelectTab = { selected = it },
+                        onOpenKnowledge = {},
+                        knowledgeSelected = false,
+                        onOpenPlanner = {},
+                        aiSelected = false
+                    )
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Главная").assertIsSelected()
+        compose.onNodeWithContentDescription("Карта").performClick()
+        assertEquals(AppTab.PLACES, selected)
+    }
+
 }
