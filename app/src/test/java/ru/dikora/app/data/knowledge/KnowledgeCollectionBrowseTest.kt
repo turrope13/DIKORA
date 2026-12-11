@@ -51,6 +51,36 @@ class KnowledgeCollectionBrowseTest {
         assertNull(report.rows.last().entry)
     }
 
+    @Test fun conflictsRemainUnavailableAfterLaterIdenticalRows() {
+        val a = entry("a")
+        val b = entry("b")
+        val conflict = a.copy(personal = a.personal.copy(articleId = "wrong"))
+        val unrelated = (0..999).map { entry("unused-$it") }
+        val report = browseCollection(collection("a", "missing", "b"),
+            unrelated + listOf(a, conflict, a, b, b))
+        assertEquals(listOf(null, null, b), report.rows.map { it.entry })
+        assertEquals(1, report.available)
+        assertEquals(1, report.unopened)
+        assertEquals(3, report.attention)
+    }
+
+    @Test fun punctuationAndCanonicalUnicodeMatchWithoutChangingCounts() {
+        val a = entry("bird-jay", "Сойка").let {
+            it.copy(article = it.article.copy(scientificName = "Garrulus glandarius"))
+        }
+        val b = entry("b", "Окунь")
+        val rows = listOf(a, b)
+        val c = collection("b", "bird-jay")
+        assertEquals(listOf(1), browseCollection(c, rows, "сои\u0306ка").rows.map { it.index })
+        assertEquals(listOf(a), browseCollection(c, rows, "Garrulus—glandarius,").rows.map { it.entry })
+        assertEquals(listOf(a), browseCollection(c, rows, "bird jay").rows.map { it.entry })
+        val none = browseCollection(c, rows, "—...")
+        assertTrue(none.rows.isEmpty())
+        assertEquals(2, none.available)
+        assertEquals(2, none.unopened)
+        assertEquals(2, none.attention)
+    }
+
     @Test fun unopenedAndUnicodeSearchAreConsistent() {
         val rows = listOf(entry("a", "Ёрш речной"), entry("b", "Ёрш речной", viewed = 1L))
         val report = browseCollection(collection("a", "b"), rows, "ерш\u00a0речной", CollectionBrowseFilter.UNOPENED)
