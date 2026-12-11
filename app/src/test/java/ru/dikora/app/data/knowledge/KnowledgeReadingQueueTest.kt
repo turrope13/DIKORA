@@ -47,6 +47,25 @@ class KnowledgeReadingQueueTest {
         assertEquals(listOf(a), knowledgeReadingQueue(listOf(a, a), KnowledgeRegion.URALS).unopened)
     }
 
+    @Test fun totalsRemainAccurateWithLimitsAndRegionalFilters() {
+        val unopened = (1..35).map { entry("u$it") }
+        val revisit = (1..32).map { entry("r$it", viewed = it.toLong()) }
+        val excluded = entry("old", status = KnowledgeSourceStatus.OUTDATED)
+        val rows = unopened + revisit + excluded
+        val queue = knowledgeReadingQueue(rows, KnowledgeRegion.URALS, 5)
+        assertEquals(5, queue.unopened.size)
+        assertEquals(5, queue.revisit.size)
+        assertEquals(35, queue.unopenedTotal)
+        assertEquals(32, queue.revisitTotal)
+        assertEquals(1, queue.excludedCount)
+        val empty = knowledgeReadingQueue(rows, KnowledgeRegion.ALTAI)
+        assertEquals(0, empty.unopenedTotal)
+        assertEquals(0, empty.revisitTotal)
+        val zero = knowledgeReadingQueue(rows, limit = 0)
+        assertTrue(zero.unopened.isEmpty())
+        assertEquals(35, zero.unopenedTotal)
+    }
+
     @Test fun limitsAreDeterministic() {
         val rows = (1..35).map { entry(it.toString()) }
         assertEquals(30, knowledgeReadingQueue(rows).unopened.size)
