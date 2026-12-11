@@ -55,6 +55,33 @@ class RestoreCheckpointVerifierTest {
         assertArrayEquals(data, outside.readBytes())
     }
 
+    @Test fun earlierFileChangedDuringLaterHashIsRejected() {
+        val root = folder.newFolder("changed")
+        val bytes = byteArrayOf(1)
+        val first = File(root, "first.bin").apply { writeBytes(bytes) }
+        File(root, "second.bin").writeBytes(bytes)
+        var calls = 0
+        val result = verifyRestoreCheckpoint(root, listOf(manifest("first.bin", bytes),
+            manifest("second.bin", bytes)), 100) {
+            // Initial check, two directory entries, first file start/read/EOF, second start.
+            if (++calls == 7) first.appendBytes(byteArrayOf(2))
+        }
+        assertFalse(result.verified)
+        assertEquals(2L, first.length())
+    }
+
+    @Test fun unexpectedFileAddedDuringHashIsRejected() {
+        val root = folder.newFolder("added")
+        val bytes = byteArrayOf(1)
+        File(root, "data.bin").writeBytes(bytes)
+        var calls = 0
+        val result = verifyRestoreCheckpoint(root, listOf(manifest("data.bin", bytes)), 100) {
+            if (++calls == 5) File(root, "extra.bin").writeBytes(bytes)
+        }
+        assertFalse(result.verified)
+        assertTrue(File(root, "extra.bin").exists())
+    }
+
     @Test fun cancellationPropagates() {
         val root = folder.newFolder("cancel")
         val data = byteArrayOf(1)
