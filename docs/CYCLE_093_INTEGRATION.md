@@ -1,0 +1,3 @@
+# Cycle 093 — second integration gate
+
+Merged #83 after combined CI 48720841477 passed, preserving the separately merged AI draft fix. Confirmed no overlapping changed paths with that fix. Main is dfc8f0be73e3d7b55f09e35599195191d1926edb. Prepare a second combined branch using exact verified file blobs from #79 (release verification, CI 48719758081), #81 (Knowledge fallback, CI 48720265371), #82 (Home priorities, CI 48720510557). Compared every changed path against merge base and current main; no overlap or differing base blobs. Combined CI still required before merge. Automatic PR checks do not execute the manual release workflow. No APK, no paid services.

@@ -1,0 +1,3 @@
+# Cycle 087 — home action consistency
+
+Promotes approaching and missing safety deadlines into Home's first-priority action list, preserving known overdue actions when supplementary deadline counts are unknown. Treats repeated active outing IDs as ambiguous instead of collapsing them into an automatic resume target; the field-mode entry uses the same conservative review state. Three regression tests. No additional notification permissions, background location, storage migration or APK. Android CI and device UI checks pending. Home still uses local snapshots; this is not a guarantee of reminder delivery.

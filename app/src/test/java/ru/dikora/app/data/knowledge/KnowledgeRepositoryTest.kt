@@ -327,6 +327,46 @@ class KnowledgeRepositoryTest {
         assertEquals(1, reads)
     }
 
+    @Test
+    fun failedBundledUpgradeReportsOldRevisionAndPreservesPersonalData() {
+        val underlying = SharedPreferencesKnowledgeCatalogStorage(context)
+        assertEquals(KnowledgeWriteResult.Updated, underlying.replace(catalog))
+        repository.saveNote("fish-perch-eu", "Сохранённая заметка").getOrThrow()
+        val refusing = object : KnowledgeCatalogStorage {
+            override fun load() = underlying.load()
+            override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult =
+                KnowledgeWriteResult.Failure("Test write failure")
+        }
+        val newer = catalog.copy(revision = 2, articles = catalog.articles.map { it.copy(catalogRevision = 2) })
+        val repo = KnowledgeRepository(refusing, SharedPreferencesKnowledgePersonalStorage(context),
+            KnowledgeCatalogProvider { Result.success(newer) })
+        val report = repo.load() as KnowledgeLoadResult.Success
+        assertEquals(1, report.catalogRevision)
+        assertTrue(report.catalogWarning.orEmpty().contains("версии 2"))
+        assertEquals("Сохранённая заметка", report.entries.single { it.article.id == "fish-perch-eu" }.personal.note)
+        assertEquals(catalog, (underlying.load() as KnowledgeCatalogLoadResult.Success).catalog)
+    }
+
+    @Test
+    fun unreadableBundleWarnsWhenStoredCatalogRemainsReadable() {
+        val underlying = SharedPreferencesKnowledgeCatalogStorage(context)
+        assertEquals(KnowledgeWriteResult.Updated, underlying.replace(catalog))
+        val repo = KnowledgeRepository(underlying, SharedPreferencesKnowledgePersonalStorage(context),
+            KnowledgeCatalogProvider { Result.failure(IllegalStateException("Test bundle failure")) })
+        val report = repo.load() as KnowledgeLoadResult.Success
+        assertEquals(1, report.catalogRevision)
+        assertTrue(report.catalogWarning.orEmpty().contains("сохранённая версия 1"))
+    }
+
+    @Test
+    fun stableArticleOrderUsesIdForEquivalentRussianTitles() {
+        val a = catalog.articles.first().copy(id = "a", title = "Ёж")
+        val b = a.copy(id = "b", title = "Еж")
+        val order = KnowledgeArticleOrder()
+        assertEquals(listOf("a", "b"), order.sorted(KnowledgeCatalog(1, listOf(b, a))).map { it.id })
+        assertEquals(listOf("a", "b"), order.sorted(KnowledgeCatalog(2, listOf(a, b))).map { it.id })
+    }
+
     private fun newRepository(seed: KnowledgeCatalog) = KnowledgeRepository(
         catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
         personalStorage = SharedPreferencesKnowledgePersonalStorage(context),

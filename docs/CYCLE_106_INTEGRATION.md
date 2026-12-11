@@ -1,0 +1,3 @@
+# Cycle 106 — consolidated integration gate
+
+Combines individually green PRs #88, #93, #94, #95, #96, #97 and #98, all based on cf2021d0869052c76bee926d5f6274b3716776a6. CI evidence: 48724668878, 48723855286, 48724294601, 48725072314, 48725394075 and 48725393909, 48725815015, 48726288101. Preserves exact blob SHA and file mode for 48 non-overlapping paths. KnowledgeScreen.kt is the sole overlap; both patches independently reproduce their source files and applying them in either order yields identical content. Combined CI must pass before main is updated. #99 remains separate pending its CI. No APK, no paid dependencies, no production restore activation.

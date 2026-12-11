@@ -6,6 +6,10 @@ if (( $# != 1 )) || [[ ! -d "$1" ]]; then
     exit 2
 fi
 
+list=$(mktemp)
+trap 'rm -f -- "$list"' EXIT
+# Do not hide find errors in process substitution.
+find "$1" -type f -name '*.so' -print0 > "$list"
 status=0
 count=0
 while IFS= read -r -d '' library; do
@@ -20,7 +24,14 @@ while IFS= read -r -d '' library; do
         [[ "$kind" == LOAD ]] || continue
         (( loads += 1 ))
         alignment=${rest##* }
-        if (( alignment < 16384 || (address - offset) % 16384 != 0 )); then
+        if [[ ! "$alignment" =~ ^0x[0-9a-fA-F]+$ || ! "$offset" =~ ^0x[0-9a-fA-F]+$ ||
+              ! "$address" =~ ^0x[0-9a-fA-F]+$ ]]; then
+            echo "  Некорректные поля сегмента LOAD" >&2
+            status=1
+            continue
+        fi
+        if (( alignment < 16384 || (alignment & (alignment - 1)) != 0 ||
+              (address - offset) % alignment != 0 )); then
             echo "  Несовместимый сегмент LOAD: смещение $offset, адрес $address, выравнивание $alignment" >&2
             status=1
         fi
@@ -29,8 +40,10 @@ while IFS= read -r -d '' library; do
         echo "  Сегменты LOAD отсутствуют" >&2
         status=1
     fi
-    readelf --wide --dynamic "$library" | awk '/NEEDED/ { print "  " $NF }'
-done < <(find "$1" -type f -name '*.so' -print0)
+    if ! readelf --wide --dynamic "$library" | awk '/NEEDED/ { print "  " $NF }'; then
+        status=1
+    fi
+done < "$list"
 
 if (( count == 0 )); then
     echo "В каталоге нет библиотек .so" >&2

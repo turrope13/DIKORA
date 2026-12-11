@@ -1,0 +1,3 @@
+# Cycle 105 — Knowledge offline browsing consistency
+
+Separates catalog-declared offline availability from personal saved-list membership. Preparation shortcuts clear conflicting filters and apply the same available-offline scope as their memoized counts. The public filter remains available independently of personal storage health; personal saved filter retains its previous semantics. Archive and withdrawal handling preserved, catalog warning displays actual reported reason instead of a fixed corruption claim. Three regression tests. No new content, download, APK or paid service. Does not prove every asset decodes on Android or resolve device crash #9. CI pending. Main and tested integration #88 unchanged.
