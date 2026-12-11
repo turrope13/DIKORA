@@ -61,6 +61,20 @@ class GearInventoryAnalyticsTest {
     }
 
     @Test
+    fun zeroStockItemRemainsRecordedButKitIsNotIssueFree() {
+        val zero = item("zero", GearCondition.GOOD, 0)
+        val available = item("available", GearCondition.GOOD, 2)
+        val report = analyzeGearInventory(GearSnapshot(listOf(zero, available),
+            listOf(GearKit("k", "Комплект", listOf("zero", "available"), false))))
+        assertEquals(2, report.distinctItems)
+        assertEquals(2L, report.totalUnits)
+        val kit = report.kits.single()
+        assertTrue(kit.missingItemIds.isEmpty())
+        assertEquals(setOf("zero"), kit.outOfStockItemIds)
+        assertFalse(kit.hasNoKnownConditionIssues)
+    }
+
+    @Test
     fun emptyKitIsNotMarkedIssueFree() {
         val report = analyzeGearInventory(GearSnapshot(emptyList(), listOf(GearKit("k", "Пустой", emptyList(), false))))
         assertFalse(report.kits.single().hasNoKnownConditionIssues)
