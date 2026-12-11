@@ -34,6 +34,23 @@ class SafetyRepositoryTest {
     }
 
     @Test
+    fun duplicateChecklistGroupIsRejectedWithoutReplacingData() {
+        val storage = SharedPreferencesSafetyStorage(context)
+        val initial = (storage.load() as SafetyLoadResult.Success).snapshot
+        assertTrue(storage.update { it.copy(checklists = it.checklists + it.checklists.first()) } is SafetyWriteResult.Failure)
+        assertEquals(initial, (storage.load() as SafetyLoadResult.Success).snapshot)
+        val plan = repository.savePlan(SafetyPlanDraft(title = "Поход", type = SafetyTripType.HIKE)).getOrThrow()
+        val document = org.json.JSONObject(preferences.getString("safety_v1", "{}"))
+        val groups = document.getJSONArray("checklists")
+        groups.put(groups.getJSONObject(0))
+        val damaged = document.toString()
+        preferences.edit().putString("safety_v1", damaged).commit()
+        assertTrue(storage.load() is SafetyLoadResult.Failure)
+        assertTrue(repository.deletePlan(plan.id).isFailure)
+        assertEquals(damaged, preferences.getString("safety_v1", null))
+    }
+
+    @Test
     fun createsAndEditsPlanKeepingIdAndOptionalFieldsOptional() {
         val created = repository.savePlan(SafetyPlanDraft(title = "Выход к озеру", type = SafetyTripType.FISHING)).getOrThrow()
         assertTrue(created.place.isEmpty())

@@ -84,11 +84,14 @@ class WeatherPhotoStore(context: Context) {
 
     fun delete(name: String): Boolean = withRestoreDocumentWrite({ false }) {
         synchronized(PHOTO_LOCK) {
-        runCatching { file(name).delete() || !file(name).exists() }.getOrDefault(false)
+        runCatching {
+            val target = file(name)
+            !target.exists() || (target.isFile && target.delete())
+        }.getOrDefault(false)
     }
     }
 
-    private fun isSafeName(name: String): Boolean = name == File(name).name && !name.contains('/') && !name.contains('\\') && name.endsWith(".jpg")
+    private fun isSafeName(name: String): Boolean = ru.dikora.app.data.isSafeLocalPhotoName(name) && name.endsWith(".jpg")
 
     private companion object {
         val PHOTO_LOCK = Any()

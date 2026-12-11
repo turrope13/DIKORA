@@ -20,7 +20,7 @@ class WeatherRepository(
             val existing = snapshot.locations.singleOrNull { it.mapPlaceId == placeId }
             val row = (existing ?: WeatherLocation(name = name.trim(), mapPlaceId = placeId)).copy(
                 name = name.trim(), latitude = latitude, longitude = longitude,
-                lastUsedAt = maxOf(System.currentTimeMillis(), (existing?.lastUsedAt ?: 0L) + 1L)
+                lastUsedAt = nextWeatherVersion(existing?.lastUsedAt)
             )
             val forecasts = if (existing != null && !sameForecastLocation(existing, row)) {
                 snapshot.forecasts.filterNot { it.locationId == existing.id }
@@ -38,7 +38,7 @@ class WeatherRepository(
             val existing = snapshot.locations.firstOrNull { it.mapPlaceId == null && it.latitude == null && it.name.equals(clean, ignoreCase = true) }
             val row = (existing ?: WeatherLocation(name = clean)).copy(
                 name = clean,
-                lastUsedAt = maxOf(System.currentTimeMillis(), (existing?.lastUsedAt ?: 0L) + 1L)
+                lastUsedAt = nextWeatherVersion(existing?.lastUsedAt)
             )
             snapshot.copy(locations = (listOf(row) + snapshot.locations.filterNot { it.id == row.id }).sortedByDescending(WeatherLocation::lastUsedAt))
         }
@@ -52,7 +52,7 @@ class WeatherRepository(
         return storage.update { snapshot ->
             val existing = snapshot.locations.firstOrNull { it.mapPlaceId == null && it.latitude == lat && it.longitude == lon }
             val row = (existing ?: WeatherLocation(name = "Текущая точка", latitude = lat, longitude = lon)).copy(
-                lastUsedAt = maxOf(System.currentTimeMillis(), (existing?.lastUsedAt ?: 0L) + 1L)
+                lastUsedAt = nextWeatherVersion(existing?.lastUsedAt)
             )
             snapshot.copy(locations = (listOf(row) + snapshot.locations.filterNot { it.id == row.id }).sortedByDescending(WeatherLocation::lastUsedAt))
         }
@@ -123,7 +123,7 @@ class WeatherRepository(
 
     fun setObservationFavorite(id: String, favorite: Boolean): WeatherWriteResult = storage.update { snapshot ->
         require(snapshot.observations.count { it.id == id } == 1) { "Погодная запись не найдена или её ID неоднозначен." }
-        snapshot.copy(observations = snapshot.observations.map { if (it.id == id) it.copy(isFavorite = favorite, updatedAt = maxOf(System.currentTimeMillis(), it.updatedAt + 1L)) else it })
+        snapshot.copy(observations = snapshot.observations.map { if (it.id == id && it.isFavorite != favorite) it.copy(isFavorite = favorite, updatedAt = nextWeatherVersion(it.updatedAt)) else it })
     }
 
     fun copyPhoto(uri: Uri): Result<String> = runCatching { photoStore.copyFrom(uri) }
@@ -131,6 +131,11 @@ class WeatherRepository(
     fun discardPhoto(name: String): Boolean = synchronized(PHOTO_MUTATION_LOCK) {
         val snapshot = storage.load() as? WeatherLoadResult.Success ?: return@synchronized false
         if (snapshot.observations.any { it.photoFileName == name }) false else photoStore.delete(name)
+    }
+
+    private fun nextWeatherVersion(previous: Long?): Long {
+        require(previous != Long.MAX_VALUE) { "Версия погодной записи исчерпана." }
+        return maxOf(System.currentTimeMillis(), (previous ?: 0L) + 1L)
     }
 
     private companion object {
