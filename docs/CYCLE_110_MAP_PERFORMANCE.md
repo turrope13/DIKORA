@@ -1,0 +1,3 @@
+# Cycle 110 — online map memory and request discipline
+
+Deduplicates wrapped tile copies before nearest-center ranking and caps unique visible requests at 96 with explicit UI indication of limited coverage. Keeps set-based eviction, debounces new batches by 120 ms during viewport changes, checks cancellation before publishing decoded images, validates 256px/256KiB tile allocation, and reuses projected marker coordinates for drawing and hit testing without allocating a list per tap. Four pure regression tests. No prefetch, no new services, no APK. Existing network policy unchanged. Android CI, real-device memory/gesture measurements and visual acceptance pending; no measured performance claim.

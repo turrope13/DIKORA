@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
@@ -49,32 +52,50 @@ internal fun OnlineRasterSurface(
     }
     val latestCallback by rememberUpdatedState(onCenterChanged)
     val latestZoom by rememberUpdatedState(onZoomChanged)
-    val latestPoints by rememberUpdatedState(points)
     val latestSelection by rememberUpdatedState(onPlaceSelected)
     var size by remember { mutableStateOf(IntSize.Zero) }
     val tiles = remember(center, z, size) {
         visibleOnlineTiles(center, z, size.width.coerceAtMost(8192), size.height.coerceAtMost(8192))
     }
-    val keys = remember(tiles) { tiles.sortedBy { tile ->
-        val dx = tile.left + 128.0 - size.width / 2.0
-        val dy = tile.top + 128.0 - size.height / 2.0
-        dx * dx + dy * dy
-    }.map { it.tile }.distinct().take(96) }
+    val selection = remember(tiles, size) {
+        selectVisibleOnlineTiles(tiles, size.width, size.height)
+    }
+    val keys = selection.keys
+    val keySet = remember(keys) { keys.toSet() }
+    val projectedPoints = remember(points, z) {
+        points.map { point ->
+            point.placeId to OnlineMapProjection.project(point.coordinates.latitude, point.coordinates.longitude, z)
+        }
+    }
+    val latestProjectedPoints by rememberUpdatedState(projectedPoints)
     val images = remember { mutableStateMapOf<OnlineTileCoordinates, ImageBitmap>() }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     val latestError by rememberUpdatedState(onRendererError)
-    LaunchedEffect(keys.toSet(), retry) {
-        images.keys.toList().filterNot { it in keys }.forEach { images.remove(it) }
+    LaunchedEffect(keySet, retry) {
+        images.keys.toList().filterNot { it in keySet }.forEach { images.remove(it) }
         failed = false
-        val report = loadVisibleTiles(keys.filterNot(images::containsKey)) { tile ->
+        val missing = keys.filterNot(images::containsKey)
+        // Avoid starting new network batches during continuous tile-boundary changes.
+        if (missing.isNotEmpty()) delay(120)
+        val report = loadVisibleTiles(missing) { tile ->
             val bytes = client.load(tile)
             val bitmap = withContext(Dispatchers.Default) {
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                 require(options.outWidth == 256 && options.outHeight == 256) { "Неверные размеры тайла" }
-                requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)).asImageBitmap()
+                val decoded = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                    BitmapFactory.Options().apply {
+                        inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+                        inScaled = false
+                    }))
+                if (decoded.width != 256 || decoded.height != 256 || decoded.allocationByteCount > 256 * 256 * 4) {
+                    decoded.recycle()
+                    throw IllegalArgumentException("Недопустимый размер памяти тайла")
+                }
+                decoded.asImageBitmap()
             }
+            currentCoroutineContext().ensureActive()
             images[tile] = bitmap
         }
         failed = report.failed > 0
@@ -87,14 +108,19 @@ internal fun OnlineRasterSurface(
         Canvas(Modifier.fillMaxSize().pointerInput(z) {
             detectTapGestures { tap ->
                 val radius = 24.dp.toPx()
-                latestPoints.map { point ->
-                    val pixel = OnlineMapProjection.project(point.coordinates.latitude, point.coordinates.longitude, z)
+                var nearestId: String? = null
+                var nearestDistance = (radius * radius).toDouble()
+                for ((id, pixel) in latestProjectedPoints) {
                     val relative = OnlineMapProjection.relative(pixel, center, z)
                     val dx = this.size.width / 2.0 + relative.x - tap.x
                     val dy = this.size.height / 2.0 + relative.y - tap.y
-                    point to (dx * dx + dy * dy)
-                }.minByOrNull { it.second }?.takeIf { it.second <= radius * radius }
-                    ?.let { latestSelection(it.first.placeId) }
+                    val distance = dx * dx + dy * dy
+                    if (distance <= nearestDistance && (nearestId == null || distance < nearestDistance)) {
+                        nearestId = id
+                        nearestDistance = distance
+                    }
+                }
+                nearestId?.let { latestSelection(it) }
             }
         }.pointerInput(z) {
             var accumulatedZoom = 1f
@@ -117,8 +143,7 @@ internal fun OnlineRasterSurface(
                 drawImage(image, dstOffset = IntOffset(visible.left.roundToInt(), visible.top.roundToInt()),
                     dstSize = IntSize(256, 256))
             }
-            for (point in points) {
-                val pixel = OnlineMapProjection.project(point.coordinates.latitude, point.coordinates.longitude, z)
+            for ((_, pixel) in projectedPoints) {
                 val relative = OnlineMapProjection.relative(pixel, center, z)
                 drawCircle(markerColor, radius = 6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(
                     size.width / 2f + relative.x.toFloat(), size.height / 2f + relative.y.toFloat()))
@@ -138,10 +163,13 @@ internal fun OnlineRasterSurface(
             Text("© OpenStreetMap contributors", Modifier.padding(4.dp),
                 style = MaterialTheme.typography.labelSmall)
         }
-        if (failed) Surface(Modifier.align(Alignment.TopCenter)) {
+        if (failed || selection.limited) Surface(Modifier.align(Alignment.TopCenter)) {
             Column(Modifier.padding(8.dp)) {
-                Text("Часть карты недоступна")
-                androidx.compose.material3.TextButton(onClick = { retry++ }) { Text("Повторить") }
+                if (selection.limited) Text("Часть карты ограничена для экономии памяти")
+                if (failed) {
+                    Text("Часть карты недоступна")
+                    androidx.compose.material3.TextButton(onClick = { retry++ }) { Text("Повторить") }
+                }
             }
         }
     }
