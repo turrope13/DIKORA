@@ -1,0 +1,158 @@
+name: DALVETER test APK and emulator screenshots
+on:
+  push:
+    branches: [redesign/dalveter-foundation-156]
+    paths: ['.github/workflows/dalveter-visual-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dalveter-visual-preview
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;26.3.11579264' 'cmake;3.22.1' 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          chmod +x gradlew
+      - name: Build ARM64 debug APK
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon :app:assembleDebug
+          mkdir -p preview
+          cp app/build/outputs/apk/debug/app-debug.apk preview/DALVETER-arm64-debug.apk
+          sha256sum preview/DALVETER-arm64-debug.apk > preview/SHA256SUMS.txt
+          git rev-parse HEAD > preview/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DALVETER-arm64-test-apk
+          path: preview/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Build emulator-only APK
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+          old = 'abiFilters += listOf("arm64-v8a")'
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, 'abiFilters += listOf("x86_64")'))
+          PY
+          ./gradlew --no-daemon :app:assembleDebug
+      - name: Enable KVM and create clean emulator
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm
+          echo no | avdmanager create avd --force --name dalveter-preview --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
+          emulator -avd dalveter-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/dalveter-emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 440
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb install app/build/outputs/apk/debug/app-debug.apk
+      - name: Capture actual screens
+        run: |
+          mkdir -p screenshots
+          adb shell am start -n ru.dikora.app/.MainActivity
+          python3 - <<'PY'
+          import subprocess as sp, time, re, xml.etree.ElementTree as ET
+          from pathlib import Path
+          out = Path("screenshots")
+          results = []
+          def adb(*args):
+              return sp.check_output(["adb", *args], timeout=30)
+          def nodes():
+              adb("shell","uiautomator","dump","/sdcard/dalveter-window.xml")
+              raw=adb("shell","cat","/sdcard/dalveter-window.xml")
+              return ET.fromstring(raw)
+          def tap(label, attempts=4):
+              for _ in range(attempts):
+                  try:
+                      root=nodes()
+                      for node in root.iter("node"):
+                          if node.get("text")==label or node.get("content-desc")==label:
+                              a,b,c,d=map(int,re.findall(r"\d+",node.get("bounds","")))
+                              if c>a and d>b:
+                                  adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
+                                  time.sleep(2)
+                                  return True
+                  except Exception as e:
+                      print("UI dump:",e)
+                  time.sleep(2)
+              return False
+          def shot(name):
+              time.sleep(2)
+              data=adb("exec-out","screencap","-p")
+              assert data.startswith(b"\x89PNG\r\n\x1a\n")
+              (out/(name+".png")).write_bytes(data)
+          def home():
+              adb("shell","am","force-stop","ru.dikora.app")
+              adb("shell","am","start","-n","ru.dikora.app/.MainActivity")
+              time.sleep(4)
+          time.sleep(5)
+          if not tap("Продолжить как гость",2):
+              adb("shell","input","swipe","500","2000","500","750","450")
+              tap("Продолжить как гость",2)
+          home()
+          root=nodes()
+          labels=[(n.get("text") or n.get("content-desc") or "") for n in root.iter("node")]
+          if not any("Куда сегодня" in s for s in labels):
+              shot("00-launch-diagnostic")
+              raise RuntimeError("Home screen not confirmed: "+str(labels))
+          shot("01-home")
+          for name,label,expected in [
+              ("02-map","Карта",["Карта","Места"]),
+              ("03-knowledge","Знания",["Знания","Энциклопедия"]),
+              ("04-gear","Снаряжение",["Снаряжение","Инвентарь"]),
+              ("05-planner","Планировщик",["Мои путешествия","Создать план"]),
+              ("06-journal","Дневник",["История","Аналитика"]),
+              ("07-profile","Профиль",["Личный кабинет","Внешний вид"]),
+          ]:
+              home()
+              if not tap(label,2):
+                  adb("shell","input","swipe","500","1900","500","800","350")
+                  if not tap(label,2):
+                      results.append(name+": navigation unavailable")
+                      continue
+              root=nodes()
+              labels=[(n.get("text") or n.get("content-desc") or "") for n in root.iter("node")]
+              if not any(s in text for text in labels for s in expected):
+                  results.append(name+": destination not confirmed")
+                  continue
+              shot(name)
+              results.append(name+": captured")
+          (out/"capture-status.txt").write_text("\n".join(results),encoding="utf-8")
+          if any(not x.endswith("captured") for x in results):
+              raise RuntimeError("Some destinations could not be verified")
+          PY
+      - name: Collect diagnostics
+        if: always()
+        run: |
+          mkdir -p screenshots
+          adb logcat -d -t 1500 > screenshots/logcat.txt || true
+          cp /tmp/dalveter-emulator.log screenshots/emulator.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DALVETER-real-emulator-screenshots
+          path: screenshots/
+          if-no-files-found: warn
+          retention-days: 3
