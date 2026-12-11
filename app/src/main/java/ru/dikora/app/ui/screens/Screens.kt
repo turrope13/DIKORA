@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -434,11 +435,13 @@ fun HomeScreen(
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     var overviewOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var routeMode by remember { mutableStateOf<Boolean?>(null) }
+    var routeMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val homeScrollState = rememberLazyListState()
+    val overviewScrollState = rememberLazyListState()
     routeMode?.let { create -> RouteStudioDialog(places, startNew = create) { routeMode = null } }
     if (overviewOpen) {
         androidx.activity.compose.BackHandler { overviewOpen = false }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
+        LazyColumn(Modifier.fillMaxSize(), state = overviewScrollState, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -529,13 +532,26 @@ fun HomeScreen(
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background, modifier = Modifier.widthIn(max = 320.dp)) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (MaterialTheme.colorScheme.background == DikoraPalette.WarmIvory) {
-                            Icon(androidx.compose.ui.res.painterResource(ru.dikora.app.R.drawable.ic_dalveter_mark_color), contentDescription = null,
-                                modifier = Modifier.size(width = 128.dp, height = 42.dp), tint = Color.Unspecified)
-                        } else DikoraNatureMark(Modifier.size(width = 128.dp, height = 42.dp), MaterialTheme.colorScheme.primary)
-                        Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 3.sp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(DikoraPalette.ForestGreen),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        DikoraAssetImage("images/home_hero.jpg", null, Modifier.matchParentSize(),
+                            shape = RoundedCornerShape(14.dp), maxEdge = 640)
+                        Box(Modifier.matchParentSize().background(
+                            Brush.verticalGradient(listOf(Color(0xB3102119), Color(0xE6102119)))
+                        ))
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 22.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            DikoraNatureMark(Modifier.size(width = 128.dp, height = 42.dp), Color.White)
+                            Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 3.sp),
+                                fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+                        }
                     }
+                    Spacer(Modifier.height(8.dp))
                     val destinations = listOf(
                         Triple("Главная", Icons.Rounded.Explore, { onNavigate(AppTab.HOME) }),
                         Triple("Карта", Icons.Rounded.Map, { onNavigate(AppTab.PLACES) }),
@@ -564,6 +580,7 @@ fun HomeScreen(
     ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
+        state = homeScrollState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = 10.dp, end = 10.dp, top = 0.dp, bottom = 20.dp
         ),
