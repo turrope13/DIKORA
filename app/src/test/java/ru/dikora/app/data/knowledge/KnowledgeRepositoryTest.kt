@@ -328,6 +328,22 @@ class KnowledgeRepositoryTest {
     }
 
     @Test
+    fun firstLaunchCacheWriteFailureKeepsBundledArticlesReadable() {
+        val underlying = SharedPreferencesKnowledgeCatalogStorage(context)
+        val refusing = object : KnowledgeCatalogStorage by underlying {
+            override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult =
+                KnowledgeWriteResult.Failure("Test write failure")
+        }
+        val repo = KnowledgeRepository(refusing, SharedPreferencesKnowledgePersonalStorage(context),
+            KnowledgeCatalogProvider { Result.success(catalog) })
+        val loaded = repo.load() as KnowledgeLoadResult.Success
+        assertEquals(catalog.articles.map { it.id }.toSet(), loaded.entries.map { it.article.id }.toSet())
+        assertTrue(loaded.catalogWarning.orEmpty().contains("Test write failure"))
+        assertEquals(null, (underlying.load() as KnowledgeCatalogLoadResult.Success).catalog)
+        assertEquals("mammal-fox", repo.openArticle("mammal-fox").getOrThrow().article.id)
+    }
+
+    @Test
     fun failedBundledUpgradeReportsOldRevisionAndPreservesPersonalData() {
         val underlying = SharedPreferencesKnowledgeCatalogStorage(context)
         assertEquals(KnowledgeWriteResult.Updated, underlying.replace(catalog))

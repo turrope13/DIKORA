@@ -457,10 +457,11 @@ fun KnowledgeScreen(
     }
 
     // Stable article identity is required by lazy list keys and personal records.
-    val allEntries = remember(entries) { entries.orEmpty().distinctBy { it.article.id } }
+    val allEntries = remember(entries) { ru.dikora.app.data.knowledge.unambiguousKnowledgeEntries(entries.orEmpty()) }
     LaunchedEffect(initialArticleId, entries, loadError, articleNavigationInProgress) {
         val target = initialArticleId ?: return@LaunchedEffect
-        val loadedEntries = entries ?: return@LaunchedEffect
+        if (entries == null) return@LaunchedEffect
+        val loadedEntries = allEntries
         if (loadError != null || articleNavigationInProgress) return@LaunchedEffect
         if (selectedArticleId == target) {
             initialArticleNotice = null
