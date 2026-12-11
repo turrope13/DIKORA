@@ -29,6 +29,36 @@ class TripLinkIntegrityTest {
         assertEquals(1, report.duplicateLinks)
         assertEquals(1, report.conflictingSafetyOwners)
     }
+    @Test fun sharedSafetyTargetIsSeparateFromMultipleTargetsPerOwner() {
+        val report = inspectTripLinks(listOf(safety, safety, safety.copy(planId = "q")),
+            listOf("p", "q"), listOf("s"), emptyList(), emptySet())
+        assertEquals(1, report.sharedSafetyTargets)
+        assertEquals(0, report.conflictingSafetyOwners)
+        assertEquals(1, report.duplicateLinks)
+        assertEquals(0, report.missingSafetyTargets)
+    }
+
+    @Test fun blankIdsCannotBeBothMissingAndAmbiguousOrInactive() {
+        val bad = article.copy(planId = "", targetId = "")
+        val report = inspectTripLinks(listOf(bad), listOf("", ""), emptyList(),
+            listOf("", ""), setOf(""))
+        assertEquals(1, report.invalidIdentityLinks)
+        assertEquals(1, report.missingOwners)
+        assertEquals(1, report.missingKnowledgeTargets)
+        assertEquals(0, report.ambiguousOwners)
+        assertEquals(0, report.ambiguousKnowledgeTargets)
+        assertEquals(0, report.inactiveKnowledgeTargets)
+    }
+
+    @Test fun invalidIdentityIsVisibleEvenWhenSourcesUnavailable() {
+        val report = inspectTripLinks(listOf(safety.copy(planId = ""), safety.copy(targetId = "")),
+            null, null, null, null)
+        assertEquals(2, report.invalidIdentityLinks)
+        assertNull(report.missingOwners)
+        assertNull(report.missingSafetyTargets)
+        assertEquals(0, report.sharedSafetyTargets)
+    }
+
     @Test fun inactiveArticleIsNotMissing() {
         val report = inspectTripLinks(listOf(article), listOf("p"), emptyList(), listOf("a"), setOf("a"))
         assertEquals(0, report.missingKnowledgeTargets!!)
