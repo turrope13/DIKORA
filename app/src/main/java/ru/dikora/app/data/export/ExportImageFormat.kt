@@ -42,6 +42,7 @@ data class ValidatedExportImage(val format: ExportImageFormat, val sha256: ByteA
 
 /** Bounded format probing plus an Android ImageDecoder pass; it never re-encodes source pixels. */
 object ExportImageVerifier {
+    internal const val MAX_ENCODED_IMAGE_BYTES = 16L * 1024 * 1024
     private const val MAX_FTYP_BOX_BYTES = 4096
     private const val MAX_BMP_HEADER_BYTES = 4096
     private const val MAX_DECODED_EDGE = 1024
@@ -56,6 +57,7 @@ object ExportImageVerifier {
             ?: throw UnsupportedExportImageException("MIME-тип и расширение фотографии не совпадают или не поддерживаются.")
         requireImageDecoderApi()
         val fileLength = source.lengthBytes()
+        checkEncodedLength(fileLength)
         if (fileLength == 0L) throw EmptyExportPhotoException("Фотография пуста.")
         val detected = probe(source)
         if (detected != metadataFormat && !detected.isHeifFamilyWith(metadataFormat)) {
@@ -65,7 +67,7 @@ object ExportImageVerifier {
 
         val hash = MessageDigest.getInstance("SHA-256")
         val input = try {
-            source.open().buffered(16 * 1024)
+            BoundedExportImageInput(source.open(), MAX_ENCODED_IMAGE_BYTES).buffered(16 * 1024)
         } catch (error: IOException) {
             throw ExportSourceReadException("Не удалось открыть фотографию для декодирования.", error)
         }
@@ -87,9 +89,10 @@ object ExportImageVerifier {
     fun probe(source: DikoraExportSource): ExportImageFormat {
         if (!source.isAvailable()) throw MissingExportFileException("Фотография отсутствует или недоступна для чтения.")
         val length = source.lengthBytes()
+        checkEncodedLength(length)
         if (length == 0L) throw EmptyExportPhotoException("Фотография пуста.")
         return try {
-            source.open().buffered(MAX_FTYP_BOX_BYTES).use { detectFormat(it, length) }
+            BoundedExportImageInput(source.open(), MAX_ENCODED_IMAGE_BYTES).buffered(MAX_FTYP_BOX_BYTES).use { detectFormat(it, length) }
         } catch (error: UnsupportedExportImageException) {
             throw error
         } catch (error: EmptyExportPhotoException) {
@@ -103,11 +106,17 @@ object ExportImageVerifier {
 
     /** Copies bytes only after the identical source bytes have been validated by preflight. */
     @Throws(IOException::class)
-    fun copyIfUnchanged(source: DikoraExportSource, validation: ValidatedExportImage, output: java.io.OutputStream) {
+    fun copyIfUnchanged(source: DikoraExportSource, validation: ValidatedExportImage, output: java.io.OutputStream,
+        checkCancellation: () -> Unit = {}) {
+        checkCancellation()
+        checkEncodedLength(validation.byteCount)
         if (!source.isAvailable()) throw MissingExportFileException("Фотография исчезла до записи в ZIP.")
+        val currentLength = source.lengthBytes()
+        if (currentLength != null && currentLength != validation.byteCount)
+            throw ExportSourceReadException("Размер фотографии изменился после проверки.", IOException("Размер источника изменился."))
         val hash = MessageDigest.getInstance("SHA-256")
         val input = try {
-            source.open().buffered(16 * 1024)
+            BoundedExportImageInput(source.open(), validation.byteCount).buffered(16 * 1024)
         } catch (error: IOException) {
             throw ExportSourceReadException("Не удалось открыть фотографию для записи.", error)
         }
@@ -115,11 +124,13 @@ object ExportImageVerifier {
             val buffer = ByteArray(16 * 1024)
             var countTotal = 0L
             while (true) {
+                checkCancellation()
                 val count = try { stream.read(buffer) } catch (error: IOException) {
                     throw ExportSourceReadException("Не удалось прочитать фотографию при записи.", error)
                 }
                 if (count < 0) break
-                if (count == 0) continue
+                if (count == 0) throw IOException("Чтение фотографии остановилось.")
+                if (count.toLong() > validation.byteCount - countTotal) throw IOException("Фотография увеличилась после проверки.")
                 countTotal += count
                 hash.update(buffer, 0, count)
                 output.write(buffer, 0, count)
@@ -128,6 +139,11 @@ object ExportImageVerifier {
                 throw ExportSourceReadException("Фотография изменилась после проверки; архив отклонён.", IOException("SHA-256 или размер источника изменился."))
             }
         }
+    }
+
+    private fun checkEncodedLength(length: Long?) {
+        if (length != null && length !in 0L..MAX_ENCODED_IMAGE_BYTES)
+            throw UnsupportedExportImageException("Размер файла фотографии превышает лимит 16 МиБ или некорректен.")
     }
 
     private fun requireImageDecoderApi() {
@@ -167,7 +183,7 @@ object ExportImageVerifier {
                         decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
                         decoder.setOnPartialImageListener { false }
                     }
-                } catch (decoderError: Throwable) {
+                } catch (decoderError: Exception) {
                     if (decoderError is UnsupportedExportImageException) throw decoderError
                     decodeWithBitmapFactory(bytes, decoderError)
                 }
@@ -187,7 +203,16 @@ object ExportImageVerifier {
     }
 
     private fun decodeWithBitmapFactory(bytes: ByteArray, decoderError: Throwable?): Bitmap {
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val width = bounds.outWidth
+        val height = bounds.outHeight
+        if (width <= 0 || height <= 0 || width > MAX_SOURCE_EDGE || height > MAX_SOURCE_EDGE ||
+            width.toLong() * height.toLong() > MAX_SOURCE_PIXELS)
+            throw UnsupportedExportImageException("Размер или геометрия фотографии превышают лимит проверки.", decoderError)
+        var sample = 1
+        while ((maxOf(width, height) + sample - 1) / sample > MAX_DECODED_EDGE) sample *= 2
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: throw UnsupportedExportImageException("Системный декодер отклонил повреждённое или неподдерживаемое изображение.", decoderError)
         if (bmp.width <= 0 || bmp.height <= 0 || bmp.width > MAX_SOURCE_EDGE || bmp.height > MAX_SOURCE_EDGE ||
             bmp.width.toLong() * bmp.height.toLong() > MAX_SOURCE_PIXELS) {
@@ -368,7 +393,7 @@ object ExportImageVerifier {
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) return
-                if (count == 0) continue
+                if (count == 0) throw IOException("Чтение фотографии остановилось.")
             }
         } catch (error: IOException) {
             throw ExportSourceReadException("Не удалось дочитать фотографию после системной проверки.", error)
@@ -381,7 +406,7 @@ object ExportImageVerifier {
         while (output.size() < max) {
             val count = input.read(buffer, 0, minOf(buffer.size, max - output.size()))
             if (count < 0) break
-            if (count == 0) continue
+            if (count == 0) throw IOException("Чтение фотографии остановилось.")
             output.write(buffer, 0, count)
         }
         return output.toByteArray()
@@ -393,7 +418,7 @@ object ExportImageVerifier {
         while (offset < size) {
             val count = input.read(bytes, offset, size - offset)
             if (count < 0) throw UnsupportedExportImageException("Контейнер изображения усечён.")
-            if (count == 0) continue
+            if (count == 0) throw IOException("Чтение фотографии остановилось.")
             offset += count
         }
         return bytes
@@ -405,7 +430,7 @@ object ExportImageVerifier {
         while (remaining > 0L) {
             val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
             if (count < 0) throw UnsupportedExportImageException("WebP chunk усечён.")
-            if (count == 0) continue
+            if (count == 0) throw IOException("Чтение фотографии остановилось.")
             remaining -= count
         }
     }

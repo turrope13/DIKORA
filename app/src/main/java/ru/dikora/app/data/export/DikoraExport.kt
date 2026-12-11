@@ -123,7 +123,7 @@ object DikoraExportFormat {
                         ?: error("Для вложения не получен результат проверки.")
                     zip.putNextEntry(ZipEntry(attachment.archivePath))
                     writtenEntries += attachment.archivePath
-                    ExportImageVerifier.copyIfUnchanged(attachment.source, validation, zip)
+                    ExportImageVerifier.copyIfUnchanged(attachment.source, validation, zip, checkCancellation)
                     zip.closeEntry()
                 }
                 val expectedEntries = listOf("manifest.json", "record.json") + verified.attachments.map { it.archivePath }
