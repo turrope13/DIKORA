@@ -831,7 +831,7 @@ private fun PlannerPlanDetailsDialog(
                 if (gearError == null && preparationError == null) {
                     val readiness = plannerPreparationProgress(plan, kits, items, preparation)
                     Text("ГОТОВНОСТЬ К ВЫЕЗДУ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text(if (readiness.unresolvedKitCount > 0) "Полная оценка недоступна: отсутствуют или неоднозначны комплекты" else readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
+                    Text(if (readiness.invalidChecklistCount > 0) "Полная оценка недоступна: некорректные пункты подготовки (${readiness.invalidChecklistCount})" else if (readiness.unresolvedKitCount > 0) "Полная оценка недоступна: отсутствуют или неоднозначны комплекты" else readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
                     Text("Задачи: ${readiness.completedTasks}/${readiness.totalTasks} · Обязательные предметы: ${readiness.completedRequiredItems}/${readiness.totalRequiredItems}")
                     Text("Упаковано: ${readiness.packedGear}/${readiness.selectedGear} · Проверено: ${readiness.checkedGear}/${readiness.selectedGear}")
                     if (readiness.missingGearCount > 0 || readiness.unresolvedKitCount > 0) {
