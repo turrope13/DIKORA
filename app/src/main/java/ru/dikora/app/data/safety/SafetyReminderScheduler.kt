@@ -31,6 +31,7 @@ class SafetyReminderScheduler(private val context: Context) {
     }
 
     fun schedule(plan: SafetyPlan): SafetyReminderState {
+        if (plan.id.isBlank()) return SafetyReminderState.SYSTEM_UNAVAILABLE
         try {
             if (plan.status != SafetyPlanStatus.ACTIVE || plan.returnAt == null || plan.returnAt <= 0L) {
                 cancel(plan.id)
@@ -74,8 +75,10 @@ class SafetyReminderScheduler(private val context: Context) {
     }
 
     /** Report failures across every plan, not just the last scheduled alarm. */
-    fun scheduleAll(plans: List<SafetyPlan>): SafetyReminderState =
-        summarizeSafetyReminderStates(plans.map(::schedule))
+    fun scheduleAll(plans: List<SafetyPlan>): SafetyReminderState {
+        if (!validSafetyReminderIdentities(plans)) return SafetyReminderState.SYSTEM_UNAVAILABLE
+        return summarizeSafetyReminderStates(plans.map(::schedule))
+    }
 
     private fun scheduleAlarm(planId: String, kind: String, at: Long, deadline: Long) {
         val manager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: error("Будильник Android недоступен")
