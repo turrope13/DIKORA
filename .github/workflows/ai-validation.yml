@@ -80,7 +80,11 @@ jobs:
           ./gradlew -Pkotlin.incremental=false -I gradle/verify-no-packaging.init.gradle \
             --dry-run --console=plain :app:testDebugUnitTest :app:lintDebug
 
+      - name: Test Robolectric cache policy without network
+        run: bash scripts/ci/test-cache-robolectric-sdks.sh
+
       - name: Download and verify Robolectric Android runtimes
+        timeout-minutes: 10
         run: bash scripts/ci/cache-robolectric-sdks.sh
 
       - name: Run Unit Tests (:app:testDebugUnitTest)
