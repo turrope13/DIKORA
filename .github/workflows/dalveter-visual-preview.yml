@@ -148,7 +148,9 @@ jobs:
           grep -Fxq 'dalveter-preview' screenshots/avd-list.txt
           cp "$ANDROID_AVD_HOME/dalveter-preview.ini" screenshots/avd-location.txt
           cp "$ANDROID_AVD_HOME/dalveter-preview.avd/config.ini" screenshots/avd-config.txt
-          nohup emulator -avd dalveter-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel "$accel" -memory 2048 -cores 2 > /tmp/dalveter-emulator.log 2>&1 < /dev/null &
+          free -m
+          nproc
+          nohup emulator -avd dalveter-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel "$accel" -memory 3072 -cores 2 > /tmp/dalveter-emulator.log 2>&1 < /dev/null &
           emulator_pid=$!
           adb start-server
           deadline=$((SECONDS + 720))
@@ -172,6 +174,9 @@ jobs:
           timeout 20 adb shell settings put global transition_animation_scale 0
           timeout 20 adb shell settings put global animator_duration_scale 0
           timeout 180 adb install apk-cache/DALVETER-x86_64-debug.apk
+          # Boot completion does not mean the launcher and system services have settled.
+          sleep 30
+          timeout 20 adb shell dumpsys activity activities > screenshots/boot-activities.txt || true
       - name: Capture actual screens
         timeout-minutes: 22
         run: |
@@ -223,7 +228,19 @@ jobs:
               while time.monotonic()<end:
                   try:
                       root=nodes()
-                      if predicate(labels(root)):
+                      current=labels(root)
+                      # Handle only a verified system launcher ANR. Never dismiss
+                      # DALVETER crashes/ANRs or unrelated system dialogs.
+                      if any("Pixel Launcher" in t and ("responding" in t or "stopped" in t) for t in current) and any(n.get("package")=="android" and n.get("resource-id")=="android:id/alertTitle" for n in root.iter("node")):
+                          stamp=str(time.monotonic_ns())
+                          evidence("system-launcher-anr-"+stamp,root)
+                          print("INFRASTRUCTURE: Pixel Launcher ANR intercepted",flush=True)
+                          if tap(root,"Close app"):
+                              time.sleep(3)
+                              adb("shell","am","start","-W","-n","ru.dikora.app/.MainActivity")
+                          time.sleep(3)
+                          continue
+                      if predicate(current):
                           return root
                   except Exception as e:
                       print("UI dump:",str(e))
@@ -255,7 +272,7 @@ jobs:
               results.append(line)
               (out/"capture-status.txt").write_text("\n".join(results)+"\n",encoding="utf-8")
           guest="Продолжить как гость"
-          root=wait_for(lambda t:is_home(t) or guest in t,60)
+          root=wait_for(lambda t:is_home(t) or guest in t,120)
           if root is None:
               evidence("00-launch-diagnostic")
               record("BOOT-01","FAIL: no welcome or home")
@@ -338,6 +355,8 @@ jobs:
           mkdir -p screenshots
           timeout 20 adb devices -l > screenshots/adb-devices.txt 2>&1 || true
           timeout 30 adb logcat -d -t 1500 > screenshots/logcat.txt 2>&1 || true
+          timeout 20 adb logcat -b events -d -t 2000 > screenshots/events.txt 2>&1 || true
+          timeout 20 adb shell dumpsys activity activities > screenshots/activities.txt 2>&1 || true
           cp /tmp/dalveter-emulator.log screenshots/emulator.log || true
           cp /tmp/dalveter-emulator-libraries.txt screenshots/emulator-libraries.txt || true
           if [ -f screenshots/emulator.log ]; then tail -100 screenshots/emulator.log; fi
