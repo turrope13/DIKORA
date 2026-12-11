@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -65,10 +66,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class SearchPeriod(val label: String) {
-    ANY("Любой период"), LAST_30_DAYS("30 дней"), CURRENT_YEAR("Этот год")
-}
-
 @Composable
 fun GlobalSearchScreen(
     coordinator: GlobalSearchCoordinator,
@@ -83,14 +80,16 @@ fun GlobalSearchScreen(
     var loading by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var lastAttemptedRetry by remember { mutableIntStateOf(0) }
-    var moduleFilter by remember { mutableStateOf(GlobalSearchModule.ALL) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var recentOnly by remember { mutableStateOf(false) }
-    var period by remember { mutableStateOf(SearchPeriod.ANY) }
-    var categoryFilter by remember { mutableStateOf<String?>(null) }
-    var statusFilter by remember { mutableStateOf<String?>(null) }
-    var photosOnly by remember { mutableStateOf(false) }
-    var linkedOnly by remember { mutableStateOf(false) }
+    val filters = rememberGlobalSearchFilters()
+    var moduleFilter by filters.module
+    var favoritesOnly by filters.favorites
+    var recentOnly by filters.recent
+    var period by filters.period
+    var categoryFilter by filters.category
+    var statusFilter by filters.status
+    var photosOnly by filters.photos
+    var linkedOnly by filters.linked
+    val resultsListState = rememberLazyListState()
 
     LaunchedEffect(query, retry) {
         val normalized = query.trim()
@@ -249,6 +248,7 @@ fun GlobalSearchScreen(
                 }
                 when {
                     filteredResults.isNotEmpty() -> LazyColumn(
+                        state = resultsListState,
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = DikoraTokens.pageGutter, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
