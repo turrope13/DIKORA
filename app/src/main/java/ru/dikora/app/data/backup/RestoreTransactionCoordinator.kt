@@ -55,7 +55,8 @@ internal class RestoreTransactionCoordinator(private val journal: RestoreOperati
                             return RestoreExecutionOutcome.Blocked("Isolation or journal changed during mutation")
                         // Only accept live verification from this invocation and this role.
                         nextRestoreAction(evidence(record, session, false).copy(
-                            liveResult = if (verified) RestoreLiveResult.VERIFIED else RestoreLiveResult.FAILED_OR_UNCERTAIN
+                            liveResult = if (verified) RestoreLiveResult.VERIFIED else RestoreLiveResult.FAILED_OR_UNCERTAIN,
+                            liveEvidence = if (verified) RestoreLiveEvidence(session.operationId, role) else null
                         )).targetPhase()
                     }
                     else -> action.targetPhase()
