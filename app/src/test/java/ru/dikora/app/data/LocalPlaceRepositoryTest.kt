@@ -1,6 +1,7 @@
 package ru.dikora.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
@@ -178,6 +179,49 @@ class LocalPlaceRepositoryTest {
         assertTrue(repository.deletePlace(original.id).isSuccess)
         assertTrue(store.places().isEmpty())
         assertEquals(setOf("photo-1.jpg"), photoStorage.deleted)
+    }
+
+    @Test
+    fun rejectsDirectoryAndTraversalPhotoNamesWithoutChangingStoredData() {
+        val existing = PlaceEntry("p1", "Место", "", 1, photoFileNames = listOf("photo.jpg"))
+        assertTrue(store.updatePlaces { listOf(existing) } is PlaceUpdateResult.Updated)
+        for (invalid in listOf(".", "..", "../photo.jpg", "sub/photo.jpg", "sub\\photo.jpg", "", "a\u0000.jpg")) {
+            assertFalse(isSafeLocalPhotoName(invalid))
+            assertTrue(store.updatePlaces { listOf(existing.copy(photoFileNames = listOf(invalid))) } is PlaceUpdateResult.Rejected)
+            assertEquals(listOf(existing), store.places())
+            val storage = InternalPlacePhotoStorage(context)
+            assertFalse(storage.delete(invalid))
+            assertTrue(runCatching { storage.file(invalid) }.isFailure)
+        }
+        assertTrue(isSafeLocalPhotoName("photo.jpg"))
+    }
+
+    @Test
+    fun failedDiskCommitCannotAuthorizePhotoDeletionEvenWhenMemoryChanged() = runBlocking {
+        val existing = PlaceEntry("p1", "Место", "", 1, photoFileNames = listOf("photo.jpg"))
+        assertTrue(store.updatePlaces { listOf(existing) } is PlaceUpdateResult.Updated)
+        val actual = context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE)
+        val failing = object : SharedPreferences by actual {
+            override fun edit(): SharedPreferences.Editor {
+                val delegate = actual.edit()
+                return object : SharedPreferences.Editor by delegate {
+                    override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                        delegate.putString(key, value)
+                        return this
+                    }
+                    override fun commit(): Boolean {
+                        // Model Android's memory update preceding a failed disk write.
+                        delegate.apply()
+                        return false
+                    }
+                }
+            }
+        }
+        val failingStore = LocalStore(failing)
+        val repo = LocalPlaceRepository(failingStore, photoStorage)
+        assertTrue(repo.deletePlace(existing.id).isFailure)
+        assertTrue(photoStorage.deleted.isEmpty())
+        assertTrue(failingStore.places().isEmpty())
     }
 
     private class FakePlacePhotoStorage : PlacePhotoStorage {

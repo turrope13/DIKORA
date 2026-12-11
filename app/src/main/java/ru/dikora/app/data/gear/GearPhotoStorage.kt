@@ -1,5 +1,7 @@
 package ru.dikora.app.data.gear
 
+import ru.dikora.app.data.isSafeLocalPhotoName
+
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import ru.dikora.app.data.backup.withRestoreWriter
 import android.content.ContentResolver
@@ -72,7 +74,7 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
         synchronized(PHOTO_LOCK) {
         if (!isSafeFileName(fileName)) return@synchronized false
         val target = File(directory, fileName)
-        !target.exists() || runCatching { target.delete() }.getOrDefault(false)
+        !target.exists() || (target.isFile && runCatching { target.delete() }.getOrDefault(false))
     }
     }
 
@@ -88,7 +90,7 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
     }
 
     private fun isSafeFileName(name: String): Boolean =
-        name.isNotBlank() && File(name).name == name && !name.contains('/') && !name.contains('\\') && !name.endsWith(".tmp")
+        isSafeLocalPhotoName(name) && !name.endsWith(".tmp")
 
     companion object {
         const val MAX_PHOTO_BYTES = 8L * 1024L * 1024L

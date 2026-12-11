@@ -269,7 +269,7 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
         if (!isSafeFileName(fileName)) false
         else {
             val target = File(directory, fileName)
-            !target.exists() || runCatching { target.delete() }.getOrDefault(false)
+            !target.exists() || (target.isFile && runCatching { target.delete() }.getOrDefault(false))
         }
     }
 
@@ -279,7 +279,7 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
     }
 
     private fun isSafeFileName(name: String): Boolean =
-        name.isNotBlank() && File(name).name == name && !name.contains('\\') && !name.contains('/')
+        isSafeLocalPhotoName(name)
 
     private companion object {
         val PHOTO_STORAGE_LOCK = Any()
