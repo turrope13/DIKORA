@@ -115,6 +115,7 @@ class MultiDomainSearchEngine {
             .distinct()
 
         if (tokens.isEmpty()) return emptyList()
+        val regionTerm = regionConstraint.orEmpty().lowercase(Locale.ROOT).replace('ё', 'е').trim()
 
         // Stem tokens & expand with domain synonyms
         val tokenStems = tokens.map { AiRussianStemmer.stem(it) }
@@ -198,6 +199,14 @@ class MultiDomainSearchEngine {
 
             // Ranking boosts must not introduce records without a query match.
             if (score <= 0f) continue
+
+            // Region text is a relevance hint, never a proof of presence.
+            // A boost cannot introduce an otherwise unmatched record.
+            if (regionTerm.isNotBlank() && sequenceOf(record.fields["regional"], record.fields["regions"])
+                    .filterNotNull().any { it.lowercase(Locale.ROOT).replace('ё', 'е').contains(regionTerm) }) {
+                score += 2.0f
+                reasons += "Совпадение текста региона"
+            }
 
             // 6. Seasonality Boost
             if (seasonConstraint != null) {

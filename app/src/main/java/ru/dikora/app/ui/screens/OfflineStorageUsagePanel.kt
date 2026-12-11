@@ -41,8 +41,19 @@ internal fun OfflineStorageUsagePanel(context: Context) {
             else {
                 Text("Доступно на разделе приложения: ${data.availableBytes?.let(::displayBytes) ?: "не определено"}")
                 data.volumes.forEach { (label, usage) ->
-                    Text("$label: ${if (usage.complete) "" else "не менее "}${displayBytes(usage.observedBytes)} · ${usage.regularFiles} файлов")
-                    if (!usage.complete) Text("Неполный обход. Пропущено: ${usage.skippedEntries}; возможен предел проверки.", style = MaterialTheme.typography.bodySmall)
+                    if (usage.rootUnavailable) {
+                        Text("$label: недоступно", color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text("$label: ${if (usage.complete) "" else "учтено "}${displayBytes(usage.observedBytes)} · ${usage.regularFiles} файлов")
+                    }
+                    if (!usage.complete) {
+                        val reasons = buildList {
+                            if (usage.entryLimitReached) add("лимит записей")
+                            if (usage.depthLimitReached) add("лимит глубины")
+                            if (usage.skippedEntries > 0) add("пропущено: ${usage.skippedEntries}")
+                        }
+                        Text("Неполный обход: ${reasons.joinToString("; ").ifBlank { "причина не определена" }}.", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 Text("Учтены логические размеры файлов в трёх указанных папках, не полный размер приложения. Базы данных, настройки, APK и внешние папки отдельно не измеряются. Снимок может измениться при записи файлов.", style = MaterialTheme.typography.bodySmall)
             }
