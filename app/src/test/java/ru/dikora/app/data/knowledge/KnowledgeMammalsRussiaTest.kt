@@ -38,6 +38,28 @@ class KnowledgeMammalsRussiaTest {
             assertTrue(item.isOfflineAvailable)
             assertTrue(item.regions.isEmpty())
             assertNull(item.imageAssetPath)
+            assertEquals(item.sourceUrl, item.evidence.single().sourceUrl)
+            assertFalse(item.isArchived)
+            assertTrue(item.catalogRevision >= 21)
+        }
+    }
+
+    @Test fun revision21MammalsAreSearchableWithoutInventingRegionOrPhotoEvidence() {
+        val catalog = AssetKnowledgeCatalogProvider(ApplicationProvider.getApplicationContext<Context>()).load().getOrThrow()
+        val added = catalog.articles.filter { it.category == KnowledgeCategory.MAMMALS && it.catalogRevision == 21 }
+        assertEquals(12, added.size)
+        val entries = catalog.articles.map { KnowledgeEntry(it, KnowledgePersonalRecord(it.id)) }
+        val addedIds = added.map { it.id }.toSet()
+        for (article in added) {
+            assertTrue(searchKnowledge(entries, query = requireNotNull(article.scientificName),
+                category = KnowledgeCategory.MAMMALS, sourceStatus = KnowledgeSourceStatus.PARTIALLY_VERIFIED)
+                .any { it.article.id == article.id })
+        }
+        assertTrue(searchKnowledge(entries, category = KnowledgeCategory.MAMMALS, withPhoto = true)
+            .none { it.article.id in addedIds })
+        for (region in KnowledgeRegion.entries) {
+            assertTrue(searchKnowledge(entries, category = KnowledgeCategory.MAMMALS, region = region)
+                .none { it.article.id in addedIds })
         }
     }
 
