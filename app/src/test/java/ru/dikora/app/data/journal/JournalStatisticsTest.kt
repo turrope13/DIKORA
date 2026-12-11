@@ -25,6 +25,28 @@ class JournalStatisticsTest {
     }
 
     @Test
+    fun wrongOutingKindDoesNotContributeToCatchTotals() {
+        val rest = outing.copy(id = "b", kind = OutingKind.REST)
+        val stats = calculateJournalStatistics(listOf(outing, rest), listOf(
+            result("1", 3), result("2", 99, outingId = "b")
+        ), ZoneId.of("UTC"))
+        assertEquals(2, stats.totalOutings)
+        assertEquals(3L, stats.recordedFishCount)
+        assertEquals(1, stats.excludedFishingResults)
+        assertEquals(3L, stats.species.single().recordedCount)
+    }
+
+    @Test
+    fun conflictingIdAcrossOutingKindsCannotCountAsCatch() {
+        val rest = outing.copy(id = "b", kind = OutingKind.REST)
+        val stats = calculateJournalStatistics(listOf(outing, rest), listOf(
+            result("1", 3), result("1", 99, outingId = "b")
+        ), ZoneId.of("UTC"))
+        assertEquals(0L, stats.recordedFishCount)
+        assertTrue(stats.species.isEmpty())
+    }
+
+    @Test
     fun emptySelectionDoesNotInventResults() {
         val stats = calculateJournalStatistics(emptyList(), listOf(result("1", 3)), ZoneId.of("UTC"))
         assertEquals(0L, stats.recordedFishCount)

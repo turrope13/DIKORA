@@ -21,10 +21,12 @@ fun calculateFishingAnalytics(
     outings: List<OutingEntity>,
     events: List<JournalEventEntity>
 ): FishingAnalytics {
-    val completed = unambiguousJournalOutings(outings).filter { it.kind == OutingKind.FISHING && it.status == OutingStatus.COMPLETED }
+    val confirmed = unambiguousJournalOutings(outings)
+    val completed = confirmed.filter { it.kind == OutingKind.FISHING && it.status == OutingStatus.COMPLETED }
         .map { it.id }.toSet()
-    val selection = selectJournalEvents(events, completed)
-    val results = selection.events.filter { it.type == JournalEventType.FISHING_RESULT }
+    // Resolve conflicts across the supplied outing scope before narrowing to completed fishing.
+    val selection = selectJournalEvents(events, confirmed.mapTo(hashSetOf()) { it.id })
+    val results = selection.events.filter { it.type == JournalEventType.FISHING_RESULT && it.outingId in completed }
     val byOuting = results.groupBy { it.outingId }
     val positive = completed.count { id -> byOuting[id].orEmpty().any { (it.fishCount ?: 0) > 0 } }
     val zero = completed.count { id ->

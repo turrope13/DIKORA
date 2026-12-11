@@ -776,12 +776,13 @@ private fun JournalAnalyticsScreen(
     val loadedEvents = eventSelection.events
     val journalStats = remember(confirmedOutings, analyticsEvents) { calculateJournalStatistics(confirmedOutings, analyticsEvents.orEmpty(), ZoneId.systemDefault()) }
     val fishingStats = remember(confirmedOutings, analyticsEvents) { calculateFishingAnalytics(confirmedOutings, analyticsEvents.orEmpty()) }
-    val fishingEvents = loadedEvents.filter { it.type == JournalEventType.FISHING_RESULT }
+    val outingKinds = confirmedOutings.associate { it.id to it.kind }
+    val fishingEvents = loadedEvents.filter { it.type == JournalEventType.FISHING_RESULT && outingKinds[it.outingId] == OutingKind.FISHING }
     val recordedFishCounts = fishingEvents.mapNotNull { it.fishCount?.takeIf { count -> count >= 0 }?.toLong() }
     val recordedFishWeights = fishingEvents.mapNotNull { it.fishWeight?.takeIf { weight -> weight.isFinite() && weight >= 0.0 } }
     val fishSpeciesUsage = fishingEvents.mapNotNull { it.fishSpecies?.trim()?.takeIf(String::isNotEmpty) }
         .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(5)
-    val huntingEvents = loadedEvents.filter { it.type == JournalEventType.HUNT_OBSERVATION }
+    val huntingEvents = loadedEvents.filter { it.type == JournalEventType.HUNT_OBSERVATION && outingKinds[it.outingId] == OutingKind.HUNTING }
     val visitLinks = (visitLinksResult as? PlaceVisitLoadResult.Success)?.links
     val livePlaceIds = savedPlaces.mapTo(mutableSetOf(), PlaceEntry::id)
     val visitsByPlace = if (visitLinks != null) {
@@ -899,6 +900,7 @@ private fun JournalAnalyticsScreen(
                     Text("Результат неизвестен: ${fishingStats.outingsWithUnknownResult}")
                     Text("Количество рыб по журналу: ${journalStats.recordedFishCount}")
                     Text("Записей без корректного количества: ${journalStats.fishingResultsWithoutValidCount}")
+                    if (journalStats.excludedFishingResults > 0) Text("Исключено записей улова в выездах другого типа: ${journalStats.excludedFishingResults}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     fishingStats.lures.take(10).forEach { lure ->
                         Text("${lure.lure} · ${lure.recordedFish} шт. · ${lure.outingCount} выезд(ов)", style = MaterialTheme.typography.bodyMedium)
                     }

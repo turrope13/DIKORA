@@ -24,6 +24,13 @@ class YearReviewReportTest {
         assertFalse(report.contains("Записи без корректного количества:"))
     }
 
+    @Test fun excludedWrongKindResultsAreDisclosedOnlyWhenAvailable() {
+        val updated = review.copy(statistics = review.statistics.copy(excludedFishingResults = 3))
+        assertTrue(formatYearReviewReport(updated, true).contains("Исключённые записи улова в выездах другого типа: 3"))
+        assertTrue(formatYearReviewCsv(updated, true).contains("excluded_wrong_outing_kind,,3"))
+        assertFalse(formatYearReviewCsv(updated, false).contains("excluded_wrong_outing_kind"))
+    }
+
     @Test fun allTwelveMonthsAreIncluded() {
         val report = formatYearReviewReport(review, true)
         assertTrue(report.contains("01: 2"))
