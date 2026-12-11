@@ -44,14 +44,15 @@ internal data class PlannerPreparationProgress(
     val packedGear: Int,
     val selectedGear: Int,
     val missingGearCount: Int = 0,
-    val unresolvedKitCount: Int = 0
+    val unresolvedKitCount: Int = 0,
+    val invalidChecklistCount: Int = 0
 ) {
     val completedWork: Int get() = completedTasks + completedRequiredItems + checkedGear + packedGear
     val totalWork: Int get() = totalTasks + totalRequiredItems + selectedGear * 2
-    val fraction: Float get() = if (totalWork == 0 || unresolvedKitCount > 0) 0f else (completedWork.toFloat() / totalWork).coerceIn(0f, 1f)
-    val percent: Int? get() = if (totalWork == 0 || unresolvedKitCount > 0) null
+    val fraction: Float get() = if (totalWork == 0 || unresolvedKitCount > 0 || invalidChecklistCount > 0) 0f else (completedWork.toFloat() / totalWork).coerceIn(0f, 1f)
+    val percent: Int? get() = if (totalWork == 0 || unresolvedKitCount > 0 || invalidChecklistCount > 0) null
         else (completedWork.toLong() * 100 / totalWork).toInt().coerceIn(0, 100)
-    val hasIncomplete: Boolean get() = completedWork < totalWork || missingGearCount > 0 || unresolvedKitCount > 0
+    val hasIncomplete: Boolean get() = completedWork < totalWork || missingGearCount > 0 || unresolvedKitCount > 0 || invalidChecklistCount > 0
 }
 
 /** Only fully evaluable plans contribute; unknown and empty checklists are not zero or 100%. */
@@ -64,8 +65,11 @@ internal fun plannerPreparationProgress(
     items: List<GearItem>,
     states: Map<PlannerGearPreparationKey, PlannerGearPreparationState>
 ): PlannerPreparationProgress {
-    val checklistTasks = plan.checklist.filter { it.kind == PlannerChecklistKind.TASK }
-    val requiredItems = plan.checklist.filter { it.kind == PlannerChecklistKind.REQUIRED_ITEM }
+    val validChecklist = plan.checklist.groupBy { it.id }.values.mapNotNull { rows ->
+        rows.singleOrNull()?.takeIf { it.id.isNotBlank() && it.title.isNotBlank() }
+    }
+    val checklistTasks = validChecklist.filter { it.kind == PlannerChecklistKind.TASK }
+    val requiredItems = validChecklist.filter { it.kind == PlannerChecklistKind.REQUIRED_ITEM }
     val references = resolvePlannerGearReferences(plan, kits, items.map { it.id })
     val selectedIds = references.expectedIds + states.filterKeys { it.planId == plan.id }
         .filterValues { it.isSelected }.keys.map { it.gearItemId }
@@ -81,7 +85,8 @@ internal fun plannerPreparationProgress(
         packedGear = packed,
         selectedGear = selectedIds.size,
         missingGearCount = selectedIds.size - available.size,
-        unresolvedKitCount = references.unresolvedKitIds.size
+        unresolvedKitCount = references.unresolvedKitIds.size,
+        invalidChecklistCount = plan.checklist.size - validChecklist.size
     )
 }
 
