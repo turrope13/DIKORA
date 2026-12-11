@@ -114,6 +114,8 @@ sealed interface KnowledgeWriteResult {
     data class Failure(val message: String) : KnowledgeWriteResult
 }
 
+private val knowledgeSearchSpaces = Regex("[\\s\\p{Z}]+")
+
 fun searchKnowledge(
     entries: List<KnowledgeEntry>,
     query: String = "",
@@ -128,10 +130,9 @@ fun searchKnowledge(
     withPhoto: Boolean = false,
     checkCancellation: () -> Unit = {}
 ): List<KnowledgeEntry> {
-    val spaces = Regex("[\\s\\p{Z}]+")
-    fun normalize(value: String) = value.lowercase(Locale.ROOT).replace('ё', 'е').replace(spaces, " ").trim()
+    fun normalize(value: String) = value.lowercase(Locale.ROOT).replace('ё', 'е').replace(knowledgeSearchSpaces, " ").trim()
     val normalized = normalize(query)
-    val terms = normalized.split(Regex("\\s+")).filter { it.isNotBlank() }.distinct()
+    val terms = normalized.split(' ').filter { it.isNotBlank() }.distinct()
     val normalizedRegion = normalize(regionQuery)
     val normalizedSeason = normalize(seasonQuery)
     data class Ranked(val entry: KnowledgeEntry, val normalizedTitle: String, val score: Int)
