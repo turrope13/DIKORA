@@ -64,4 +64,10 @@ if cache_sdk test-b "$checksum"; then exit 1; fi
 [[ $(wc -l < "$MOCK_TRACE") -eq 10 ]]
 [[ ! -e "$(target_for test-b)" ]]
 [[ -z $(find "$HOME" -name '.sdk.*' -print -quit) ]]
+# A failed promotion must not be reported as a successful download.
+MOCK_MODE=failover
+mkdir -p "$(target_for test-c)"
+if cache_sdk test-c "$checksum"; then exit 1; fi
+[[ -d "$(target_for test-c)" ]]
+[[ -z $(find "$HOME" -name '.sdk.*' -print -quit) ]]
 echo 'Robolectric cache policy tests passed'

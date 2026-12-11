@@ -7,7 +7,7 @@ cache_sdk() (
     local relative_path="org/robolectric/android-all-instrumented/$version"
     local cache_dir="$HOME/.m2/repository/$relative_path"
     local target="$cache_dir/$artifact"
-    mkdir -p "$cache_dir"
+    mkdir -p "$cache_dir" || return 1
 
     if [[ -f "$target" ]] && printf '%s  %s\n' "$checksum" "$target" | sha512sum -c --status; then
         echo "Verified cached Robolectric SDK $version"
@@ -15,7 +15,7 @@ cache_sdk() (
     fi
 
     local pending
-    pending=$(mktemp "$cache_dir/.sdk.XXXXXX")
+    pending=$(mktemp "$cache_dir/.sdk.XXXXXX") || return 1
     trap 'unlink "$pending" 2>/dev/null || true' EXIT
     local round mirror
     # Alternate origins rather than exhausting retries at a single unhealthy mirror.
@@ -27,7 +27,10 @@ cache_sdk() (
                 --proto '=https' --proto-redir '=https' \
                 --connect-timeout 10 --max-time 90 "$mirror/$relative_path/$artifact" -o "$pending"; then
                 if printf '%s  %s\n' "$checksum" "$pending" | sha512sum -c --status; then
-                    mv -f -- "$pending" "$target"
+                    if ! mv -fT -- "$pending" "$target"; then
+                        echo "Robolectric SDK $version: cache promotion failed" >&2
+                        return 1
+                    fi
                     echo "Verified Robolectric SDK $version"
                     return 0
                 fi
