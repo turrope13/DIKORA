@@ -835,7 +835,7 @@ class AiIntelligenceCoreTest {
         assertTrue(prompt.contains("Ты — локальный ассистент."))
         assertTrue(prompt.contains(QwenTokenizer.IM_END_TAG))
         assertTrue(prompt.contains(QwenTokenizer.IM_START_TAG + "user"))
-        assertTrue(prompt.contains("Контекст базы знаний DIKORA:"))
+        assertTrue(prompt.contains("Контекст базы знаний DALVETER:"))
         assertTrue(prompt.contains("Статья: Спиннинги быстрого строя."))
         assertTrue(prompt.contains("Как выбрать спиннинг?"))
         assertTrue(prompt.endsWith(QwenTokenizer.IM_START_TAG + "assistant\n"))

@@ -175,6 +175,25 @@ class PlannerRepositoryTest {
     }
 
     @Test
+    fun rejectsBlankPlaceAndPreservesExistingPlan() = runBlocking {
+        val existing = repository.save(draft("Исходный план")).getOrThrow()
+        assertTrue(repository.save(draft("Изменение", id = existing.id).copy(placeId = " ")).isFailure)
+        assertEquals(listOf(existing), (repository.load() as PlannerLoadResult.Success).plans)
+    }
+
+    @Test
+    fun loadedPlanWithOverflowingEndDateIsNotOverwritten() = runBlocking {
+        repository.save(draft("Исходный план")).getOrThrow()
+        val rows = org.json.JSONArray(preferences.getString("plans_v1", "[]"))
+        rows.getJSONObject(0).put("startsAt", Long.MAX_VALUE)
+        val damaged = rows.toString()
+        preferences.edit().putString("plans_v1", damaged).commit()
+        assertTrue(repository.load() is PlannerLoadResult.Failure)
+        assertTrue(repository.save(draft("Новый")).isFailure)
+        assertEquals(damaged, preferences.getString("plans_v1", null))
+    }
+
+    @Test
     fun plannerTripTypesMapToMatchingJournalKindsIncludingRest() {
         assertEquals(OutingKind.FISHING, PlannerTripType.FISHING.toJournalKind())
         assertEquals(OutingKind.HUNTING, PlannerTripType.HUNTING.toJournalKind())

@@ -66,6 +66,16 @@ class KnowledgeCacheIntegrityTest {
         assertNull((store.load() as KnowledgeCatalogLoadResult.Success).catalog)
     }
 
+    @Test fun ambiguousEntriesNeverReachUiOrDirectLinks() {
+        val article = sampleCatalog().articles.single()
+        val entry = KnowledgeEntry(article, KnowledgePersonalRecord(article.id))
+        val conflicting = entry.copy(article = article.copy(title = "Different"))
+        val unrelated = entry.copy(article = article.copy(id = "other"))
+        val blank = KnowledgeEntry(article.copy(id = ""), KnowledgePersonalRecord(""))
+        assertTrue(unambiguousKnowledgeEntries(listOf(entry, conflicting, unrelated, blank)).isEmpty())
+        assertEquals(listOf(entry), unambiguousKnowledgeEntries(listOf(entry, entry)))
+    }
+
     private fun sampleCatalog() = KnowledgeCatalog(1, listOf(
         KnowledgeArticle("sample", "Sample", KnowledgeCategory.FISH, "summary", "body", null,
             "", "", "source", null, KnowledgeSourceStatus.REFERENCE, null, true, 1)

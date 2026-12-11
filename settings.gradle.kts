@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DIKORA"
+rootProject.name = "DALVETER"
 include(":app")

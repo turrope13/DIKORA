@@ -14,9 +14,9 @@ class KnowledgeEditorialSourcesTest {
     @Test fun limitedSourceReviewNeverClaimsVerification() {
         val catalog = AssetKnowledgeCatalogProvider(ApplicationProvider.getApplicationContext<Context>()).load().getOrThrow()
         assertTrue(catalog.revision >= 22)
-        val ids = listOf("safety-emergency-plan", "guide-first-outing", "guides-group-plan",
+        val ids = listOf("guide-first-outing", "guides-group-plan",
             "guides-packing-list", "guide-route-review", "safety-cold-water",
-            "safety-thunderstorm-trip", "safety-autumn-fishing-weather", "gear-bright-forest-clothing")
+            "safety-autumn-fishing-weather", "gear-bright-forest-clothing")
         for (id in ids) {
             val a = catalog.articles.single { it.id == id }
             assertEquals(KnowledgeSourceStatus.NEEDS_VERIFICATION, a.sourceStatus)

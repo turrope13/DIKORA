@@ -12,6 +12,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,6 +82,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import ru.dikora.app.data.safety.obsoleteSafetyReminderIds
 import ru.dikora.app.data.safety.SafetyChecklistGroup
 import ru.dikora.app.data.safety.SafetyChecklistItem
 import ru.dikora.app.data.safety.SafetyChecklistKind
@@ -145,12 +149,21 @@ fun SafetyScreen(
     var reminderState by remember { mutableStateOf<SafetyReminderState?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    suspend fun refresh() {
+    val refreshMutex = remember(repository) { Mutex() }
+    suspend fun refresh() = refreshMutex.withLock {
         when (val result = withContext(Dispatchers.IO) { repository.load() }) {
             is SafetyLoadResult.Success -> {
+                val obsolete = obsoleteSafetyReminderIds(snapshot?.plans.orEmpty(), result.snapshot.plans)
                 snapshot = result.snapshot
                 loadError = null
-                reminderState = withContext(Dispatchers.IO) { reminderScheduler.scheduleAll(result.snapshot.plans) }
+                reminderState = withContext(Dispatchers.IO) {
+                    var cancelledAll = true
+                    obsolete.forEach { id ->
+                        if (runCatching { reminderScheduler.cancel(id) }.isFailure) cancelledAll = false
+                    }
+                    val scheduled = reminderScheduler.scheduleAll(result.snapshot.plans)
+                    if (cancelledAll) scheduled else SafetyReminderState.SYSTEM_UNAVAILABLE
+                }
             }
             is SafetyLoadResult.Failure -> {
                 loadError = result.message
@@ -158,7 +171,36 @@ fun SafetyScreen(
             }
         }
     }
-    fun launchRefresh() { scope.launch { runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось открыть SAFETY." } } }
+    suspend fun refreshSafely() {
+        try {
+            refresh()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            loadError = error.message ?: "Не удалось обновить данные безопасности."
+            reminderState = SafetyReminderState.SYSTEM_UNAVAILABLE
+        }
+    }
+    fun launchRefresh() { scope.launch { refreshSafely() } }
+    val notificationSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        launchRefresh()
+    }
+    fun openNotificationSettings() {
+        try {
+            notificationSettingsLauncher.launch(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            })
+        } catch (_: Exception) {
+            scope.launch { snackbar.showSnackbar("Открой настройки Android → Приложения → DALVETER → Уведомления.") }
+        }
+    }
+    fun openPhone(phone: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null)))
+        } catch (_: Exception) {
+            scope.launch { snackbar.showSnackbar("Не удалось открыть системный телефон.") }
+        }
+    }
     fun mutate(action: () -> Result<*>, after: (suspend () -> Unit)? = null) {
         if (busy) return
         busy = true
@@ -181,7 +223,7 @@ fun SafetyScreen(
         } else reminderState = SafetyReminderState.PERMISSION_REQUIRED
     }
 
-    LaunchedEffect(repository) { runCatching { refresh() }.onFailure { loadError = it.message ?: "Не удалось открыть SAFETY." } }
+    LaunchedEffect(repository) { refreshSafely() }
     LaunchedEffect(initialOpenChecklists) {
         if (initialOpenChecklists) {
             section = SafetySection.CHECKLISTS
@@ -223,18 +265,30 @@ fun SafetyScreen(
         if (section == SafetySection.PLANS) {
             Column(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 4.dp)) {
                 Text("Контроль возвращения", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text("Напоминания неточные и зависят от разрешения и ограничений Android. При отсутствии связи или разрешения приложение не гарантирует доставку.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Локальные напоминания могут работать без интернета, но Android может задержать или заблокировать их. Приложение не отправляет сигналы спасателям или доверенным лицам автоматически.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { showReminderExplanation = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 2.dp)) {
                     Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Настроить напоминания")
                 }
-                reminderState?.let { Text(it.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+                reminderState?.let {
+                    Text(it.label, style = MaterialTheme.typography.labelSmall,
+                        color = if (it == SafetyReminderState.SYSTEM_UNAVAILABLE || it == SafetyReminderState.PERMISSION_REQUIRED)
+                            MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (reminderState == SafetyReminderState.PERMISSION_REQUIRED) {
+                    TextButton(onClick = ::openNotificationSettings) { Text("Открыть настройки уведомлений Android") }
+                }
+                TextButton(onClick = { openPhone("112") }) {
+                    Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Экстренная связь 112 — открыть телефон")
+                }
             }
         }
         when {
             snapshot == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (loadError == null) DikoraLoadingState(label = "Открываем SAFETY")
+                if (loadError == null) DikoraLoadingState(label = "Открываем планы безопасности")
                 else DikoraErrorState(loadError.orEmpty(), onRetry = ::launchRefresh, modifier = Modifier.padding(DikoraTokens.pageGutter))
             }
             else -> when (section) {
@@ -242,9 +296,9 @@ fun SafetyScreen(
                     plans = snapshot!!.plans, busy = busy, repository = repository,
                     onAdd = { planEditId = null; showPlanForm = true },
                     onEdit = { planEditId = it.id; showPlanForm = true },
-                    onReturned = { plan -> mutate({ repository.setPlanStatus(plan.id, SafetyPlanStatus.RETURNED) }, { reminderScheduler.cancel(plan.id) }) },
-                    onCancel = { plan -> mutate({ repository.setPlanStatus(plan.id, SafetyPlanStatus.CANCELLED) }, { reminderScheduler.cancel(plan.id) }) },
-                    onDelete = { plan -> mutate({ repository.deletePlan(plan.id) }, { reminderScheduler.cancel(plan.id) }) },
+                    onReturned = { plan -> mutate({ repository.setPlanStatus(plan.id, SafetyPlanStatus.RETURNED) }) },
+                    onCancel = { plan -> mutate({ repository.setPlanStatus(plan.id, SafetyPlanStatus.CANCELLED) }) },
+                    onDelete = { plan -> mutate({ repository.deletePlan(plan.id) }) },
                     onExtend = { plan -> planEditId = plan.id; showPlanForm = true }
                 )
                 SafetySection.CONTACTS -> ContactsSection(
@@ -252,7 +306,7 @@ fun SafetyScreen(
                     onAdd = { contactEditId = null; showContactForm = true },
                     onEdit = { contactEditId = it.id; showContactForm = true },
                     onDelete = { mutate({ repository.deleteContact(it.id) }) },
-                    onDial = { phone -> try { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phone, null))) } catch (_: Exception) { scope.launch { snackbar.showSnackbar("Не удалось открыть системный телефон.") } } }
+                    onDial = ::openPhone
                 )
                 SafetySection.CHECKLISTS -> ChecklistsSection(
                     groups = snapshot!!.checklists, busy = busy,
@@ -300,15 +354,17 @@ fun SafetyScreen(
     if (showReminderExplanation) AlertDialog(
         onDismissRequest = { showReminderExplanation = false },
         title = { Text("Локальные напоминания") },
-        text = { Text("DIKORA использует неточные локальные напоминания о времени возвращения. На Android 13 и новее требуется разрешение на уведомления. Без него, при ограничениях энергосбережения, перезапуске или настройках устройства доставка может задержаться или не состояться. Точное время и постоянный GPS не используются.") },
+        text = { Text("DALVETER использует неточные локальные напоминания о времени возвращения. На Android 13 и новее требуется разрешение на уведомления. Без него, при ограничениях энергосбережения, перезапуске или настройках устройства доставка может задержаться или не состояться. Точное время и постоянный GPS не используются.") },
         confirmButton = { TextButton(onClick = {
             showReminderExplanation = false
             if (android.os.Build.VERSION.SDK_INT >= 33 && !reminderScheduler.runtimeNotificationPermissionGranted()) {
                 notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            } else {
+            } else if (runCatching { reminderScheduler.notificationsAllowed() }.getOrDefault(false)) {
                 launchRefresh()
+            } else {
+                openNotificationSettings()
             }
-        }) { Text(if (android.os.Build.VERSION.SDK_INT >= 33 && !reminderScheduler.runtimeNotificationPermissionGranted()) "Разрешить уведомления" else "Запланировать") } },
+        }) { Text(if (android.os.Build.VERSION.SDK_INT >= 33 && !reminderScheduler.runtimeNotificationPermissionGranted()) "Разрешить уведомления" else "Проверить настройки") } },
         dismissButton = { TextButton(onClick = { showReminderExplanation = false }) { Text("Позже") } }
     )
 }
@@ -333,7 +389,23 @@ private fun ColumnScope.PlansSection(
         }
         Spacer(Modifier.height(12.dp))
         if (plans.isEmpty()) SafetyEmpty("Планов пока нет", "Сохрани место и контрольное время возвращения перед поездкой.")
-        plans.sortedBy { if (classifySafetyDeadline(it, now) == SafetyDeadlineStatus.DUE_OR_OVERDUE) 0 else 1 }.forEach { plan ->
+        val dueCount = plans.count { classifySafetyDeadline(it, now) == SafetyDeadlineStatus.DUE_OR_OVERDUE }
+        val approachingCount = plans.count { classifySafetyDeadline(it, now) == SafetyDeadlineStatus.APPROACHING }
+        if (dueCount > 0 || approachingCount > 0) {
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = if (dueCount > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Контрольное время", fontWeight = FontWeight.Bold, color = if (dueCount > 0) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text("Наступило: $dueCount · приближается: $approachingCount", style = MaterialTheme.typography.bodyMedium, color = if (dueCount > 0) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+        }
+        plans.sortedWith(compareBy<SafetyPlan> {
+            when (classifySafetyDeadline(it, now)) {
+                SafetyDeadlineStatus.DUE_OR_OVERDUE -> 0
+                SafetyDeadlineStatus.APPROACHING -> 1
+                else -> if (it.status == SafetyPlanStatus.ACTIVE) 2 else 3
+            }
+        }.thenBy { it.returnAt ?: Long.MAX_VALUE }).forEach { plan ->
             Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(15.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -448,7 +520,7 @@ private fun ColumnScope.ContactsSection(contacts: List<SafetyContact>, busy: Boo
                 }
             }
         }
-        Text("Вызов не выполняется автоматически. DIKORA не отправляет SMS и не передаёт координаты.", modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Вызов не выполняется автоматически. DALVETER не отправляет SMS и не передаёт координаты.", modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     deleteTarget?.let { contact -> AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("Удалить контакт?") }, text = { Text(contact.name) }, confirmButton = { TextButton(onClick = { onDelete(contact); deleteTarget = null }) { Text("Удалить") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }) }
 }

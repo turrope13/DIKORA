@@ -234,15 +234,12 @@ class PlaceVisitStore(context: Context) {
                     link.placeId?.let { editor.putString(key(link.outingId, PENDING_PLACE_SUFFIX), it) }
                 }
             }
-            if (editor.commit()) {
+            val committed = editor.commit()
+            val observed = loadUnsafe()
+            if (committed && observed is PlaceVisitLoadResult.Success && observed.links.toSet() == links.toSet()) {
                 PlaceVisitMutationResult.Updated
             } else {
-                val observed = loadUnsafe()
-                if (observed is PlaceVisitLoadResult.Success && observed.links.toSet() == links.toSet()) {
-                    PlaceVisitMutationResult.Updated
-                } else {
-                    PlaceVisitMutationResult.Failure("Не удалось подтвердить сохранение связи. Повтори попытку.")
-                }
+                PlaceVisitMutationResult.Failure("Запись связи на диск не подтверждена. Проверь данные перед повтором.")
             }
         } catch (error: Exception) {
             PlaceVisitMutationResult.Failure(error.message ?: "Не удалось сохранить связь.")

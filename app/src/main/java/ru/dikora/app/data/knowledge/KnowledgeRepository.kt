@@ -138,7 +138,12 @@ class KnowledgeRepository(
         if (existing == null) {
             return when (val write = catalogStorage.replace(bundled)) {
                 KnowledgeWriteResult.Updated -> KnowledgeCatalogLoadResult.Success(bundled)
-                is KnowledgeWriteResult.Failure -> KnowledgeCatalogLoadResult.Failure(write.message)
+                is KnowledgeWriteResult.Failure -> {
+                    // The bundled catalogue is readable even when its initial cache cannot be committed.
+                    // Do not retry destructive operations or claim that persistence succeeded.
+                    onWarning("Не удалось сохранить встроенный каталог. Материалы доступны из приложения. ${write.message}")
+                    KnowledgeCatalogLoadResult.Success(bundled)
+                }
             }
         }
         if (bundled.revision <= existing.revision) return KnowledgeCatalogLoadResult.Success(existing)

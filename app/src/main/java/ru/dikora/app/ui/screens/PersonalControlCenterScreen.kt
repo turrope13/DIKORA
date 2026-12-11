@@ -57,7 +57,7 @@ internal enum class ControlCenterModule(val title: String, val description: Stri
     WEATHER("WEATHER", "Личные наблюдения и прогнозы", Icons.Rounded.WbSunny),
     SAFETY("SAFETY", "Планы безопасности и чек-листы", Icons.Rounded.Shield),
     COMMUNITY("COMMUNITY", "Локальные черновики и подготовка публикаций", Icons.Rounded.Favorite),
-    INTELLIGENCE("DIKORA INTELLIGENCE", "Локальные ответы и история", Icons.Rounded.AutoAwesome)
+    INTELLIGENCE("DALVETER INTELLIGENCE", "Локальные ответы и история", Icons.Rounded.AutoAwesome)
 }
 
 internal data class ControlCenterModuleInfo(
@@ -217,7 +217,7 @@ internal fun PersonalControlCenterScreen(
                         }
                         val index = years.indexOf(year)
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Мой год с DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Мой год с DALVETER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedButton(onClick = { selectedYear = years[index + 1] }, enabled = index + 1 < years.size) { Text("Ранее") }
                                 Text(year.toString(), style = MaterialTheme.typography.titleLarge)
@@ -501,11 +501,11 @@ internal fun PersonalControlCenterScreen(
             CenterParagraph("Состояние отражает чтение при открытии этого экрана; постоянного мониторинга или фоновых проверок нет.")
             storeStates.forEach { CenterRow(it.title, it.state, it.detail) }
             CenterRow("Офлайн", "Локальные записи доступны на устройстве", "Встроенные материалы KNOWLEDGE доступны из каталога приложения; карты и прогнозы зависят от подключённых источников и локального кэша.")
-            CenterRow("DIKORA INTELLIGENCE", "Локальный модуль", "Ответы могут строиться по доступным локальным данным. Это не облачная синхронизация и не гарантия полноты.")
+            CenterRow("DALVETER INTELLIGENCE", "Локальный модуль", "Ответы могут строиться по доступным локальным данным. Это не облачная синхронизация и не гарантия полноты.")
         }
         Spacer(Modifier.height(18.dp))
         CenterSection("Помощь и информация") {
-            CenterParagraph("DIKORA можно использовать как гостевой локальный профиль: регистрация не требуется. Данные модулей и фотографии находятся в хранилище приложения; удаление приложения или потеря устройства могут привести к потере данных. Подтверждённой облачной копии нет.")
+            CenterParagraph("DALVETER можно использовать как гостевой локальный профиль: регистрация не требуется. Данные модулей и фотографии находятся в хранилище приложения; удаление приложения или потеря устройства могут привести к потере данных. Подтверждённой облачной копии нет.")
             CenterParagraph("Координаты добавляются для отдельных мест MAP/действий GPS. Перед локальной подготовкой COMMUNITY-материала приложение показывает проверку фотографий, текста и координат; серверная публикация в этой версии не подключена.")
             Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Назад в профиль") }
         }
@@ -580,7 +580,7 @@ private fun YearReviewExportButton(review: ru.dikora.app.data.journal.YearReview
     OutlinedButton(enabled = !busy && pending == null, modifier = Modifier.fillMaxWidth(), onClick = {
         pending = ru.dikora.app.data.journal.formatYearReviewReport(review, catchAvailable)
         message = null
-        try { launcher.launch("DIKORA-${review.year}.txt") }
+        try { launcher.launch("DALVETER-${review.year}.txt") }
         catch (e: Exception) { pending = null; message = "Не удалось открыть выбор файла" }
     }) { Text("Сохранить отчёт TXT") }
     Text("Файл содержит сводную личную статистику без координат и заметок.", style = MaterialTheme.typography.bodySmall)

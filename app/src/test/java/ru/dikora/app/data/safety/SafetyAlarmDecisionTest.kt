@@ -42,6 +42,21 @@ class SafetyAlarmDecisionTest {
             safetyAlarmDecision(plan.copy(returnAt = 0L), 0L, false, 4_000_000L))
     }
 
+    @Test fun duplicateOrBlankIdentitiesCannotOwnReminders() {
+        assertTrue(validSafetyReminderIdentities(listOf(plan, plan.copy(id = "b"))))
+        assertFalse(validSafetyReminderIdentities(listOf(plan, plan.copy(returnAt = 9_000_000L))))
+        assertFalse(validSafetyReminderIdentities(listOf(plan.copy(id = " "))))
+    }
+
+    @Test fun changedDeadlineStatusAndDeletedPlanInvalidateOldReminder() {
+        val other = plan.copy(id = "b")
+        assertEquals(setOf("a"), obsoleteSafetyReminderIds(listOf(plan, other),
+            listOf(plan.copy(returnAt = 9_000_000L), other)))
+        assertEquals(setOf("a"), obsoleteSafetyReminderIds(listOf(plan), listOf(plan.copy(status = SafetyPlanStatus.RETURNED))))
+        assertEquals(setOf("a"), obsoleteSafetyReminderIds(listOf(plan), emptyList()))
+        assertTrue(obsoleteSafetyReminderIds(listOf(plan), listOf(plan.copy(title = "Новое название"))).isEmpty())
+    }
+
     @Test fun remainingMinutesRoundUpAndNeverGoNegative() {
         assertEquals(2L, safetyRemainingMinutes(plan, 3_539_999L)!!)
         assertEquals(1L, safetyRemainingMinutes(plan, 3_599_999L)!!)

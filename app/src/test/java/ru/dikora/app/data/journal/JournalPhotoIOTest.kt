@@ -14,6 +14,14 @@ import org.junit.rules.TemporaryFolder
 class JournalPhotoIOTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun rejectsOversizedDecodedImagesAndInvalidDimensions() {
+        assertTrue(isJournalPhotoSizeAllowed(8000, 4000))
+        assertFalse(isJournalPhotoSizeAllowed(8001, 4000))
+        assertFalse(isJournalPhotoSizeAllowed(0, 4000))
+        assertFalse(isJournalPhotoSizeAllowed(Int.MAX_VALUE, Int.MAX_VALUE))
+        assertFalse(isSafeJournalPhotoPath(folder.root, "bad\u0000.jpg"))
+    }
+
     @Test fun exactBudgetPassesAndOversizedInputDoesNotWriteBeyondBudget() {
         val bytes = byteArrayOf(1, 2, 3)
         val output = ByteArrayOutputStream()

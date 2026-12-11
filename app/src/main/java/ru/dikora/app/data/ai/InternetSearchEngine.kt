@@ -30,7 +30,12 @@ data class ProductSearchResult(
     val notes: String = ""
 ) {
     val totalPriceRub: Int?
-        get() = if (priceRub != null) priceRub + (deliveryCostRub ?: 0) else null
+        get() {
+            val price = priceRub?.takeIf { it >= 0 } ?: return null
+            val delivery = deliveryCostRub ?: return null
+            if (delivery < 0) return null
+            return (price.toLong() + delivery).takeIf { it <= Int.MAX_VALUE }?.toInt()
+        }
 
     fun formattedPrice(): String {
         return if (priceRub != null) {
@@ -188,10 +193,10 @@ class InternetSearchEngine(
             if (searchArray != null) {
                 for (i in 0 until minOf(searchArray.length(), 5)) {
                     val item = searchArray.getJSONObject(i)
-                    val title = item.optString("title")
-                    val snippetHtml = item.optString("snippet")
+                    val title = item.opt("title") as? String ?: continue
+                    val snippetHtml = item.opt("snippet") as? String ?: continue
                     val cleanSnippet = snippetHtml.replace(Regex("<[^>]*>"), "")
-                    val pageId = item.optInt("pageid")
+                    val pageId = ru.dikora.app.data.core.StoredNumbers.exactLong(item.opt("pageid")) ?: continue
                     val articleUrl = "https://ru.wikipedia.org/?curid=$pageId"
 
                     if (title.isNotBlank() && pageId > 0) {

@@ -1,9 +1,9 @@
 <resources>
     <style name="Theme.Dikora" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#A3CC35</item>
-        <item name="android:statusBarColor">#101813</item>
-        <item name="android:navigationBarColor">#17251E</item>
+        <item name="android:colorAccent">#B8D3C0</item>
+        <item name="android:statusBarColor">#101E18</item>
+        <item name="android:navigationBarColor">#172A22</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowBackground">#101813</item>
     </style>

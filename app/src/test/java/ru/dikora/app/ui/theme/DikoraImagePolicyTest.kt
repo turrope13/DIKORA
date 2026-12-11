@@ -48,6 +48,11 @@ class DikoraImagePolicyTest {
         assertTrue(!dikoraDecodedImageFits(1, 1, 0, 512))
     }
 
+    @Test fun thumbnailAllocationUsesItsOwnBudget() {
+        assertTrue(dikoraDecodedImageFits(512, 512, 512 * 512 * 4, KNOWLEDGE_THUMBNAIL_EDGE))
+        assertTrue(!dikoraDecodedImageFits(512, 512, 512 * 512 * 4 + 1, KNOWLEDGE_THUMBNAIL_EDGE))
+    }
+
     @Test fun knowledgePreviewAndGalleryHaveSeparateDecodeBudgets() {
         assertEquals(8, dikoraImageSampleSize(4000, 3000, KNOWLEDGE_THUMBNAIL_EDGE))
         assertEquals(4, dikoraImageSampleSize(4000, 3000, KNOWLEDGE_READER_IMAGE_EDGE))

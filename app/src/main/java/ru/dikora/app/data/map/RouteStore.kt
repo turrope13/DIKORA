@@ -1,6 +1,7 @@
 package ru.dikora.app.data.map
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,8 +23,8 @@ data class RouteIntegrityReport(val routes: Int, val incompleteRoutes: Int, val 
 
 data class PlanRouteSnapshot(val routes: List<SavedRoute>, val linkedRouteId: String?)
 
-class RouteStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
+class RouteStore internal constructor(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE))
 
     fun load(): Result<List<SavedRoute>> =
         ru.dikora.app.data.core.PerformanceMonitor.session.measure("Чтение маршрутов") {
@@ -50,7 +51,9 @@ class RouteStore(context: Context) {
                     val routes = read()
                     val current = routes.singleOrNull { it.id == route.id }
                     check(current == expected) { "Маршрут изменился или удалён. Сохрани изменения отдельно или открой актуальную версию." }
-                    if (current != route) write(routes.filterNot { it.id == route.id } + route)
+                    // An earlier failed disk write can already have changed preferences in memory.
+                    // Confirm even a no-op retry, without changing route order.
+                    write(if (current == route) routes else routes.filterNot { it.id == route.id } + route)
                 }
             }
         }
@@ -184,13 +187,15 @@ class RouteStore(context: Context) {
                     preview.conflictingPlanIds.isEmpty()) { "Импорт содержит конфликты" }
                 val links = stable.getJSONObject("planLinks")
                 require(links.keys().asSequence().all { it in existingPlanIds }) { "Экспедиция не найдена" }
-                if (preview.newRoutes == 0 && links.keys().asSequence().all { planId ->
-                        prefs.getString("plan_route:" + planId, null) == links.getString(planId)
-                    }) return@runCatching preview
+                // An identical import still needs durable confirmation after an uncertain write.
                 val ids = local.mapTo(hashSetOf()) { it.id }
                 val editor = prefs.edit().putString("routes", encodeLibrary(local + incoming.filter { it.id !in ids }))
                 links.keys().forEach { planId -> editor.putString("plan_route:" + planId, links.get(planId) as String) }
                 check(editor.commit()) { "Запись импорта на диск не подтверждена" }
+                check(read() == local + incoming.filter { it.id !in ids } &&
+                    links.keys().asSequence().all { prefs.getString("plan_route:" + it, null) == links.getString(it) }) {
+                    "Импорт не подтверждён повторным чтением"
+                }
                 preview
             }
         }
@@ -255,6 +260,7 @@ class RouteStore(context: Context) {
 
     private fun write(routes: List<SavedRoute>) {
         check(prefs.edit().putString("routes",encodeLibrary(routes)).commit()) { "Запись маршрутов на диск не подтверждена" }
+        check(read() == routes) { "Запись маршрутов не подтверждена повторным чтением" }
     }
 
     private companion object { val lock = Any() }

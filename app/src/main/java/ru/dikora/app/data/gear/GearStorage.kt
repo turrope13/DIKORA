@@ -1,5 +1,7 @@
 package ru.dikora.app.data.gear
 
+import ru.dikora.app.data.isSafeLocalPhotoName
+
 import android.content.Context
 import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
@@ -43,7 +45,7 @@ class SharedPreferencesGearStorage(context: Context) : GearStorage {
                         GearUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
                     }
                 } catch (error: Exception) {
-                    GearUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить DIKORA GEAR.")
+                    GearUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить DALVETER GEAR.")
                 }
             }
         }
@@ -209,7 +211,7 @@ class SharedPreferencesGearStorage(context: Context) : GearStorage {
     }
 
     private fun isSafePhotoName(name: String): Boolean =
-        name.isNotBlank() && java.io.File(name).name == name && !name.contains('/') && !name.contains('\\')
+        isSafeLocalPhotoName(name) && !name.endsWith(".tmp")
 
     companion object {
         const val PREFERENCES_NAME = "dikora_gear"

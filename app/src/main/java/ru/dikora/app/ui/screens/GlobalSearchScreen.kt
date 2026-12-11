@@ -75,8 +75,8 @@ fun GlobalSearchScreen(
     onOpenResult: (GlobalSearchResult) -> Unit,
     onOpenFieldMode: (GlobalSearchResult) -> Unit
 ) {
-    var loadedQuery by remember { mutableStateOf<String?>(null) }
-    var load by remember { mutableStateOf<GlobalSearchLoad?>(null) }
+    var loadedQuery by remember(coordinator) { mutableStateOf<String?>(null) }
+    var load by remember(coordinator) { mutableStateOf<GlobalSearchLoad?>(null) }
     var loading by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var lastAttemptedRetry by remember { mutableIntStateOf(0) }
@@ -91,7 +91,7 @@ fun GlobalSearchScreen(
     var linkedOnly by filters.linked
     val resultsListState = rememberLazyListState()
 
-    LaunchedEffect(query, retry) {
+    LaunchedEffect(coordinator, query, retry) {
         val normalized = query.trim()
         if (normalized.isBlank()) {
             loadedQuery = ""
@@ -112,6 +112,7 @@ fun GlobalSearchScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
             load = GlobalSearchLoad(emptyList(), mapOf(GlobalSearchModule.ALL to (error.message ?: "Поиск временно недоступен.")), emptyMap(), emptySet())
             loadedQuery = normalized
         } finally {
@@ -120,7 +121,9 @@ fun GlobalSearchScreen(
     }
 
     val currentLoad = load.takeIf { loadedQuery == query.trim() }
-    val moduleResults = currentLoad?.results.orEmpty().filter { moduleFilter == GlobalSearchModule.ALL || it.module == moduleFilter }
+    val moduleResults = remember(currentLoad, moduleFilter) {
+        currentLoad?.results.orEmpty().filter { moduleFilter == GlobalSearchModule.ALL || it.module == moduleFilter }
+    }
     val now = System.currentTimeMillis()
     val yearStart = if (period == SearchPeriod.CURRENT_YEAR) currentYearStartMillis() else Long.MIN_VALUE
     val filteredResults = moduleResults.filter { result ->
@@ -141,18 +144,19 @@ fun GlobalSearchScreen(
     val hasFilters = moduleFilter != GlobalSearchModule.ALL || favoritesOnly || recentOnly ||
         period != SearchPeriod.ANY || categoryFilter != null || statusFilter != null || photosOnly || linkedOnly
     val resultsLimited = searchResultsLimited(currentLoad?.limitedModules.orEmpty(), moduleFilter)
-    val grouped = filteredResults.groupBy(GlobalSearchResult::module)
-    val orderedGroups = grouped.entries.sortedWith(
+    val orderedGroups = remember(filteredResults) {
+        filteredResults.groupBy(GlobalSearchResult::module).entries.sortedWith(
         compareBy<Map.Entry<GlobalSearchModule, List<GlobalSearchResult>>> { it.value.minOfOrNull(GlobalSearchResult::relevance) ?: Int.MAX_VALUE }
             .thenByDescending { entry -> entry.value.maxOfOrNull { it.timestamp ?: Long.MIN_VALUE } ?: Long.MIN_VALUE }
-    )
+        )
+    }
     val visibleErrors = searchVisibleDiagnostics(currentLoad?.errors.orEmpty(), moduleFilter)
     val visibleWarnings = searchVisibleDiagnostics(currentLoad?.warnings.orEmpty(), moduleFilter)
     val failedModuleCount = currentLoad?.errors?.keys?.count { it != GlobalSearchModule.ALL } ?: 0
     val anySearchSourceWorked = GlobalSearchModule.ALL !in currentLoad?.errors.orEmpty() && failedModuleCount < SEARCHABLE_MODULE_COUNT
 
     Column(Modifier.fillMaxSize()) {
-        DikoraModuleHeader("Глобальный поиск", "Локальный поиск по данным DIKORA", Icons.Rounded.Search, onBack)
+        DikoraModuleHeader("Глобальный поиск", "Локальный поиск по данным DALVETER", Icons.Rounded.Search, onBack)
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,

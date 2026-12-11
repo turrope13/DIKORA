@@ -19,13 +19,16 @@ data class LocalExportRequest(
 
     companion object {
         fun decode(value: String): LocalExportRequest? = runCatching {
+            require(value.length <= 8_192)
             val json = org.json.JSONObject(value)
+            fun requiredString(key: String) = json.opt(key) as? String ?: error("Некорректный тип поля $key")
             LocalExportRequest(
-                module = json.getString("module"),
-                recordType = json.getString("recordType"),
-                recordId = json.getString("recordId"),
-                suggestedFileName = json.getString("suggestedFileName"),
-                requiresStoredPersonalRow = json.optBoolean("requiresStoredPersonalRow", false)
+                module = requiredString("module"),
+                recordType = requiredString("recordType"),
+                recordId = requiredString("recordId"),
+                suggestedFileName = requiredString("suggestedFileName"),
+                requiresStoredPersonalRow = if (!json.has("requiresStoredPersonalRow")) false else
+                    json.opt("requiresStoredPersonalRow") as? Boolean ?: error("Некорректный флаг личной записи")
             ).also { request ->
                 require(request.module.matches(Regex("[A-Z][A-Z0-9_]{0,31}")))
                 require(request.recordType.matches(Regex("[A-Z][A-Z0-9_]{0,31}")))

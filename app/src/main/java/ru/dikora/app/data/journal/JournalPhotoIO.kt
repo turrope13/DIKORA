@@ -11,8 +11,7 @@ private val journalPhotoExtensions = setOf("jpg", "jpeg", "png", "webp", "gif", 
 
 /** Read-only path validation; does not initialize photo storage or trigger cleanup. */
 internal fun isSafeJournalPhotoPath(directory: File, name: String): Boolean {
-    if (name.isBlank() || File(name).name != name ||
-        name.contains('/') || name.contains('\\') || name.contains("..") ||
+    if (!ru.dikora.app.data.isSafeLocalPhotoName(name) || name.contains("..") ||
         name.substringAfterLast('.', "").lowercase(Locale.ROOT) !in journalPhotoExtensions) return false
     return try {
         val target = File(directory, name)
@@ -49,3 +48,7 @@ internal fun copyJournalPhotoBytes(
         copied += count
     }
 }
+
+/** Match the bounded image policy used by gear photos; use Long before multiplying. */
+internal fun isJournalPhotoSizeAllowed(width: Int, height: Int): Boolean =
+    width > 0 && height > 0 && width.toLong() * height <= 32_000_000L

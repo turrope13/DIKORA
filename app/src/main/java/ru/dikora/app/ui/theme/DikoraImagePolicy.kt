@@ -13,7 +13,7 @@ internal fun boundedDikoraImageEdge(requested: Int): Int =
 
 internal fun dikoraDecodedImageFits(width: Int, height: Int, allocationBytes: Int, maxEdge: Int): Boolean =
     width > 0 && height > 0 && maxOf(width, height) <= boundedDikoraImageEdge(maxEdge) &&
-        allocationBytes > 0 && allocationBytes.toLong() <= DIKORA_IMAGE_MAX_EDGE.toLong() * DIKORA_IMAGE_MAX_EDGE * 4
+        allocationBytes > 0 && allocationBytes.toLong() <= boundedDikoraImageEdge(maxEdge).toLong() * boundedDikoraImageEdge(maxEdge) * 4
 
 /** Choose a power-of-two sample without overflowing on extreme encoded dimensions. */
 internal fun dikoraImageSampleSize(width: Int, height: Int, maxEdge: Int = 1600): Int {

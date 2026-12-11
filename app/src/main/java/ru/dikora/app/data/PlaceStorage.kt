@@ -1,5 +1,10 @@
 package ru.dikora.app.data
 
+/** A stored media reference must be a single filename, never a directory or traversal. */
+internal fun isSafeLocalPhotoName(name: String): Boolean =
+    name.isNotBlank() && name != "." && name != ".." &&
+        '/' !in name && '\\' !in name && '\u0000' !in name && java.io.File(name).name == name
+
 /** Legacy-compatible category values for locally stored places. */
 enum class PlaceCategory(val label: String) {
     FISHING("Рыбалка"),

@@ -1,5 +1,7 @@
 package ru.dikora.app.data.gear
 
+import ru.dikora.app.data.isSafeLocalPhotoName
+
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import ru.dikora.app.data.backup.withRestoreWriter
 import android.content.ContentResolver
@@ -32,6 +34,9 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
         check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог фотографий GEAR." }
         val usedBytes = directory.listFiles()?.filter { it.isFile }?.sumOf { it.length() }
             ?: throw IOException("Не удалось проверить объём хранилища фотографий.")
+        val budget = minOf(MAX_PHOTO_BYTES, MAX_TOTAL_BYTES - usedBytes)
+        require(budget > 0) { "Достигнут общий лимит фотографий GEAR." }
+        operation.ensureActive()
         val mimeType = resolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
         val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType)
             ?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) } ?: "jpg"
@@ -41,8 +46,11 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
         try {
             val input = resolver.openInputStream(uri) ?: throw IOException("Не удалось открыть выбранную фотографию.")
             input.use { source ->
-                temporary.outputStream().buffered().use { output ->
-                    copyBoundedGearPhoto(source, output, MAX_PHOTO_BYTES) { operation.ensureActive() }
+                temporary.outputStream().use { fileOutput ->
+                    val output = fileOutput.buffered()
+                    copyBoundedGearPhoto(source, output, budget) { operation.ensureActive() }
+                    output.flush()
+                    fileOutput.fd.sync()
                 }
             }
             operation.ensureActive()
@@ -72,7 +80,7 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
         synchronized(PHOTO_LOCK) {
         if (!isSafeFileName(fileName)) return@synchronized false
         val target = File(directory, fileName)
-        !target.exists() || runCatching { target.delete() }.getOrDefault(false)
+        !target.exists() || (target.isFile && runCatching { target.delete() }.getOrDefault(false))
     }
     }
 
@@ -88,7 +96,7 @@ class InternalGearPhotoStorage(context: Context) : GearPhotoStorage {
     }
 
     private fun isSafeFileName(name: String): Boolean =
-        name.isNotBlank() && File(name).name == name && !name.contains('/') && !name.contains('\\') && !name.endsWith(".tmp")
+        isSafeLocalPhotoName(name) && !name.endsWith(".tmp")
 
     companion object {
         const val MAX_PHOTO_BYTES = 8L * 1024L * 1024L

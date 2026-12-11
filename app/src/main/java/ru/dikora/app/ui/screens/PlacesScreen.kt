@@ -1,6 +1,12 @@
 package ru.dikora.app.ui.screens
 
 import ru.dikora.app.ui.theme.DikoraTokens
+import ru.dikora.app.ui.theme.DikoraNatureMark
+import ru.dikora.app.ui.theme.DikoraPalette
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.foundation.BorderStroke
 import ru.dikora.app.ui.theme.DikoraSearchField
 import ru.dikora.app.ui.theme.DikoraPageHeading
 import ru.dikora.app.ui.theme.DikoraErrorState
@@ -156,6 +162,7 @@ private enum class PlaceHistoryFilter(val label: String) {
     ALL("Вся история"), VISITED("Есть посещения"), NEVER_VISITED("Нет связанной истории")
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlacesScreen(
     repository: PlaceRepository,
@@ -452,11 +459,23 @@ fun PlacesScreen(
         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
     ) {
         item {
-            Text("Карты", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                FilterChip(selected = !showMapOverview, onClick = { showMapOverview = false }, label = { Text("Список мест") })
-                FilterChip(selected = showMapOverview, onClick = { showMapOverview = true }, label = { Text("Карта") })
-                TextButton(onClick = { showRoutes = true }, enabled = loadResult is PlaceLoadResult.Success) { Text("Маршруты") }
+            Surface(color = DikoraPalette.ForestGreen, shape = RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { showMapCatalog = true }) { Icon(Icons.Rounded.Layers, contentDescription = "Карты и офлайн", tint = Color.White) }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        DikoraNatureMark(Modifier.size(width = 94.dp, height = 30.dp), Color.White)
+                        Text("DALVETER", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    IconButton(onClick = { showLayerControls = true }) { Icon(Icons.Rounded.Place, contentDescription = "Слои карты", tint = Color.White) }
+                }
+            }
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
+                    FilterChip(selected = showMapOverview, onClick = { showMapOverview = true }, label = { Text("Карта") })
+                    TextButton(onClick = { showRoutes = true }, enabled = loadResult is PlaceLoadResult.Success) { Text("Маршруты") }
+                    FilterChip(selected = !showMapOverview, onClick = { showMapOverview = false }, label = { Text("Сохранённое") })
+                }
             }
         }
 
@@ -466,7 +485,8 @@ fun PlacesScreen(
                     val selectedMapPlace = selectedPlace
                     val viewportHeight = (LocalConfiguration.current.screenHeightDp.dp - 220.dp).coerceIn(240.dp, 640.dp)
                     Box(
-                        Modifier.fillMaxWidth().height(viewportHeight)
+                        Modifier.fillMaxWidth().height(viewportHeight).clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         when {
                             isLoadingPlaces -> DikoraLoadingState(label = "Подготавливаем сохранённые точки")
@@ -496,47 +516,6 @@ fun PlacesScreen(
                                 }
                             }
                         }
-                        Row(
-                            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            androidx.compose.material3.Button(
-                                onClick = {
-                                    if (mapUserPosition != null) centerMapAt(mapUserPosition!!.coordinates)
-                                    else {
-                                        val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                        if (fineGranted) requestMapGps() else mapGpsPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
-                                    }
-                                },
-                                enabled = !mapGpsBusy,
-                                modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)
-                            ) { Text(if (mapGpsBusy) "GPS…" else "Моё местоположение") }
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = { showMapCatalog = true },
-                                modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)
-                            ) { Text("Карты · ${mapCatalog.entries.size}") }
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = { showLayerControls = true },
-                                modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)
-                            ) { Text("Слои") }
-                            mapCatalog.activeMap?.let { active ->
-                                androidx.compose.material3.Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                                    modifier = Modifier.padding(start = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "● ${active.displayName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
                         MapCompass(
                             rotationDegrees = mapViewport?.rotationDegrees ?: 0f,
                             onResetNorth = {
@@ -548,17 +527,44 @@ fun PlacesScreen(
                             },
                             modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
                         )
+                        Column(Modifier.align(Alignment.CenterEnd).padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            MapReferenceControl(Icons.Rounded.MyLocation, if (mapGpsBusy) "GPS…" else "Моё местоположение", !mapGpsBusy) {
+                                val position = mapUserPosition
+                                if (position != null) centerMapAt(position.coordinates)
+                                else {
+                                    val fineGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    if (fineGranted) requestMapGps() else mapGpsPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                                }
+                            }
+                            MapReferenceControl(Icons.Rounded.Add, "Приблизить", mapViewport != null && mapProvider.availability is MapBasemapAvailability.Available) { mapViewport?.let { centerMapAt(it.center, it.zoom + 1) } }
+                            MapReferenceControl(Icons.Rounded.Remove, "Отдалить", mapViewport != null && mapProvider.availability is MapBasemapAvailability.Available) { mapViewport?.let { centerMapAt(it.center, it.zoom - 1) } }
+                            MapReferenceControl(Icons.Rounded.Layers, "Слои карты", true) { showLayerControls = true }
+                        }
                         MapScaleBar(
                             viewport = mapViewport,
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(start = 8.dp, bottom = if (selectedMapPlace != null) 160.dp else 8.dp)
+                                .padding(start = 8.dp, bottom = 8.dp)
                         )
-                        selectedMapPlace?.let { place ->
+                    }
+                    mapCatalog.activeMap?.let { active -> Text("Активная карта: ${active.displayName}", style = MaterialTheme.typography.labelMedium) }
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Рядом с вами", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(if (mapUserPosition == null) "Для расчёта расстояний нужна GPS-позиция." else "Расстояния по прямой от последней GPS-позиции.", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                nearbyOrigin = mapUserPosition?.coordinates
+                                nearbyOriginLabel = "Последний GPS-фикс"
+                            }, enabled = mapUserPosition != null && loadResult is PlaceLoadResult.Success) { Text("Ближайшие сохранённые места") }
+                            OutlinedButton(onClick = { showMapOverview = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Search, null); Spacer(Modifier.width(6.dp)); Text("Поиск по сохранённым местам") }
+                        }
+                    }
+                    selectedMapPlace?.let { place ->
                             Card(
-                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)),
-                                shape = DikoraTokens.cardRadius
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                shape = DikoraTokens.cardRadiusLarge,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -588,19 +594,19 @@ fun PlacesScreen(
                                             }
                                         }
                                     }
-                                    Row(
+                                    FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         androidx.compose.material3.OutlinedButton(
                                             onClick = { showPlaceDetail = true },
-                                            modifier = Modifier.weight(1.1f).heightIn(min = DikoraTokens.touchTarget)
+                                            modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)
                                         ) { Text("Карточка") }
                                         if (latitude != null && longitude != null) {
                                             androidx.compose.material3.OutlinedButton(
                                                 onClick = { centerMapAt(PlaceCoordinates(latitude, longitude), 16) },
-                                                modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget)
+                                                modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)
                                             ) { Text("В центр") }
                                         }
                                         androidx.compose.material3.OutlinedButton(
@@ -610,7 +616,7 @@ fun PlacesScreen(
                                                 editingInitialCoordinates = null
                                                 showEditor = true
                                             },
-                                            modifier = Modifier.weight(1.1f).heightIn(min = DikoraTokens.touchTarget)
+                                            modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)
                                         ) { Text("Изменить") }
                                         IconButton(
                                             onClick = {
@@ -628,19 +634,14 @@ fun PlacesScreen(
                                         }
                                         androidx.compose.material3.OutlinedButton(
                                             onClick = { showPlaceDetail = true },
-                                            modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget)
+                                            modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)
                                         ) { Text("История") }
                                     }
                                 }
                             }
                         }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = { mapViewport?.let { centerMapAt(it.center, it.zoom - 1) } },
-                            modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget),
-                            enabled = mapCatalog.activeMap != null
-                        ) { Text("−") }
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = { showMapCatalog = true }) { Text("Карты · ${mapCatalog.entries.size}") }
                         TextButton(onClick = {
                             val center = mapViewport?.center ?: selectedMapPlace?.let { place ->
                                 if (place.latitude != null && place.longitude != null) PlaceCoordinates(place.latitude, place.longitude) else null
@@ -650,12 +651,7 @@ fun PlacesScreen(
                                 mapCameraCommandId++
                                 mapCameraCommand = MapCameraCommand(mapCameraCommandId, current.copy(center = center, rotationDegrees = current.rotationDegrees + 45f))
                             }
-                        }, modifier = Modifier.weight(1.4f).heightIn(min = DikoraTokens.touchTarget), enabled = mapCatalog.activeMap != null) { Text("Поворот") }
-                        androidx.compose.material3.OutlinedButton(
-                            onClick = { mapViewport?.let { centerMapAt(it.center, it.zoom + 1) } },
-                            modifier = Modifier.weight(1f).heightIn(min = DikoraTokens.touchTarget),
-                            enabled = mapCatalog.activeMap != null
-                        ) { Text("+") }
+                        }, modifier = Modifier.heightIn(min = DikoraTokens.touchTarget), enabled = mapCatalog.activeMap != null) { Text("Поворот") }
                         androidx.compose.material3.OutlinedButton(
                             onClick = {
                                 editingPlace = null
@@ -663,7 +659,7 @@ fun PlacesScreen(
                                 showEditor = true
                             },
                             enabled = !mapGpsBusy && mapUserPosition != null && loadResult is PlaceLoadResult.Success,
-                            modifier = Modifier.weight(2f).heightIn(min = DikoraTokens.touchTarget)
+                            modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)
                         ) { Text("Сохранить GPS") }
                     }
                     Text(
@@ -1103,7 +1099,8 @@ private fun PlaceCard(
     onOpen: () -> Unit,
     onFavorite: () -> Unit
 ) {
-    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+    Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column {
             if (!compact) {
                 PlacePhoto(photoFile, Modifier.fillMaxWidth().height(196.dp).clickable(onClick = onOpen))
@@ -1167,7 +1164,7 @@ private fun assignProducedBitmap(scope: MutableState<Bitmap?>, bitmap: Bitmap?) 
 }
 
 @Composable
-private fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
+internal fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
     val bitmap by produceState<Bitmap?>(
         initialValue = null,
         key1 = file?.absolutePath,
@@ -1687,3 +1684,11 @@ private fun formatMapBytes(bytes: Long): String = when {
 }
 
 private fun formatPlaceDate(millis: Long): String = SimpleDateFormat("d MMM yyyy", Locale("ru")).format(Date(millis))
+
+@Composable
+private fun MapReferenceControl(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) { Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp)) }
+    }
+}

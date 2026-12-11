@@ -52,7 +52,7 @@ enum class CommunityReferenceKind(val label: String) {
 
 data class CommunityProfile(
     val id: String = LOCAL_PROFILE_ID,
-    val displayName: String = "Гость DIKORA",
+    val displayName: String = GUEST_NAME,
     val avatarFileName: String? = null,
     val bio: String = "",
     val interests: List<CommunityInterest> = emptyList(),
@@ -60,7 +60,17 @@ data class CommunityProfile(
     val createdAt: Long = System.currentTimeMillis(),
     val visibility: CommunityProfileVisibility = CommunityProfileVisibility.DEVICE_ONLY
 ) {
-    companion object { const val LOCAL_PROFILE_ID = "local-community-profile" }
+    val visibleName: String
+        get() = if (displayName == LEGACY_GUEST_NAME) GUEST_NAME else displayName
+
+    val hasCustomName: Boolean
+        get() = visibleName.isNotBlank() && visibleName != GUEST_NAME
+
+    companion object {
+        const val LOCAL_PROFILE_ID = "local-community-profile"
+        private const val GUEST_NAME = "Гость DALVETER"
+        private const val LEGACY_GUEST_NAME = "Гость DIKORA"
+    }
 }
 
 data class CommunityDraft(

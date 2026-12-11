@@ -1,6 +1,7 @@
 package ru.dikora.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 import org.json.JSONException
@@ -8,8 +9,8 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** Lightweight settings/places store; the JOURNAL data path continues to use Room. */
-class LocalStore(context: Context) : PlaceStorage {
-    private val preferences = context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE)
+class LocalStore internal constructor(private val preferences: SharedPreferences) : PlaceStorage {
+    constructor(context: Context) : this(context.getSharedPreferences("dikora_local", Context.MODE_PRIVATE))
 
     var isDarkTheme: Boolean
         get() = preferences.getBoolean(KEY_DARK_THEME, false)
@@ -63,19 +64,25 @@ class LocalStore(context: Context) : PlaceStorage {
             } catch (error: Exception) {
                 return@synchronized PlaceUpdateResult.Rejected(error.message ?: "Изменение места отклонено.")
             }
+            val encoded = try {
+                require(updated.all { place -> place.photoFileNames.all(::isSafeLocalPhotoName) }) {
+                    "Имя файла фотографии недопустимо."
+                }
+                JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
+            } catch (error: Exception) {
+                return@synchronized PlaceUpdateResult.Rejected(error.message ?: "Не удалось подготовить запись мест.")
+            }
             try {
-                if (persistPlacesUnsafe(updated)) {
+                // From this point onward even an exception may leave changed metadata.
+                val committed = preferences.edit().putString(KEY_PLACES, encoded).commit()
+                val observed = loadPlacesUnsafe()
+                if (committed && observed is PlaceLoadResult.Success && observed.places == updated) {
                     PlaceUpdateResult.Updated(updated)
                 } else {
-                    val observed = loadPlacesUnsafe()
-                    if (observed is PlaceLoadResult.Success && observed.places == updated) {
-                        PlaceUpdateResult.Updated(updated)
-                    } else {
-                        PlaceUpdateResult.WriteFailed("Не удалось подтвердить сохранение мест. Повтори попытку.")
-                    }
+                    PlaceUpdateResult.WriteFailed("Запись мест на диск не подтверждена. Проверь данные перед повтором.")
                 }
             } catch (error: Exception) {
-                PlaceUpdateResult.Rejected(error.message ?: "Не удалось подготовить запись мест.")
+                PlaceUpdateResult.WriteFailed("Результат записи мест не подтверждён: " + (error.message ?: "ошибка хранилища"))
             }
         }
     }
@@ -98,12 +105,6 @@ class LocalStore(context: Context) : PlaceStorage {
         )
     }
 
-    private fun persistPlacesUnsafe(places: List<PlaceEntry>): Boolean {
-        val array = JSONArray()
-        places.forEach { array.put(it.toJson()) }
-        return preferences.edit().putString(KEY_PLACES, array.toString()).commit()
-    }
-
     private fun JSONObject.toPlaceEntry(): PlaceEntry {
         val latitude = optionalCoordinate("latitude")
         val longitude = optionalCoordinate("longitude")
@@ -124,9 +125,9 @@ class LocalStore(context: Context) : PlaceStorage {
         } else {
             buildList {
                 for (index in 0 until photoArray.length()) {
-                    val fileName = photoArray.optString(index, "")
-                    require(fileName.isNotBlank() && fileName == java.io.File(fileName).name &&
-                        !fileName.contains('/') && !fileName.contains('\\')) {
+                    val fileName = photoArray.opt(index) as? String
+                        ?: throw JSONException("Имя фотографии должно быть строкой.")
+                    require(isSafeLocalPhotoName(fileName)) {
                         "Имя файла фотографии недопустимо."
                     }
                     add(fileName)

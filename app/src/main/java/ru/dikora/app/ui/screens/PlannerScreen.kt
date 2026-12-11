@@ -1,6 +1,11 @@
 package ru.dikora.app.ui.screens
 
 import ru.dikora.app.ui.theme.DikoraTokens
+import ru.dikora.app.ui.theme.DikoraAssetImage
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
 import ru.dikora.app.ui.theme.DikoraExpeditionHeader
 import ru.dikora.app.ui.theme.DikoraSearchField
 import ru.dikora.app.ui.theme.DikoraIllustratedEmptyState
@@ -209,6 +214,8 @@ fun PlannerScreen(
     var period by rememberSaveable { mutableStateOf(PlannerPeriod.ANY) }
     var sort by rememberSaveable { mutableStateOf(PlannerPlanSort.DATE) }
     var groupByMonth by rememberSaveable { mutableStateOf(true) }
+    var advancedFiltersOpen by rememberSaveable { mutableStateOf(false) }
+    var summaryExpanded by rememberSaveable { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showPeriodMenu by remember { mutableStateOf(false) }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -398,9 +405,9 @@ fun PlannerScreen(
 
     Column(Modifier.fillMaxSize()) {
         DikoraExpeditionHeader(
-            title = "Планировщик",
+            title = "План",
             assetPath = "images/planner_hero.jpg",
-            subtitle = "Планы поездок и подготовка",
+            subtitle = "Путешествия и подготовка к выездам",
             icon = Icons.Rounded.CalendarMonth,
             onBack = onBack
         )
@@ -419,6 +426,18 @@ fun PlannerScreen(
             }
         }
         DikoraSearchField(value = query, onValueChange = { query = it }, label = "Название, место, цели или заметки", modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter, vertical = 4.dp))
+        val activeFilterCount = listOf(typeFilter != null, statusFilter != null, period != PlannerPeriod.ANY,
+            sort != PlannerPlanSort.DATE, !groupByMonth).count { it }
+        Row(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter), verticalAlignment = Alignment.CenterVertically) {
+            Text("Найдено: ${if (plans == null) "—" else sectionPlans.size.toString()}",
+                modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { advancedFiltersOpen = !advancedFiltersOpen }) {
+                Text((if (advancedFiltersOpen) "Скрыть фильтры" else "Фильтры") +
+                    (if (activeFilterCount > 0) " ($activeFilterCount)" else ""))
+            }
+        }
+        if (advancedFiltersOpen) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = typeFilter == null, onClick = { typeFilter = null }, label = { Text("Все направления") })
             PlannerTripType.entries.forEach { kind -> FilterChip(selected = typeFilter == kind, onClick = { typeFilter = if (typeFilter == kind) null else kind }, label = { Text(kind.label) }) }
@@ -438,6 +457,13 @@ fun PlannerScreen(
                 PlannerPlanSort.entries.forEach { option -> DropdownMenuItem(text = { Text(option.label) }, onClick = { sort = option; showSortMenu = false }) }
             }
             FilterChip(selected = groupByMonth, onClick = { groupByMonth = !groupByMonth }, label = { Text(if (groupByMonth) "По месяцам" else "Без групп") })
+        }
+        if (activeFilterCount > 0) {
+            TextButton(onClick = {
+                typeFilter = null; statusFilter = null; period = PlannerPeriod.ANY
+                sort = PlannerPlanSort.DATE; groupByMonth = true
+            }, modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter)) { Text("Сбросить фильтры") }
+        }
         }
         when {
             plans == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -461,14 +487,42 @@ fun PlannerScreen(
                 val averageProgress = averagePlannerPreparationProgress(availableProgress)
                 val evaluatedPlans = availableProgress.count { it.percent != null }
                 val factualOutingIds = currentPlans.flatMap { plan -> plan.linkedOutingIds.filter { id -> liveOutings.any { it.id == id } } }.distinct()
-                Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Сводка планирования", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Мои путешествия", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = { summaryExpanded = !summaryExpanded }) {
+                                Text(if (summaryExpanded) "Свернуть" else "Подробнее")
+                            }
+                        }
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, LocalDensity.current.fontScale, 2)
+                            val metrics = listOf("Всего планов" to currentPlans.size.toString(), "Ближайшие" to upcomingCount.toString(),
+                                "Завершённые" to (plansByStatus[PlannerStatus.COMPLETED] ?: 0).toString(), "Подготовка" to (averageProgress?.let { "$it%" } ?: "—"))
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                metrics.chunked(columns).forEach { group ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        group.forEach { (label, value) ->
+                                            Surface(modifier = Modifier.weight(1f), shape = DikoraTokens.controlRadius, color = MaterialTheme.colorScheme.primaryContainer) {
+                                                Column(Modifier.padding(12.dp)) {
+                                                    Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                                }
+                                            }
+                                        }
+                                        repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                            }
+                        }
+                        if (summaryExpanded) {
                         Text("${currentPlans.size} планов · ${upcomingCount} ближайших · запланировано ${plansByStatus[PlannerStatus.PLANNED] ?: 0} · завершено ${plansByStatus[PlannerStatus.COMPLETED] ?: 0} · отменено ${plansByStatus[PlannerStatus.CANCELLED] ?: 0}", style = MaterialTheme.typography.bodySmall)
                         Text("Черновики ${plansByStatus[PlannerStatus.DRAFT] ?: 0} · подготовка ${plansByStatus[PlannerStatus.PREPARING] ?: 0} · в процессе ${plansByStatus[PlannerStatus.IN_PROGRESS] ?: 0}", style = MaterialTheme.typography.bodySmall)
                         Text("${completedWithOutings} завершённых планов связаны с фактическими выездами · выездов JOURNAL: ${factualOutingIds.size}", style = MaterialTheme.typography.bodySmall)
                         Text("Без места: $plansWithoutPlace · ${plansWithIncompletePrep?.let { "с незавершённой подготовкой: $it" } ?: "прогресс подготовки неизвестен (GEAR или локальные отметки недоступны)"}${averageProgress?.let { " · средний прогресс: $it% (оценено $evaluatedPlans/${currentPlans.size})" }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
                         Text("Рыбалка ${currentPlans.count { it.type == PlannerTripType.FISHING }} · охота ${currentPlans.count { it.type == PlannerTripType.HUNTING }} · отдых ${currentPlans.count { it.type == PlannerTripType.REST }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 favoriteStoreError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -525,7 +579,7 @@ fun PlannerScreen(
                 Spacer(Modifier.height(DikoraTokens.spaceSmall))
             }
         }
-        Button(onClick = { editingPlanId = null; showEditor = true }, enabled = plans != null && !mutationInProgress, modifier = Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 10.dp).height(DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
+        Button(onClick = { editingPlanId = null; showEditor = true }, enabled = plans != null && !mutationInProgress, modifier = Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 10.dp).heightIn(min = DikoraTokens.controlHeight), shape = DikoraTokens.controlRadius) {
             Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(7.dp)); Text("Создать план")
         }
         SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -710,34 +764,36 @@ private fun PlannerPlanCard(
     onOpen: () -> Unit
 ) {
     val placeName = plan.placeId?.let { id -> places.firstOrNull { it.id == id }?.name ?: "Место больше недоступно" }
-    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().padding(15.dp)) {
+    Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.fillMaxWidth()) {
+            DikoraAssetImage(assetPath = "images/planner_hero.jpg", contentDescription = null,
+                modifier = Modifier.fillMaxWidth().height(96.dp).clickable(onClick = onOpen), shape = DikoraTokens.cardRadiusLarge, maxEdge = 640)
+            Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Column(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(plan.type.label.uppercase(Locale("ru")), modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                     Text(plan.status.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    IconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onFavorite, modifier = Modifier.size(DikoraTokens.touchTarget)) {
                         Icon(if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, contentDescription = if (favorite) "Убрать из избранного" else "В избранное", tint = if (favorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Text(plan.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                placeName?.let { Text("⌖  $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                progress?.let { prep ->
-                    if (prep.unresolvedKitCount > 0) {
-                        Text("Полная оценка недоступна · комплекты: ${prep.unresolvedKitCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                    } else if (prep.totalWork > 0) {
-                        LinearProgressIndicator(progress = { prep.fraction }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                        Text("Подготовка ${prep.percent}% · задачи ${prep.completedTasks}/${prep.totalTasks} · взять ${prep.completedRequiredItems}/${prep.totalRequiredItems} · GEAR: взято ${prep.packedGear}/${prep.selectedGear}, проверено ${prep.checkedGear}/${prep.selectedGear}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    } else Text("Подготовка ещё не задана", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (prep.missingGearCount > 0) Text("Недоступные предметы: ${prep.missingGearCount}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                placeName?.let {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
+                PlannerPreparationPanel(progress)
                 val outingCount = visiblePlannerOutings(plan, liveOutings).size
                 if (outingCount > 0) Text("Фактических выездов: $outingCount", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
             LocalExportButton(
                 request = ru.dikora.app.data.export.LocalExportRequest("PLANNER", "PLAN", plan.id, "PLANNER-${plan.title}")
             )
+            }
         }
     }
 }
@@ -828,17 +884,8 @@ private fun PlannerPlanDetailsDialog(
         },
         text = {
             Column(Modifier.heightIn(max = 590.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (gearError == null && preparationError == null) {
-                    val readiness = plannerPreparationProgress(plan, kits, items, preparation)
-                    Text("ГОТОВНОСТЬ К ВЫЕЗДУ", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                    Text(if (readiness.invalidChecklistCount > 0) "Полная оценка недоступна: некорректные пункты подготовки (${readiness.invalidChecklistCount})" else if (readiness.unresolvedKitCount > 0) "Полная оценка недоступна: отсутствуют или неоднозначны комплекты" else readiness.percent?.let { "Подготовка: $it%" } ?: "Нет пунктов для оценки")
-                    Text("Задачи: ${readiness.completedTasks}/${readiness.totalTasks} · Обязательные предметы: ${readiness.completedRequiredItems}/${readiness.totalRequiredItems}")
-                    Text("Упаковано: ${readiness.packedGear}/${readiness.selectedGear} · Проверено: ${readiness.checkedGear}/${readiness.selectedGear}")
-                    if (readiness.missingGearCount > 0 || readiness.unresolvedKitCount > 0) {
-                        Text("Недоступные предметы: ${readiness.missingGearCount} · Комплекты: ${readiness.unresolvedKitCount}", color = MaterialTheme.colorScheme.error)
-                    }
-                    Text("Процент отражает отметки подготовки, а не безопасность выезда.", style = MaterialTheme.typography.bodySmall)
-                }
+                PlannerPreparationPanel(if (gearError == null && preparationError == null) progress else null)
+                Text("Процент отражает отметки подготовки, а не безопасность выезда.", style = MaterialTheme.typography.bodySmall)
                 Text("ОСНОВНАЯ ИНФОРМАЦИЯ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("Начало: ${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", style = MaterialTheme.typography.bodyMedium)
                 PlannerResourcePanel(plan)
@@ -926,20 +973,6 @@ private fun PlannerPlanDetailsDialog(
                 if (plan.notes.isNotBlank()) PlannerDetailLine("Заметки", plan.notes)
                 Text("Участники и онлайн-приглашения не поддерживаются в локальной модели Planner.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("ПОДГОТОВКА И ЗАДАЧИ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                progress?.let { prep ->
-                    Card(shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {
-                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            if (prep.unresolvedKitCount > 0) Text("Полная оценка недоступна · комплекты: ${prep.unresolvedKitCount}", color = MaterialTheme.colorScheme.error)
-                            else if (prep.totalWork == 0) Text("Подготовка ещё не задана", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            else {
-                                Text("Прогресс подготовки · ${prep.percent}%", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                LinearProgressIndicator(progress = { prep.fraction }, modifier = Modifier.fillMaxWidth())
-                                Text("Задачи: ${prep.completedTasks}/${prep.totalTasks} · нужные вещи: ${prep.completedRequiredItems}/${prep.totalRequiredItems}", style = MaterialTheme.typography.bodySmall)
-                                Text("Снаряжение: взято ${prep.packedGear}/${prep.selectedGear} · проверено ${prep.checkedGear}/${prep.selectedGear}", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Статус", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                     Box {

@@ -148,6 +148,7 @@ import ru.dikora.app.ui.screens.PersonalControlCenterScreen
 import ru.dikora.app.ui.screens.ControlCenterModule
 import ru.dikora.app.ui.screens.ControlCenterModuleInfo
 import ru.dikora.app.ui.screens.ControlCenterStoreState
+import ru.dikora.app.ui.screens.BackupCenterScreen
 import ru.dikora.app.ui.screens.OfflineCenterScreen
 import ru.dikora.app.ui.components.LocalExportCoordinatorHost
 import ru.dikora.app.ui.theme.DikoraTheme
@@ -157,7 +158,7 @@ import ru.dikora.app.ui.theme.DikoraTokens
 enum class AppTab(val title: String, val icon: ImageVector) {
     HOME("Главная", Icons.Rounded.Home),
     DIARY("Дневник", Icons.AutoMirrored.Rounded.MenuBook),
-    PLACES("Места", Icons.Rounded.Place),
+    PLACES("Карта", Icons.Rounded.Place),
     PROFILE("Профиль", Icons.Rounded.Person)
 }
 
@@ -372,9 +373,9 @@ private fun SplashScreen() {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             LogoMark(size = 74.dp, inverse = true)
             Spacer(Modifier.height(DikoraTokens.pageGutter))
-            Text("DIKORA", color = DikoraPalette.WarmIvory, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
+            Text("DALVETER", color = DikoraPalette.WarmIvory, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
             Spacer(Modifier.height(DikoraTokens.spaceSmall))
-            Text("ЛИЧНЫЕ ИНСТРУМЕНТЫ ДЛЯ ВЫЕЗДОВ", color = DikoraPalette.MistGreen, fontSize = 11.sp, letterSpacing = 1.4.sp)
+            Text("Туда, где начинается свобода.", color = DikoraPalette.MistGreen, fontSize = 11.sp, letterSpacing = 1.4.sp)
         }
     }
 }
@@ -391,7 +392,7 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LogoMark(size = 42.dp)
-                Text("DIKORA", modifier = Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text("DALVETER", modifier = Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             }
             Spacer(Modifier.height(30.dp))
             Surface(
@@ -405,7 +406,7 @@ private fun WelcomeScreen(onContinue: () -> Unit) {
                     Column(Modifier.align(Alignment.Center).padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         LogoMark(size = 62.dp, inverse = true)
                         Spacer(Modifier.height(16.dp))
-                        Text("DIKORA", color = Color.White, fontSize = 12.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.SemiBold)
+                        Text("DALVETER", color = Color.White, fontSize = 12.sp, letterSpacing = 2.4.sp, fontWeight = FontWeight.SemiBold)
                         Text("Работает офлайн", color = DikoraPalette.SoftIvory, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                     }
                 }
@@ -477,7 +478,9 @@ private fun MainShell(
     var showCommunity by rememberSaveable { mutableStateOf(false) }
     var showControlCenter by rememberSaveable { mutableStateOf(false) }
     var returnToControlCenter by rememberSaveable { mutableStateOf(false) }
+    var controlCenterOriginTab by rememberSaveable { mutableStateOf(selectedTab) }
     var showOfflineCenter by rememberSaveable { mutableStateOf(false) }
+    var showBackupCenter by rememberSaveable { mutableStateOf(false) }
     var returnToOfflineCenter by rememberSaveable { mutableStateOf(false) }
     var offlineCenterOriginTab by rememberSaveable { mutableStateOf(selectedTab) }
     var controlCenterModuleInfo by remember { mutableStateOf(ControlCenterModule.entries.map { ControlCenterModuleInfo(it, state = "Не проверено", detail = "Чтение выполняется при открытии центра управления.") }) }
@@ -560,31 +563,31 @@ private fun MainShell(
                 val modules = listOf(
                     ControlCenterModuleInfo(ControlCenterModule.JOURNAL, state = "Не проверено", detail = "Журнал использует Room; число и целостность записей здесь отдельно не проверяются."),
                     when (places) {
-                        is ru.dikora.app.data.PlaceLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.MAP, "${places.places.size} мест", "Работает")
+                        is ru.dikora.app.data.PlaceLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.MAP, "${places.places.size} мест", "Чтение успешно")
                         is ru.dikora.app.data.PlaceLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.MAP, state = "Ошибка чтения", detail = places.message)
                     },
                     when (gear) {
-                        is ru.dikora.app.data.gear.GearLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.GEAR, "${gear.snapshot.items.size} предметов", "Работает", "Комплектов: ${gear.snapshot.kits.size} (включая встроенные).")
+                        is ru.dikora.app.data.gear.GearLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.GEAR, "${gear.snapshot.items.size} предметов", "Чтение успешно", "Комплектов: ${gear.snapshot.kits.size} (включая встроенные).")
                         is ru.dikora.app.data.gear.GearLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.GEAR, state = "Ошибка чтения", detail = gear.message)
                     },
                     when (plans) {
-                        is ru.dikora.app.data.planner.PlannerLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.PLANNER, "${plans.plans.size} планов", "Работает")
+                        is ru.dikora.app.data.planner.PlannerLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.PLANNER, "${plans.plans.size} планов", "Чтение успешно")
                         is ru.dikora.app.data.planner.PlannerLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.PLANNER, state = "Ошибка чтения", detail = plans.message)
                     },
-                    if (knowledge.isSuccess) ControlCenterModuleInfo(ControlCenterModule.KNOWLEDGE, "${knowledge.getOrThrow().size} личных записей", "Работает", "Число касается только сохранённых личных записей, не встроенного каталога.")
+                    if (knowledge.isSuccess) ControlCenterModuleInfo(ControlCenterModule.KNOWLEDGE, "${knowledge.getOrThrow().size} личных записей", "Чтение успешно", "Число касается только сохранённых личных записей, не встроенного каталога.")
                     else ControlCenterModuleInfo(ControlCenterModule.KNOWLEDGE, state = "Ошибка чтения", detail = knowledge.exceptionOrNull()?.message ?: "Не удалось прочитать личные записи."),
                     when (weather) {
-                        is WeatherLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.WEATHER, "${weather.observations.size} наблюдений", "Работает", "Сохранённых мест: ${weather.locations.size}; прогнозы: ${weather.forecasts.size} (кэш).")
+                        is WeatherLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.WEATHER, "${weather.observations.size} наблюдений", "Чтение успешно", "Сохранённых мест: ${weather.locations.size}; прогнозы: ${weather.forecasts.size} (кэш).")
                         is WeatherLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.WEATHER, state = "Ошибка чтения", detail = weather.message)
                     },
                     when (safety) {
-                        is ru.dikora.app.data.safety.SafetyLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.SAFETY, "${safety.snapshot.plans.size} планов · ${safety.snapshot.contacts.size} контактов", "Работает")
+                        is ru.dikora.app.data.safety.SafetyLoadResult.Success -> ControlCenterModuleInfo(ControlCenterModule.SAFETY, "${safety.snapshot.plans.size} планов · ${safety.snapshot.contacts.size} контактов", "Чтение успешно")
                         is ru.dikora.app.data.safety.SafetyLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.SAFETY, state = "Ошибка чтения", detail = safety.message)
                     },
                     when (community) {
                         is CommunityLoadResult.Success -> {
                             val drafts = community.snapshot.drafts.count { it.status != ru.dikora.app.data.community.CommunityDraftStatus.PUBLISHED }
-                            ControlCenterModuleInfo(ControlCenterModule.COMMUNITY, "$drafts локальных черновиков", "Работает", "Опубликованные сервером записи в это число не входят.")
+                            ControlCenterModuleInfo(ControlCenterModule.COMMUNITY, "$drafts локальных черновиков", "Чтение успешно", "Опубликованные сервером записи в это число не входят.")
                         }
                         is CommunityLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.COMMUNITY, state = "Ошибка чтения", detail = community.message)
                     },
@@ -593,25 +596,27 @@ private fun MainShell(
                         is ru.dikora.app.data.ai.AiLoadResult.Failure -> ControlCenterModuleInfo(ControlCenterModule.INTELLIGENCE, state = "Ошибка чтения", detail = intelligence.message)
                     }
                 )
-                val mapCatalog = runCatching { ru.dikora.app.data.map.OfflineMapCatalog(context).snapshot() }.getOrNull()
+                val mapCatalogResult = runCatching { ru.dikora.app.data.map.OfflineMapCatalog(context).snapshot() }
+                val mapCatalog = mapCatalogResult.getOrNull()
                 val activeMap = mapCatalog?.activeMap
                 val states = listOf(
                     ControlCenterStoreState("JOURNAL · Room", "Не проверено", "Целостность базы отдельно не проверялась."),
-                    ControlCenterStoreState("MAP · локальные места", if (places is ru.dikora.app.data.PlaceLoadResult.Success) "Работает" else "Ошибка", (places as? ru.dikora.app.data.PlaceLoadResult.Failure)?.message),
-                    ControlCenterStoreState("GEAR · хранилище", if (gear is ru.dikora.app.data.gear.GearLoadResult.Success) "Работает" else "Ошибка", (gear as? ru.dikora.app.data.gear.GearLoadResult.Failure)?.message),
-                    ControlCenterStoreState("PLANNER · хранилище", if (plans is ru.dikora.app.data.planner.PlannerLoadResult.Success) "Работает" else "Ошибка", (plans as? ru.dikora.app.data.planner.PlannerLoadResult.Failure)?.message),
-                    ControlCenterStoreState("KNOWLEDGE · личные записи", if (knowledge.isSuccess) "Работает" else "Ошибка", knowledge.exceptionOrNull()?.message),
-                    ControlCenterStoreState("WEATHER · локальные записи", if (weather is WeatherLoadResult.Success) "Работает" else "Ошибка", (weather as? WeatherLoadResult.Failure)?.message),
+                    ControlCenterStoreState("MAP · локальные места", if (places is ru.dikora.app.data.PlaceLoadResult.Success) "Чтение успешно" else "Ошибка", (places as? ru.dikora.app.data.PlaceLoadResult.Failure)?.message),
+                    ControlCenterStoreState("GEAR · хранилище", if (gear is ru.dikora.app.data.gear.GearLoadResult.Success) "Чтение успешно" else "Ошибка", (gear as? ru.dikora.app.data.gear.GearLoadResult.Failure)?.message),
+                    ControlCenterStoreState("PLANNER · хранилище", if (plans is ru.dikora.app.data.planner.PlannerLoadResult.Success) "Чтение успешно" else "Ошибка", (plans as? ru.dikora.app.data.planner.PlannerLoadResult.Failure)?.message),
+                    ControlCenterStoreState("KNOWLEDGE · личные записи", if (knowledge.isSuccess) "Чтение успешно" else "Ошибка", knowledge.exceptionOrNull()?.message),
+                    ControlCenterStoreState("WEATHER · локальные записи", if (weather is WeatherLoadResult.Success) "Чтение успешно" else "Ошибка", (weather as? WeatherLoadResult.Failure)?.message),
                     ControlCenterStoreState("WEATHER · прогнозный провайдер", if (weatherRepository.forecastProvider is ru.dikora.app.data.weather.NotConfiguredWeatherProvider) "Не настроено" else "Настроен · не проверен", "Получение прогноза также зависит от доступности сети; сохранённый кэш читается локально."),
                     ControlCenterStoreState(
                         "MAP · офлайн-карта",
-                        if (activeMap != null) "Активна" else if ((mapCatalog?.entries?.size ?: 0) > 0) "Не выбрана" else "Каталог пуст",
-                        if (activeMap != null) "Активна карта: ${activeMap.displayName} (Mapsforge v${activeMap.formatVersion ?: "н/д"})."
+                        if (mapCatalogResult.isFailure) "Ошибка чтения" else if (activeMap != null) "Активна" else if ((mapCatalog?.entries?.size ?: 0) > 0) "Не выбрана" else "Каталог пуст",
+                        if (mapCatalogResult.isFailure) "Не удалось прочитать каталог; данные не считаются отсутствующими."
+                        else if (activeMap != null) "Активна карта: ${activeMap.displayName} (Mapsforge v${activeMap.formatVersion ?: "н/д"})."
                         else "Импортируйте и активируйте файл .map в каталоге карт."
                     ),
-                    ControlCenterStoreState("SAFETY · хранилище", if (safety is ru.dikora.app.data.safety.SafetyLoadResult.Success) "Работает" else "Ошибка", (safety as? ru.dikora.app.data.safety.SafetyLoadResult.Failure)?.message),
-                    ControlCenterStoreState("COMMUNITY · локальные данные", if (community is CommunityLoadResult.Success) "Работает" else "Ошибка", (community as? CommunityLoadResult.Failure)?.message),
-                    ControlCenterStoreState("DIKORA INTELLIGENCE · история", if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Читается локально" else "Ошибка", (intelligence as? ru.dikora.app.data.ai.AiLoadResult.Failure)?.message ?: if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Выполнение ответа этим обзором не запускалось." else null)
+                    ControlCenterStoreState("SAFETY · хранилище", if (safety is ru.dikora.app.data.safety.SafetyLoadResult.Success) "Чтение успешно" else "Ошибка", (safety as? ru.dikora.app.data.safety.SafetyLoadResult.Failure)?.message),
+                    ControlCenterStoreState("COMMUNITY · локальные данные", if (community is CommunityLoadResult.Success) "Чтение успешно" else "Ошибка", (community as? CommunityLoadResult.Failure)?.message),
+                    ControlCenterStoreState("DALVETER INTELLIGENCE · история", if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Читается локально" else "Ошибка", (intelligence as? ru.dikora.app.data.ai.AiLoadResult.Failure)?.message ?: if (intelligence is ru.dikora.app.data.ai.AiLoadResult.Success) "Выполнение ответа этим обзором не запускалось." else null)
                 )
                 modules to states
             }
@@ -621,7 +626,7 @@ private fun MainShell(
     }
     fun openGlobalSearch(initialQuery: String = "", fromCatalog: Boolean = false) {
         globalSearchState.removeState("global-search")
-        globalSearchQuery = initialQuery
+        globalSearchQuery = initialQuery.take(ru.dikora.app.data.search.GLOBAL_SEARCH_QUERY_LIMIT)
         globalSearchOriginTab = selectedTab
         globalSearchReturnToCatalog = fromCatalog
         returnToGlobalSearchFromJournal = false
@@ -745,12 +750,21 @@ private fun MainShell(
         returnToPlannerAfterKnowledge = false
         returnToPlannerAfterWeather = false
         pendingPlannerPlanId = null
+        pendingPlannerKitId = null
+        pendingPlannerSection = null
         pendingPlaceId = null
         pendingGearItemId = null
+        pendingAiGearKitId = null
+        gearCreateRequest = 0
         pendingSafetyPlanId = null
+        pendingPlannerSafetyLinkPlanId = null
         pendingSafetyPlanDraft = null
         pendingSafetyOpenChecklists = false
         pendingCommunityDraftId = null
+        pendingCommunityOutingId = null
+        pendingCommunityProfile = false
+        pendingAiWeatherObservationId = null
+        pendingWeatherForecastLocationId = null
         pendingWeatherOutingId = null
         pendingWeatherMapPlaceId = null
         pendingWeatherPlanId = null
@@ -758,6 +772,8 @@ private fun MainShell(
         pendingSearchKnowledgeArticleId = null
         journalDestinationId = null
         journalStartRequest = 0
+        placeLaunchForJournal = null
+        plannerLaunch = null
         plannerCreateRequest = 0
         showFieldMode = true
         returnToFieldAfterModule = false
@@ -845,9 +861,14 @@ private fun MainShell(
             onReturnToTab(offlineCenterOriginTab)
             showOfflineCenter = true
         } else {
-            onReturnToTab(AppTab.PROFILE)
+            onReturnToTab(controlCenterOriginTab)
             showControlCenter = true
         }
+    }
+    fun openControlCenter() {
+        controlCenterOriginTab = selectedTab
+        returnToControlCenter = false
+        showControlCenter = true
     }
     fun openOfflineCenter() {
         offlineCenterOriginTab = selectedTab
@@ -884,9 +905,11 @@ private fun MainShell(
             ControlCenterModule.INTELLIGENCE -> { aiLaunchContext = AiLaunchContext(); pendingAiQuestion = null; showAi = true }
         }
     }
-    val hasOverlayOpen = showControlCenter || returnToControlCenter || showOfflineCenter || returnToOfflineCenter || showFieldMode || returnToFieldAfterModule || showAi || showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog || showGlobalSearch || returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
+    val hasOverlayOpen = showBackupCenter || showControlCenter || returnToControlCenter || showOfflineCenter || returnToOfflineCenter || showFieldMode || returnToFieldAfterModule || showAi || showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog || showGlobalSearch || returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
     BackHandler(enabled = hasOverlayOpen || hasTabHistory || selectedTab != AppTab.HOME) {
-        if (showOfflineCenter) {
+        if (showBackupCenter) {
+            showBackupCenter = false
+        } else if (showOfflineCenter) {
             showOfflineCenter = false
         } else if (returnToOfflineCenter) {
             returnToControlCenterNow()
@@ -915,6 +938,8 @@ private fun MainShell(
         } else if (showGear && returnToPlannerAfterGear) {
             showGear = false
             gearCreateRequest = 0
+            pendingGearItemId = null
+            pendingAiGearKitId = null
             returnToPlannerAfterGear = false
             showPlanner = true
         } else if (showKnowledge && returnToPlannerAfterKnowledge) {
@@ -934,11 +959,16 @@ private fun MainShell(
         } else if (showWeather && returnToPlannerAfterWeather) {
             showWeather = false
             returnToPlannerAfterWeather = false
+            pendingAiWeatherObservationId = null
+            pendingWeatherForecastLocationId = null
             pendingWeatherOutingId = null
             pendingWeatherMapPlaceId = null
             pendingWeatherPlanId = null
             showPlanner = true
-        } else if (returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace) {
+        } else if (ru.dikora.app.ui.shouldReturnToSearchFromRoot(
+                returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace,
+                showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog
+            )) {
             returnToGlobalSearch()
         } else if (showGlobalSearch && !showGear && !showPlanner && !showKnowledge && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog) {
             closeGlobalSearch()
@@ -954,6 +984,19 @@ private fun MainShell(
             pendingCommunityDraftId = null
             pendingCommunityProfile = false
             pendingSearchKnowledgeArticleId = null
+            pendingAiKnowledgeArticleId = null
+            pendingGearItemId = null
+            pendingAiGearKitId = null
+            pendingPlannerPlanId = null
+            pendingPlannerKitId = null
+            pendingPlannerSection = null
+            plannerCreateRequest = 0
+            pendingSafetyPlanId = null
+            pendingSafetyPlanDraft = null
+            pendingSafetyOpenChecklists = false
+            pendingPlannerSafetyLinkPlanId = null
+            pendingAiWeatherObservationId = null
+            pendingWeatherForecastLocationId = null
             pendingWeatherOutingId = null
             pendingWeatherMapPlaceId = null
             pendingWeatherPlanId = null
@@ -978,7 +1021,7 @@ private fun MainShell(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter &&
+            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter && !showBackupCenter &&
                 !returnToControlCenter && !returnToOfflineCenter && !returnToFieldAfterModule &&
                 !returnToGlobalSearchFromJournal && !returnToGlobalSearchFromPlace &&
                 (!showKnowledge || !contextualKnowledge)) {
@@ -986,16 +1029,18 @@ private fun MainShell(
                     selectedTab = selectedTab,
                     knowledgeSelected = showKnowledge && !showAi,
                     aiSelected = showAi,
-                    onOpenAi = {
-                        if (!showAi) {
-                            returnToKnowledgeAfterAiTab = showKnowledge
-                            showKnowledge = false
-                            pendingSearchKnowledgeArticleId = null
-                            pendingAiKnowledgeArticleId = null
-                            aiLaunchContext = AiLaunchContext()
-                            pendingAiQuestion = null
-                            showAi = true
-                        }
+                    onOpenPlanner = {
+                        returnToKnowledgeAfterAiTab = false
+                        showAi = false
+                        aiLaunchContext = AiLaunchContext()
+                        pendingAiQuestion = null
+                        showKnowledge = false
+                        pendingSearchKnowledgeArticleId = null
+                        pendingAiKnowledgeArticleId = null
+                        returnToPlannerAfterKnowledge = false
+                        pendingPlannerPlanId = null
+                        pendingPlannerSection = PlannerWorkspaceSection.ALL
+                        showPlanner = true
                     },
                     onSelectTab = { tab ->
                         returnToKnowledgeAfterAiTab = false
@@ -1025,7 +1070,11 @@ private fun MainShell(
             }
         }
     ) { padding ->
-        if (showOfflineCenter) {
+        if (showBackupCenter) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                BackupCenterScreen(onBack = { showBackupCenter = false })
+            }
+        } else if (showOfflineCenter) {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 OfflineCenterScreen(
                     journalRepository = journalRepository,
@@ -1203,8 +1252,12 @@ private fun MainShell(
                 )
             }
         } else if (showWeather) {
-            val mapWeatherResult = remember(placeRepository) { placeRepository.loadPlaces() }
-            val weatherPlannerResult = remember(plannerRepository) { plannerRepository.load() }
+            val mapWeatherResult by produceState<ru.dikora.app.data.PlaceLoadResult?>(null, placeRepository) {
+                value = withContext(Dispatchers.IO) { placeRepository.loadPlaces() }
+            }
+            val weatherPlannerResult by produceState<ru.dikora.app.data.planner.PlannerLoadResult?>(null, plannerRepository) {
+                value = withContext(Dispatchers.IO) { plannerRepository.load() }
+            }
             Box(Modifier.fillMaxSize().padding(padding)) {
                 WeatherScreen(
                     repository = weatherRepository,
@@ -1259,11 +1312,11 @@ private fun MainShell(
                     onOpenAi = { launchAiFromCurrentScreen() },
                     onOpenSearch = { openGlobalSearch(fromCatalog = true) },
                     onOpenJournal = { showFeatureCatalog = false; onSelectTab(AppTab.DIARY) },
-                    onOpenFieldMode = { showFeatureCatalog = false; showFieldMode = true },
+                    onOpenFieldMode = { showFeatureCatalog = false; launchFieldMode(null, null, null, FieldModeOrigin.SHELL) },
                     onOpenPlaces = { showFeatureCatalog = false; onSelectTab(AppTab.PLACES) },
-                    onOpenOfflineCenter = { showFeatureCatalog = false; showOfflineCenter = true },
-                    onOpenBackupCenter = { showFeatureCatalog = false; showOfflineCenter = true },
-                    onOpenControlCenter = { showFeatureCatalog = false; showControlCenter = true },
+                    onOpenOfflineCenter = { showFeatureCatalog = false; openOfflineCenter() },
+                    onOpenBackupCenter = { showBackupCenter = true },
+                    onOpenControlCenter = { showFeatureCatalog = false; openControlCenter() },
                     onOpenProfile = { showFeatureCatalog = false; onSelectTab(AppTab.PROFILE) },
                     onSearchPersonalData = { query -> openGlobalSearch(initialQuery = query, fromCatalog = true) }
                 )
@@ -1508,7 +1561,7 @@ private fun MainShell(
                     GlobalSearchScreen(
                         coordinator = globalSearchCoordinator,
                         query = globalSearchQuery,
-                        onQueryChange = { globalSearchQuery = it },
+                        onQueryChange = { globalSearchQuery = it.take(ru.dikora.app.data.search.GLOBAL_SEARCH_QUERY_LIMIT) },
                         onBack = ::closeGlobalSearch,
                         onOpenResult = ::openGlobalSearchResult,
                         onOpenFieldMode = ::openGlobalSearchFieldMode
@@ -1633,9 +1686,15 @@ private fun MainShell(
                 AppTab.PROFILE -> ProfileScreen(
                     darkTheme,
                     onDarkThemeChange,
-                    onOpenCommunity = { pendingCommunityOutingId = null; showCommunity = true },
-                    onOpenControlCenter = { showControlCenter = true; returnToControlCenter = false },
-                    onOpenOfflineCenter = ::openOfflineCenter
+                    onOpenCommunity = {
+                        pendingCommunityOutingId = null
+                        pendingCommunityDraftId = null
+                        pendingCommunityProfile = true
+                        showCommunity = true
+                    },
+                    onOpenControlCenter = ::openControlCenter,
+                    onOpenOfflineCenter = ::openOfflineCenter,
+                    onOpenBackupCenter = { showBackupCenter = true }
                 )
             }
         }

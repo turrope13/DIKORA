@@ -1,0 +1,2 @@
+# DALVETER approved reference assets
+Four seasonal illustrations are cropped directly from the first handset in the approved generated board «Главная и навигация» (1122×1402 PNG). They are decorative, not documentary images or species-identification references. Original crop bounds (pixels): spring 75,993–141,1029; summer 148,993–213,1029; autumn 221,993–286,1029; winter 296,993–360,1029. WebP quality 48. Small resolution intentionally retained; these are provisional crops, not high-resolution originals.

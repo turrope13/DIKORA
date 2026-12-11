@@ -62,6 +62,19 @@ class OfflineMapIndexIntegrityTest {
         rejectWithoutRewrite(validIndex().apply { setProperty("activeMapId", UUID.randomUUID().toString()) })
     }
 
+    @Test fun invalidCoverageAndImportDatesCannotBeRewritten() {
+        rejectWithoutRewrite(validIndex().apply { setProperty("entry.0.imported", "0") })
+        rejectWithoutRewrite(validIndex().apply { setProperty("entry.0.minLat", "10") })
+        for (minLat in listOf("NaN", "91", "70")) {
+            rejectWithoutRewrite(validIndex().apply {
+                setProperty("entry.0.minLat", minLat)
+                setProperty("entry.0.maxLat", "60")
+                setProperty("entry.0.minLon", "20")
+                setProperty("entry.0.maxLon", "40")
+            })
+        }
+    }
+
     @Test fun validIndexRemainsReadable() = runBlocking {
         val properties = validIndex()
         index.outputStream().use { properties.store(it, null) }

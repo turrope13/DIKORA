@@ -61,10 +61,11 @@ class SharedPreferencesWeatherStorage(context: Context) : WeatherStorage {
     }
 
     private fun JSONObject.toSnapshot(): WeatherSnapshot {
-        if (optInt("schemaVersion", -1) != SCHEMA_VERSION) throw JSONException("Неизвестная версия локального хранилища WEATHER.")
+        if (ru.dikora.app.data.core.StoredNumbers.exactInt(opt("schemaVersion")) != SCHEMA_VERSION) throw JSONException("Неизвестная версия локального хранилища WEATHER.")
         val locations = optJSONArray("locations") ?: throw JSONException("В хранилище отсутствует список мест.")
         val observations = optJSONArray("observations") ?: throw JSONException("В хранилище отсутствует список наблюдений.")
-        val forecasts = optJSONArray("forecasts") ?: JSONArray()
+        val forecasts = if (!has("forecasts")) JSONArray() else optJSONArray("forecasts")
+            ?: throw JSONException("Список прогнозов повреждён.")
         return WeatherSnapshot(
             locations = buildList {
                 for (index in 0 until locations.length()) add(locations.optJSONObject(index)?.toLocation() ?: throw JSONException("Место №${index + 1} имеет неверный формат."))
@@ -171,6 +172,8 @@ class SharedPreferencesWeatherStorage(context: Context) : WeatherStorage {
         require(snapshot.locations.size <= MAX_LOCATIONS) { "Достигнут локальный предел сохранённых погодных мест ($MAX_LOCATIONS). Удали ненужные места вручную." }
         require(snapshot.observations.size <= MAX_OBSERVATIONS) { "Достигнут локальный предел наблюдений ($MAX_OBSERVATIONS). Экспорт или архивирование пока не предусмотрены." }
         require(snapshot.locations.map { it.id }.distinct().size == snapshot.locations.size) { "У погодных мест повторяются ID." }
+        val mapIds = snapshot.locations.mapNotNull { it.mapPlaceId }
+        require(mapIds.none(String::isBlank) && mapIds.distinct().size == mapIds.size) { "Связи погодных мест с MAP неоднозначны или повреждены." }
         require(snapshot.observations.map { it.id }.distinct().size == snapshot.observations.size) { "У погодных записей повторяются ID." }
         require(snapshot.forecasts.map { it.locationId }.distinct().size == snapshot.forecasts.size) { "В кэше прогноза повторяются ID мест." }
         require(snapshot.forecasts.sumOf { 1 + it.hourly.size + it.daily.size } <= MAX_TOTAL_FORECAST_POINTS) { "Общий локальный кэш прогноза превышает допустимый размер." }
@@ -182,6 +185,8 @@ class SharedPreferencesWeatherStorage(context: Context) : WeatherStorage {
         }
         snapshot.observations.forEach { row ->
             require(row.id.isNotBlank() && row.observedAt > 0L && row.createdAt > 0L && row.updatedAt >= row.createdAt) { "У погодной записи неверны ID или временные метки." }
+            require(row.mapPlaceId == null || row.mapPlaceId.isNotBlank()) { "ID места наблюдения указан неверно." }
+            require(row.outingId == null || row.outingId.isNotBlank()) { "ID выезда наблюдения указан неверно." }
             require(row.locationName.length <= MAX_NAME_LENGTH && row.comment.length <= MAX_COMMENT_LENGTH) { "Название места или заметка превышает допустимый размер." }
             require(row.temperatureC == null || row.temperatureC.isFinite() && row.temperatureC in -100.0..70.0) { "Температура указана вне допустимого диапазона." }
             require(row.feelsLikeC == null || row.feelsLikeC.isFinite() && row.feelsLikeC in -100.0..70.0) { "Ощущаемая температура указана вне допустимого диапазона." }
@@ -212,7 +217,7 @@ class SharedPreferencesWeatherStorage(context: Context) : WeatherStorage {
         }
     }
 
-    private fun isSafePhotoName(value: String): Boolean = value == File(value).name && !value.contains('/') && !value.contains('\\') && value.endsWith(".jpg")
+    private fun isSafePhotoName(value: String): Boolean = ru.dikora.app.data.isSafeLocalPhotoName(value) && value.endsWith(".jpg")
     private fun JSONObject.requiredString(key: String, allowBlank: Boolean = false): String {
         val value = opt(key) as? String ?: throw JSONException("Поле $key имеет неверный формат.")
         if (!allowBlank && value.isBlank()) throw JSONException("Поле $key не может быть пустым.")

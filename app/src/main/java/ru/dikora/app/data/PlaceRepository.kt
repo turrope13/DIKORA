@@ -7,6 +7,8 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import ru.dikora.app.data.backup.withRestoreWriterResult
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,7 +52,7 @@ class LocalPlaceRepository(
     private val storage: PlaceStorage,
     private val photoStorage: PlacePhotoStorage
 ) : PlaceRepository {
-    private val mutationMutex = Mutex()
+    private val mutationMutex = MAP_MUTATION_MUTEX
 
     override fun loadPlaces(): PlaceLoadResult = storage.loadPlaces()
 
@@ -128,10 +130,10 @@ class LocalPlaceRepository(
                             }
                         }
                     } catch (cancelled: CancellationException) {
-                        copiedPhotoNames.forEach(photoStorage::delete)
+                        // Storage was invoked: persistence may already have occurred.
                         throw cancelled
                     } catch (error: Exception) {
-                        copiedPhotoNames.forEach(photoStorage::delete)
+                        // Only an explicit pre-write Rejected permits removing copies.
                         throw error
                     }
 
@@ -203,6 +205,7 @@ class LocalPlaceRepository(
     override fun photoFile(fileName: String): File = photoStorage.file(fileName)
 
     private companion object {
+        val MAP_MUTATION_MUTEX = Mutex()
         const val MAX_PHOTOS_PER_PLACE = 6
     }
 }
@@ -221,11 +224,14 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
 
     override suspend fun copyFrom(uri: Uri): String = withRestoreWriter {
         withContext(Dispatchers.IO) {
+        val coroutine = currentCoroutineContext()
+        coroutine.ensureActive()
         val mimeType = resolver.getType(uri)
         require(mimeType?.startsWith("image/") == true) { "Выбери файл изображения." }
         synchronized(PHOTO_STORAGE_LOCK) {
             check(directory.exists() || directory.mkdirs()) { "Не удалось создать каталог фотографий." }
-            val existingBytes = directory.listFiles().orEmpty().filter { it.isFile }.sumOf { it.length() }
+            val existingBytes = requireNotNull(directory.listFiles()) { "Не удалось проверить размер хранилища фотографий MAP." }
+                .filter { it.isFile }.sumOf { it.length() }
             check(existingBytes < MAX_TOTAL_PHOTO_BYTES) {
                 "Достигнут лимит локального хранилища фотографий MAP (256 МБ). Удали ненужные фото и повтори попытку."
             }
@@ -239,22 +245,17 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
                 val input = resolver.openInputStream(uri) ?: throw IOException("Не удалось открыть выбранное изображение.")
                 input.use { source ->
                     target.outputStream().use { output ->
-                        val buffer = ByteArray(COPY_BUFFER_SIZE)
-                        var copiedBytes = 0L
-                        while (true) {
-                            val count = source.read(buffer)
-                            if (count < 0) break
-                            copiedBytes += count
-                            if (copiedBytes > MAX_PHOTO_BYTES) {
-                                throw IOException("Размер одной фотографии не должен превышать 20 МБ.")
-                            }
-                            if (existingBytes + copiedBytes > MAX_TOTAL_PHOTO_BYTES) {
-                                throw IOException("Достигнут лимит локального хранилища фотографий MAP (256 МБ).")
-                            }
-                            output.write(buffer, 0, count)
-                        }
-                        if (copiedBytes == 0L) throw IOException("Выбранный файл пуст.")
+                        val budget = minOf(MAX_PHOTO_BYTES, MAX_TOTAL_PHOTO_BYTES - existingBytes)
+                        copyPlacePhotoBytes(source, output, budget) { coroutine.ensureActive() }
+                        output.fd.sync()
                     }
+                }
+                coroutine.ensureActive()
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(target.absolutePath, bounds)
+                require(bounds.outWidth > 0 && bounds.outHeight > 0 &&
+                    bounds.outWidth.toLong() * bounds.outHeight <= 32_000_000L) {
+                    "Изображение повреждено или превышает допустимое разрешение 32 Мп."
                 }
                 fileName
             } catch (error: Throwable) {
@@ -269,7 +270,7 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
         if (!isSafeFileName(fileName)) false
         else {
             val target = File(directory, fileName)
-            !target.exists() || runCatching { target.delete() }.getOrDefault(false)
+            !target.exists() || (target.isFile && runCatching { target.delete() }.getOrDefault(false))
         }
     }
 
@@ -279,12 +280,11 @@ class InternalPlacePhotoStorage(context: Context) : PlacePhotoStorage {
     }
 
     private fun isSafeFileName(name: String): Boolean =
-        name.isNotBlank() && File(name).name == name && !name.contains('\\') && !name.contains('/')
+        isSafeLocalPhotoName(name)
 
     private companion object {
         val PHOTO_STORAGE_LOCK = Any()
         const val MAX_PHOTO_BYTES = 20L * 1024L * 1024L
         const val MAX_TOTAL_PHOTO_BYTES = 256L * 1024L * 1024L
-        const val COPY_BUFFER_SIZE = 8 * 1024
     }
 }

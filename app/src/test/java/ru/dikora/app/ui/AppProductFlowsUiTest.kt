@@ -141,7 +141,8 @@ class AppProductFlowsUiTest {
         assertEquals(4, AppTab.entries.size)
         assertEquals("Главная", AppTab.HOME.title)
         assertEquals("Дневник", AppTab.DIARY.title)
-        assertEquals("Места", AppTab.PLACES.title)
+        assertEquals("Карта", AppTab.PLACES.title)
+        assertEquals("DALVETER", activity.applicationInfo.loadLabel(activity.packageManager).toString())
         assertEquals("Профиль", AppTab.PROFILE.title)
 
         controller.pause().stop().destroy()

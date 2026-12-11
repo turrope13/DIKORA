@@ -134,7 +134,8 @@ class SharedPreferencesSafetyStorage(context: Context) : SafetyStorage {
         }
         require(snapshot.contacts.map { it.id }.distinct().size == snapshot.contacts.size) { "У контактов повторяется ID." }
         snapshot.contacts.forEach { require(it.id.isNotBlank() && it.name.isNotBlank() && it.phone.isNotBlank()) { "Контакт должен иметь имя, телефон и ID." } }
-        require(snapshot.checklists.map { it.kind }.distinct().size == SafetyChecklistKind.entries.size) { "Список чек-листов неполный или содержит дубликаты." }
+        require(snapshot.checklists.size == SafetyChecklistKind.entries.size &&
+            snapshot.checklists.map { it.kind }.toSet() == SafetyChecklistKind.entries.toSet()) { "Список чек-листов неполный или содержит дубликаты." }
         snapshot.checklists.forEach { group ->
             require(group.items.map { it.id }.distinct().size == group.items.size) { "В чек-листе повторяется ID пункта." }
             require(group.items.all { it.id.isNotBlank() && it.title.isNotBlank() }) { "Пункт чек-листа должен иметь ID и название." }

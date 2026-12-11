@@ -10,6 +10,19 @@ internal fun summarizeSafetyReminderStates(states: List<SafetyReminderState>): S
     else -> SafetyReminderState.NO_ACTIVE_DEADLINE
 }
 
+/** Only uniquely identified plans can own an Android pending intent. */
+internal fun validSafetyReminderIdentities(plans: List<SafetyPlan>): Boolean =
+    plans.all { it.id.isNotBlank() } && plans.map { it.id }.toSet().size == plans.size
+
+/** Invalidate old alarms and visible notices when a saved deadline or status changes. */
+internal fun obsoleteSafetyReminderIds(previous: List<SafetyPlan>, current: List<SafetyPlan>): Set<String> {
+    val byId = current.groupBy { it.id }
+    return previous.filter { old ->
+        val fresh = byId[old.id]?.singleOrNull()
+        fresh == null || fresh.returnAt != old.returnAt || fresh.status != old.status
+    }.mapTo(linkedSetOf()) { it.id }
+}
+
 internal enum class SafetyAlarmDecision { IGNORE, RESCHEDULE, DELIVER }
 
 /** Never deliver an obsolete alarm or a warning before its actual time window. */

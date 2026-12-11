@@ -1,5 +1,7 @@
 package ru.dikora.app.data.map
 
+import android.content.Context
+import android.content.SharedPreferences
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,6 +120,29 @@ class RouteImportTest {
         store.linkPlan("plan", null).getOrThrow()
         store.deleteIfUnchanged(changed).getOrThrow()
         assertTrue(store.load().getOrThrow().isEmpty())
+    }
+
+    @Test fun unchangedSaveAndIdenticalImportStillRequireDiskConfirmation() {
+        val existing = route("one")
+        store.save(existing).getOrThrow()
+        val snapshot = store.exportSnapshot().getOrThrow()
+        val actual = RuntimeEnvironment.getApplication().getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
+        val failing = object : SharedPreferences by actual {
+            override fun edit(): SharedPreferences.Editor {
+                val delegate = actual.edit()
+                return object : SharedPreferences.Editor by delegate {
+                    override fun putString(key: String?, value: String?): SharedPreferences.Editor {
+                        delegate.putString(key, value)
+                        return this
+                    }
+                    override fun commit(): Boolean = false
+                }
+            }
+        }
+        val uncertain = RouteStore(failing)
+        assertTrue(uncertain.saveIfUnchanged(existing, existing).isFailure)
+        assertTrue(uncertain.mergeImport(snapshot, emptySet()).isFailure)
+        assertEquals(listOf(existing), store.load().getOrThrow())
     }
 
     @Test fun stringVersionIsRejected() {

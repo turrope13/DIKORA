@@ -7,6 +7,13 @@ class TabHistoryPolicyTest {
     private val tabs = setOf("HOME", "DIARY", "PLACES", "PROFILE")
     private val policy = TabHistoryPolicy(tabs, "HOME")
 
+    @Test fun searchReturnWaitsUntilChildOverlayCloses() {
+        assertFalse(shouldReturnToSearchFromRoot(true, true))
+        assertTrue(shouldReturnToSearchFromRoot(true, false))
+        assertFalse(shouldReturnToSearchFromRoot(false, false))
+        assertFalse(shouldReturnToSearchFromRoot(false, true))
+    }
+
     @Test fun returningFromSearchDoesNotAddChildToHistory() {
         val history = policy.select(listOf("HOME"), "DIARY", "PLACES")
         assertEquals(listOf("HOME", "DIARY"), history)

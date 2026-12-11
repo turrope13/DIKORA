@@ -276,6 +276,20 @@ class KnowledgeCollectionRepositoryTest {
     }
 
     @Test
+    fun identicalRetryDoesNotReportSuccessWithoutAnotherConfirmedCommit() {
+        val id = uuid(47)
+        val faulting = FaultingCollectionPreferences(collectionPreferences)
+        val repo = KnowledgeCollectionRepository(SharedPreferencesKnowledgeCollectionStorage(faulting), clock = { now })
+        faulting.returnFalseAfterApplyingCommit = true
+        assertTrue(repo.createCollectionWithId(id, "Retry") is CollectionOperationResult.Uncertain)
+        faulting.returnFalseWithoutApplyingCommit = true
+        val second = repo.createCollectionWithId(id, "Retry") as CollectionOperationResult.Uncertain
+        assertEquals(id, second.operationId)
+        assertEquals(id, repo.createCollectionWithId(id, "Retry").valueOrThrow().id)
+        assertEquals(1, repo.getAllCollections().valueOrThrow().size)
+    }
+
+    @Test
     fun commitFalseAndUnchangedReadBackIsReportedAsNotWritten() {
         val faultingPreferences = FaultingCollectionPreferences(collectionPreferences).apply {
             returnFalseWithoutApplyingCommit = true

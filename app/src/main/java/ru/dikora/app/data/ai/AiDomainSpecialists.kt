@@ -591,7 +591,7 @@ object AiDomainSpecialists {
         val recommendations = mutableListOf<String>()
         val warnings = mutableListOf<String>()
 
-        val summary = "Экспертиза базы знаний DIKORA: нормативные регламенты, правила природопользования и полевые инструкции."
+        val summary = "Экспертиза базы знаний DALVETER: нормативные регламенты, правила природопользования и полевые инструкции."
         warnings += "Нормативные акты и правила рыболовства/охоты подлежат проверке по официальным региональным приказам."
 
         if (q.contains("щук") || q.contains("размер")) {

@@ -67,9 +67,13 @@ class GearRepository(
                     val updatedItems = if (latestItem == null) listOf(item) + latest.items
                     else latest.items.map { current -> if (current.id == item.id) item else current }
                     val updatedKits = latest.kits.map { kit ->
-                        val members = kit.itemIds.filterNot { it == item.id }.toMutableList()
-                        if (kit.id in selectedKitIds) members += item.id
-                        kit.copy(itemIds = members)
+                        val selected = kit.id in selectedKitIds
+                        val present = item.id in kit.itemIds
+                        when {
+                            selected && !present -> kit.copy(itemIds = kit.itemIds + item.id)
+                            !selected && present -> kit.copy(itemIds = kit.itemIds.filterNot { it == item.id })
+                            else -> kit
+                        }
                     }
                     latest.copy(items = updatedItems, kits = updatedKits)
                 }) {

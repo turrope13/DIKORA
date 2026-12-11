@@ -192,7 +192,7 @@ fun CommunityScreen(
                 is CommunityLoadResult.Success -> {
                     snapshot = result.snapshot
                     loadError = null
-                    name = result.snapshot.profile.displayName
+                    name = result.snapshot.profile.visibleName
                     bio = result.snapshot.profile.bio
                     region = result.snapshot.profile.region
                     interests = result.snapshot.profile.interests.toSet()
@@ -263,7 +263,7 @@ fun CommunityScreen(
         val current = snapshot?.profile ?: return
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                repository.saveProfile(current.copy(displayName = name, bio = bio, region = region, interests = interests.toList(), visibility = profileVisibility))
+                repository.saveProfile(current.copy(displayName = name.takeUnless { it == current.visibleName } ?: current.displayName, bio = bio, region = region, interests = interests.toList(), visibility = profileVisibility))
             }
             applyCommunityWrite(result, { updated -> snapshot = updated; screenError = null }, { screenError = it })
         }
@@ -343,7 +343,7 @@ fun CommunityScreen(
     }
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            DikoraModuleHeader("DIKORA COMMUNITY", "Локальная подготовка · сетевые функции не подключены", androidx.compose.material.icons.Icons.Rounded.Person, onBack)
+            DikoraModuleHeader("Сообщество", "Локальная подготовка · сетевые функции не подключены", androidx.compose.material.icons.Icons.Rounded.Person, onBack)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CommunitySection.entries.forEach { item ->
                     FilterChip(selected = section == item, onClick = {
@@ -377,7 +377,7 @@ fun CommunityScreen(
                 }.sortedByDescending(CommunityDraft::updatedAt)
                 val incompleteCount = localDrafts.count { it.status == CommunityDraftStatus.DRAFT || it.title.isBlank() || it.body.isBlank() }
                 val profileFields = listOf(
-                    current.profile.displayName.isNotBlank() && current.profile.displayName != "Гость DIKORA",
+                    current.profile.hasCustomName,
                     current.profile.bio.isNotBlank(), current.profile.region.isNotBlank(), current.profile.interests.isNotEmpty(),
                     current.profile.avatarFileName != null
                 ).count { it }
@@ -385,7 +385,7 @@ fun CommunityScreen(
                     screenError?.let { CommunityNotice(it, error = true) }
                     when (section) {
                         CommunitySection.OVERVIEW -> {
-                            CommunitySectionHeading("Мастерская COMMUNITY", "Локальные материалы и подготовка · публикация в интернете не подключена")
+                            CommunitySectionHeading("Мастерская материалов", "Локальные материалы и подготовка · публикация в интернете не подключена")
                             Button(onClick = ::openNewDraft, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Rounded.Add, null); Text("Создать черновик") }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                                 CommunityMetricCard("Черновики", localDrafts.count { it.status == CommunityDraftStatus.DRAFT }.toString(), Modifier.weight(1f))
@@ -395,7 +395,7 @@ fun CommunityScreen(
                                 CommunityMetricCard("Незавершено", incompleteCount.toString(), Modifier.weight(1f))
                                 CommunityMetricCard("Профиль", "$profileFields из 5", Modifier.weight(1f))
                             }
-                            CommunityNotice("Локальный профиль: ${current.profile.displayName.ifBlank { "без имени" }} · заполненность показывает только реальные поля. Подписчики, просмотры и лайки не рассчитываются.")
+                            CommunityNotice("Локальный профиль: ${current.profile.visibleName.ifBlank { "без имени" }} · заполненность показывает только реальные поля. Подписчики, просмотры и лайки не рассчитываются.")
                             CommunitySectionHeading("Последние изменения", "Сортировка по сохранённой дате изменения")
                             val latestDrafts = localDrafts.sortedByDescending(CommunityDraft::updatedAt).take(3)
                             if (latestDrafts.isEmpty()) CommunityEmptyCard("Материалов пока нет", "Создай локальный черновик — он останется на устройстве.")
@@ -422,7 +422,7 @@ fun CommunityScreen(
                                 onAvatar = { photoTarget = CommunityPhotoTarget.PROFILE; photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                 onRemoveAvatar = {
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) { repository.saveProfile(current.profile.copy(avatarFileName = null, displayName = name, bio = bio, region = region, interests = interests.toList(), visibility = profileVisibility)) }
+                                        val result = withContext(Dispatchers.IO) { repository.saveProfile(current.profile.copy(avatarFileName = null, displayName = name.takeUnless { it == current.profile.visibleName } ?: current.profile.displayName, bio = bio, region = region, interests = interests.toList(), visibility = profileVisibility)) }
                                         applyCommunityWrite(result, { snapshot = it }, { screenError = it })
                                     }
                                 },
@@ -448,6 +448,13 @@ fun CommunityScreen(
                                 withLinks = draftsWithLinksOnly, onWithLinks = { draftsWithLinksOnly = it },
                                 showStatus = true
                             )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Найдено: ${filteredDrafts.size} из ${localDrafts.size}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                TextButton(onClick = {
+                                    draftStatusFilter = CommunityDraftStatusFilter.ALL; draftTypeFilter = null
+                                    draftPeriodFilter = CommunityDraftPeriod.ANY; draftsWithPhotosOnly = false; draftsWithLinksOnly = false
+                                }) { Text("Сбросить фильтры") }
+                            }
                             if (localDrafts.isEmpty()) CommunityEmptyCard("Черновиков пока нет", "Создай личный материал. Он останется на устройстве.")
                             else if (filteredDrafts.isEmpty()) CommunityEmptyCard("По этим фильтрам ничего нет", "Измени тип, статус, дату или наличие фото и связей.")
                             filteredDrafts.forEach { draft ->
@@ -475,6 +482,11 @@ fun CommunityScreen(
                                 showStatus = false
                             )
                             val prepared = filteredDrafts.filter { it.status == CommunityDraftStatus.READY_FOR_PUBLICATION }
+                            Text("Найдено: ${prepared.size} из ${readyDrafts.size}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = {
+                                draftStatusFilter = CommunityDraftStatusFilter.READY; draftTypeFilter = null
+                                draftPeriodFilter = CommunityDraftPeriod.ANY; draftsWithPhotosOnly = false; draftsWithLinksOnly = false
+                            }) { Text("Сбросить фильтры") }
                             if (prepared.isEmpty()) CommunityEmptyCard("Подготовленных материалов нет", "Отредактируй черновик и пройди локальную проверку приватности.")
                             prepared.forEach { draft -> CommunityDraftCard(draft, references, onPreview = { previewDraft = draft }, onEdit = { openEditDraft(draft) }, onDuplicate = {}, onDelete = { deleteDraft = draft }, showDuplicate = false) }
                         }
@@ -637,7 +649,7 @@ private fun CommunityProfileCard(
                 if (profile.avatarFileName != null) CommunityPhotoThumbnail(profile.avatarFileName, Modifier.size(64.dp), "Локальное фото профиля")
                 else Surface(Modifier.size(64.dp), shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary) } }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text("Гостевой профиль DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Гостевой профиль DALVETER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Без регистрации · не сетевой аккаунт", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Создан ${formatCommunityDate(profile.createdAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

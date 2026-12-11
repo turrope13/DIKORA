@@ -31,6 +31,7 @@ class SafetyReminderScheduler(private val context: Context) {
     }
 
     fun schedule(plan: SafetyPlan): SafetyReminderState {
+        if (plan.id.isBlank()) return SafetyReminderState.SYSTEM_UNAVAILABLE
         try {
             if (plan.status != SafetyPlanStatus.ACTIVE || plan.returnAt == null || plan.returnAt <= 0L) {
                 cancel(plan.id)
@@ -74,8 +75,10 @@ class SafetyReminderScheduler(private val context: Context) {
     }
 
     /** Report failures across every plan, not just the last scheduled alarm. */
-    fun scheduleAll(plans: List<SafetyPlan>): SafetyReminderState =
-        summarizeSafetyReminderStates(plans.map(::schedule))
+    fun scheduleAll(plans: List<SafetyPlan>): SafetyReminderState {
+        if (!validSafetyReminderIdentities(plans)) return SafetyReminderState.SYSTEM_UNAVAILABLE
+        return summarizeSafetyReminderStates(plans.map(::schedule))
+    }
 
     private fun scheduleAlarm(planId: String, kind: String, at: Long, deadline: Long) {
         val manager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: error("Будильник Android недоступен")
@@ -117,7 +120,7 @@ class SafetyReminderScheduler(private val context: Context) {
 
 enum class SafetyReminderState(val label: String) {
     SCHEDULED_INEXACTLY("Напоминания запланированы; доставка зависит от Android и настроек устройства."),
-    PERMISSION_REQUIRED("Разреши уведомления DIKORA в Android; проверь разрешение и настройки канала."),
+    PERMISSION_REQUIRED("Разреши уведомления DALVETER в Android; проверь разрешение и настройки канала."),
     NO_ACTIVE_DEADLINE("Для этого плана нет активного времени возвращения."),
     SYSTEM_UNAVAILABLE("Android не подтвердил планирование напоминания.")
 }
@@ -156,8 +159,8 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                 val notification = NotificationCompat.Builder(context, SafetyReminderScheduler.CHANNEL_ID)
                     .setSmallIcon(android.R.drawable.ic_dialog_info)
                     .setContentTitle(title)
-                    .setContentText("Открой DIKORA SAFETY и проверь план поездки.")
-                    .setStyle(NotificationCompat.BigTextStyle().bigText("Открой DIKORA SAFETY, свяжись с доверенным лицом при необходимости и обнови состояние плана."))
+                    .setContentText("Открой DALVETER SAFETY и проверь план поездки.")
+                    .setStyle(NotificationCompat.BigTextStyle().bigText("Открой DALVETER SAFETY, свяжись с доверенным лицом при необходимости и обнови состояние плана."))
                     .setContentIntent(content)
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setAutoCancel(true)

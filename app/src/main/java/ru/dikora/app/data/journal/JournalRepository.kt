@@ -432,8 +432,8 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                 copyContext.ensureActive()
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(tempFile.absolutePath, options)
-                if (options.outWidth <= 0 || options.outHeight <= 0) {
-                    throw IOException("Выбранный файл не является допустимым изображением или повреждён.")
+                if (!isJournalPhotoSizeAllowed(options.outWidth, options.outHeight)) {
+                    throw IOException("Изображение повреждено или превышает допустимое разрешение 32 Мп.")
                 }
 
                 val detectedMime = options.outMimeType?.trim()?.lowercase()
@@ -513,6 +513,8 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
                     while (true) {
                         val count = src.read(buffer)
                         if (count < 0) break
+                        if (count == 0) throw IOException("Чтение файла при финализации остановилось.")
+                        if (count.toLong() > fileSize - copied) throw IOException("Размер исходного файла изменился.")
                         copied += count
                         if (directory.usableSpace > 0 && directory.usableSpace < MIN_FREE_SPACE_BYTES) {
                             throw IOException("Память устройства почти заполнена во время финализации фотографии.")
@@ -540,7 +542,8 @@ class InternalJournalPhotoStore(context: Context) : JournalPhotoStore {
 
     override fun delete(localFileName: String): Unit = withRestoreDocumentWrite({ error("Удаление временно заблокировано.") }) {
         if (isSafeFileName(localFileName)) {
-            File(directory, localFileName).delete()
+            val target = File(directory, localFileName)
+            if (target.isFile) target.delete()
         }
     }
 

@@ -52,6 +52,24 @@ class RestoreOperationJournalTest {
         assertEquals("interrupted", pending.readText())
     }
 
+    @Test fun symbolicJournalPathsBlockStartupWithoutTouchingTarget() {
+        val target = File(folder.root, "unrelated.txt").apply { writeText("keep") }
+        val dir = folder.newFolder("journal")
+        val journal = RestoreOperationJournal(dir)
+        for (suffix in listOf("", ".new", ".bak")) {
+            val path = File(dir, "restore-operation.state" + suffix)
+            java.nio.file.Files.createSymbolicLink(path.toPath(), target.toPath())
+            assertEquals(RestoreStartupDecision.JOURNAL_UNREADABLE, RestoreStartupPolicy.assess(journal))
+            assertThrows(IOException::class.java) { journal.begin() }
+            assertTrue(java.nio.file.Files.isSymbolicLink(path.toPath()))
+            assertEquals("keep", target.readText())
+            java.nio.file.Files.delete(path.toPath())
+        }
+        val alias = File(folder.root, "alias")
+        java.nio.file.Files.createSymbolicLink(alias.toPath(), dir.toPath())
+        assertEquals(RestoreStartupDecision.JOURNAL_UNREADABLE, RestoreStartupPolicy.assess(RestoreOperationJournal(alias)))
+    }
+
     @Test fun abbreviatedUuidIsRejected() {
         val file = File(folder.root, "restore-operation.state")
         file.writeText("1|1-1-1-1-1|COMMITTED")

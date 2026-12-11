@@ -30,6 +30,48 @@ class WeatherDataIntegrityTest {
         writeText("fixture")
     }
 
+    @Test fun malformedForecastArrayAndSchemaArePreserved() {
+        repository.saveNamedPlace("Место")
+        val prefs = context.getSharedPreferences(SharedPreferencesWeatherStorage.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val valid = requireNotNull(prefs.getString("weather_v1", null))
+        for (raw in listOf(
+            org.json.JSONObject(valid).put("forecasts", "broken").toString(),
+            org.json.JSONObject(valid).put("schemaVersion", "1").toString(),
+            org.json.JSONObject(valid).put("schemaVersion", 1.5).toString()
+        )) {
+            prefs.edit().putString("weather_v1", raw).commit()
+            assertTrue(storage.load() is WeatherLoadResult.Failure)
+            assertTrue(repository.saveNamedPlace("Новое") is WeatherWriteResult.Failure)
+            assertEquals(raw, prefs.getString("weather_v1", null))
+        }
+    }
+
+    @Test fun ambiguousMapLocationsCannotBeSaved() {
+        val first = WeatherLocation(id = "a", name = "A", mapPlaceId = "map")
+        val second = first.copy(id = "b")
+        assertTrue(storage.update { it.copy(locations = listOf(first, second)) } is WeatherWriteResult.Failure)
+        assertTrue((storage.load() as WeatherLoadResult.Success).locations.isEmpty())
+    }
+
+    @Test fun exhaustedWeatherVersionsNeverWrapOrDecrease() {
+        val location = WeatherLocation(id = "loc", name = "Место", mapPlaceId = "map", lastUsedAt = Long.MAX_VALUE)
+        val observation = WeatherObservation(id = "obs", updatedAt = Long.MAX_VALUE)
+        assertTrue(storage.update { it.copy(locations = listOf(location), observations = listOf(observation)) } is WeatherWriteResult.Updated)
+        assertTrue(repository.saveMapPlace("Место", "map", null, null) is WeatherWriteResult.Failure)
+        assertTrue(repository.setObservationFavorite("obs", true) is WeatherWriteResult.Failure)
+        assertEquals(listOf(observation), (storage.load() as WeatherLoadResult.Success).observations)
+        assertEquals(listOf(location), (storage.load() as WeatherLoadResult.Success).locations)
+    }
+
+    @Test fun weatherPhotoDeletionRejectsDirectoriesAndInvalidNames() {
+        val directory = photos.file("directory.jpg")
+        directory.parentFile?.mkdirs()
+        assertTrue(directory.mkdirs())
+        assertFalse(photos.delete(directory.name))
+        assertTrue(directory.isDirectory)
+        assertFalse(photos.delete("bad\u0000.jpg"))
+    }
+
     @Test fun sharedPhotoSurvivesReplacementAndLastReferenceControlsDeletion() {
         val old = photo("shared.jpg")
         val replacement = photo("replacement.jpg")
@@ -87,6 +129,22 @@ class WeatherDataIntegrityTest {
         repository.deleteObservation(updated.id)
         assertTrue(repository.saveObservation(created, created.updatedAt) is WeatherWriteResult.Failure)
         assertTrue((repository.load() as WeatherLoadResult.Success).observations.isEmpty())
+    }
+
+    @Test fun renamedMapPlaceWithoutCoordinatesInvalidatesOnlyItsOwnForecast() {
+        repository.saveMapPlace("Старое название", "named", null, null)
+        repository.saveMapPlace("Привязанное место", "coordinates", 60.0, 30.0)
+        val named = requireNotNull(repository.locationForMapPlace("named"))
+        val coordinates = requireNotNull(repository.locationForMapPlace("coordinates"))
+        val forecast = WeatherForecast(named.id, 1000, 3000, "test", "test")
+        val unrelatedForecast = forecast.copy(locationId = coordinates.id)
+        assertTrue(repository.saveForecast(forecast) is WeatherWriteResult.Updated)
+        assertTrue(repository.saveForecast(unrelatedForecast) is WeatherWriteResult.Updated)
+
+        assertTrue(repository.saveMapPlace("Новое название", "named", null, null) is WeatherWriteResult.Updated)
+        assertEquals(named.id, repository.locationForMapPlace("named")?.id)
+        assertNull(repository.cachedForecast(named.id))
+        assertEquals(unrelatedForecast, repository.cachedForecast(coordinates.id))
     }
 
     @Test fun delayedForecastCannotOverwriteNewerCacheOrChangedLocation() = runBlocking {

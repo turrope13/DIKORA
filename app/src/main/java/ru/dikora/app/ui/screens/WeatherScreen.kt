@@ -162,6 +162,14 @@ fun WeatherScreen(
     var permissionDenied by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
 
+    fun resetDiaryFilters() {
+        search = ""
+        historyFrom = null
+        historyTo = null
+        historyLocationId = null
+        favoriteHistoryOnly = false
+    }
+
     LaunchedEffect(repository, retry, mapPlaces, initialMapPlaceId) {
         val snapshotAtStart = snapshot
         val (result, loadedSnapshot) = withContext(Dispatchers.IO) {
@@ -205,7 +213,7 @@ fun WeatherScreen(
             onInitialObservationConsumed()
             return@LaunchedEffect
         }
-        search = row.locationName.ifBlank { row.comment }.take(100)
+        resetDiaryFilters()
         focusedObservationId = row.id
         selectedSection = WeatherSection.DIARY
         onInitialObservationConsumed()
@@ -239,14 +247,6 @@ fun WeatherScreen(
             null -> Unit
         }
     }
-    fun resetDiaryFilters() {
-        search = ""
-        historyFrom = null
-        historyTo = null
-        historyLocationId = null
-        favoriteHistoryOnly = false
-    }
-
     fun openObservationEditor(row: WeatherObservation? = null) {
         observationToEdit = row
         observationPhoto = row?.photoFileName
@@ -287,9 +287,10 @@ fun WeatherScreen(
         }
     }
 
-    val forecastPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionDenied = !granted
-        if (granted) requestGpsPlace()
+    val forecastPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        val preciseGranted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        permissionDenied = !preciseGranted
+        if (preciseGranted) requestGpsPlace()
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -383,14 +384,20 @@ fun WeatherScreen(
                         onClick = {
                             gpsError = null
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                                permissionDenied = false
                                 requestGpsPlace()
-                            } else forecastPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                            } else {
+                                forecastPermission.launch(arrayOf(
+                                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    Manifest.permission.ACCESS_FINE_LOCATION
+                                ))
+                            }
                         },
                         enabled = !gpsRequesting,
                         modifier = Modifier.fillMaxWidth().padding(top = 7.dp)
                     ) { Icon(Icons.Rounded.LocationOn, null); Text(if (gpsRequesting) "Получаем свежую GPS-позицию…" else "Определить место по GPS один раз") }
                     gpsError?.let { Text(it, modifier = Modifier.padding(top = 5.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    if (permissionDenied) Text("Доступ не выдан — это необязательно. Выбор места MAP и ручной ввод доступны без геолокации.", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (permissionDenied) Text("Точная геопозиция не разрешена. Можно выбрать место на карте или ввести название вручную.", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("GPS используется только после явного нажатия. Запрашивается новая позиция; фоновое отслеживание и последнее известное местоположение не используются.", modifier = Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     selectedLocation?.let { location ->
                         TextButton(onClick = { selectedSection = WeatherSection.PLACES }) { Text("Избранные и недавние места · ${places.size}") }
@@ -461,7 +468,7 @@ fun WeatherScreen(
                         }
                     }
                     val focusedRow = visible.singleOrNull { it.id == focusedObservationId }
-                    focusedRow?.let { Text("Открыто из DIKORA AI · ${formatWeatherTime(it.observedAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+                    focusedRow?.let { Text("Открыто из DALVETER AI · ${formatWeatherTime(it.observedAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
                     visible.sortedBy { if (it.id == focusedObservationId) 0 else 1 }.forEach { row ->
                         WeatherObservationCard(row, onEdit = { openObservationEditor(row) }, onDelete = { deleteTarget = row }, onFavorite = {
                             applyWrite(repository.setObservationFavorite(row.id, !row.isFavorite), { snapshot = it })
@@ -632,10 +639,15 @@ private fun CurrentLocationCard(
 
 @Composable
 private fun StatusCard(status: WeatherDataStatus, detail: String) {
-    Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))) {
+    val colors = MaterialTheme.colorScheme
+    val unavailable = status == WeatherDataStatus.ERROR || status == WeatherDataStatus.UNAVAILABLE || status == WeatherDataStatus.NOT_CONFIGURED
+    Card(Modifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = if (unavailable) colors.errorContainer else colors.surfaceVariant)) {
         Column(Modifier.padding(15.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.primary); Text("  ${status.label}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
-            Text(detail, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.Info, null, tint = if (unavailable) colors.onErrorContainer else colors.onSurfaceVariant)
+                Text(status.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (unavailable) colors.onErrorContainer else colors.onSurfaceVariant, modifier = Modifier.weight(1f))
+            }
+            Text(detail, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = if (unavailable) colors.onErrorContainer else colors.onSurfaceVariant)
         }
     }
 }
@@ -662,9 +674,12 @@ private fun WeatherEmptyState(title: String, body: String, action: (@Composable 
 private fun WeatherForecastPointCard(point: ru.dikora.app.data.weather.WeatherForecastPoint) {
     Card(Modifier.fillMaxWidth().padding(vertical = 3.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.padding(12.dp)) {
-            Text(formatWeatherTime(point.time), fontWeight = FontWeight.SemiBold)
+            Text(formatWeatherTime(point.time), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            point.temperatureC?.let { temperature ->
+                Text("${formatNumber(temperature)} °C", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text("Температура", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             val known = buildList {
-                point.temperatureC?.let { add("Температура: ${formatNumber(it)} °C") }
                 point.feelsLikeC?.let { add("Ощущается как: ${formatNumber(it)} °C") }
                 point.precipitationProbabilityPercent?.let { add("Вероятность осадков: $it%") }
                 point.precipitationMm?.let { add("Осадки: ${formatNumber(it)} мм") }
@@ -677,7 +692,7 @@ private fun WeatherForecastPointCard(point: ru.dikora.app.data.weather.WeatherFo
                 point.sunriseAt?.let { add("Восход: ${formatWeatherTime(it)}") }
                 point.sunsetAt?.let { add("Закат: ${formatWeatherTime(it)}") }
             }
-            if (known.isEmpty()) Text("Источник не предоставил значений для этой точки времени.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (known.isEmpty() && point.temperatureC == null) Text("Источник не предоставил значений для этой точки времени.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else known.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }

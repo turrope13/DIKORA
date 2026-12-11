@@ -1,0 +1,369 @@
+name: DALVETER test APK and emulator screenshots
+on:
+  push:
+    branches: [redesign/dalveter-foundation-156]
+    paths: ['.github/workflows/dalveter-visual-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dalveter-visual-preview-v2
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Calculate APK source fingerprint
+        id: source
+        run: |
+          set -euo pipefail
+          # Include tracked application sources, native code, assets and Gradle configuration.
+          # Workflow and documentation-only changes do not invalidate the APK.
+          fingerprint="$(git ls-tree -r HEAD -- app gradle gradlew gradlew.bat build.gradle.kts build.gradle settings.gradle.kts settings.gradle gradle.properties buildSrc build-logic libs | sha256sum | cut -d ' ' -f1)"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+      - name: Restore previously compiled APKs
+        id: apks
+        uses: actions/cache/restore@v4
+        with:
+          path: apk-cache
+          key: dalveter-preview-apks-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.source.outputs.fingerprint }}
+      - name: Prepare Android SDK for compilation
+        if: steps.apks.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;26.3.11579264' 'cmake;3.22.1' </dev/null
+          chmod +x gradlew
+      - name: Build ARM64 debug APK
+        if: steps.apks.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon :app:assembleDebug
+          mkdir -p apk-cache
+          cp app/build/outputs/apk/debug/app-debug.apk apk-cache/DALVETER-arm64-debug.apk
+          git rev-parse HEAD > apk-cache/build-commit.txt
+      - name: Export ARM64 APK with provenance
+        run: |
+          set -euo pipefail
+          mkdir -p preview
+          cp apk-cache/DALVETER-arm64-debug.apk preview/
+          cp apk-cache/build-commit.txt preview/commit.txt
+          git rev-parse HEAD > preview/test-commit.txt
+          printf '%s\n' "${{ steps.source.outputs.fingerprint }}" > preview/source-fingerprint.txt
+          (cd preview && sha256sum DALVETER-arm64-debug.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DALVETER-arm64-test-apk
+          path: preview/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Build emulator-only APK
+        if: steps.apks.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+          old = 'abiFilters += listOf("arm64-v8a")'
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, 'abiFilters += listOf("x86_64")'))
+          PY
+          ./gradlew --no-daemon :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk apk-cache/DALVETER-x86_64-debug.apk
+          (cd apk-cache && sha256sum DALVETER-arm64-debug.apk DALVETER-x86_64-debug.apk > SHA256SUMS.txt)
+      - name: Verify APK pair
+        run: |
+          set -euo pipefail
+          (cd apk-cache && sha256sum -c SHA256SUMS.txt)
+          test -s apk-cache/build-commit.txt
+      - name: Save compiled APKs before emulator testing
+        if: steps.apks.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: apk-cache
+          key: ${{ steps.apks.outputs.cache-primary-key }}
+      - name: Publish emulator APK for independent testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: DALVETER-x86_64-test-apk
+          path: |
+            apk-cache/DALVETER-x86_64-debug.apk
+            apk-cache/build-commit.txt
+            apk-cache/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 3
+      - name: Install Linux emulator runtime libraries
+        timeout-minutes: 5
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libegl1 libnss3 libx11-6 libxcb1 libxkbcommon0 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxtst6
+      - name: Install emulator and system image
+        timeout-minutes: 12
+        run: |
+          set -euxo pipefail
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          test -x "$ANDROID_HOME/emulator/emulator"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          qemu="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+          ldd "$qemu" | tee /tmp/dalveter-emulator-libraries.txt
+          "$ANDROID_HOME/emulator/emulator" -version
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Create and boot clean emulator
+        timeout-minutes: 16
+        run: |
+          set -euxo pipefail
+          mkdir -p screenshots
+          if [ -e /dev/kvm ]; then
+            sudo chmod a+rw /dev/kvm
+          fi
+          accel=off
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ] && emulator -accel-check; then
+            accel=on
+          fi
+          printf 'Acceleration: %s\n' "$accel" | tee screenshots/boot-status.txt
+          export ANDROID_USER_HOME="$RUNNER_TEMP/dalveter-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'ANDROID_USER_HOME=%s\nANDROID_EMULATOR_HOME=%s\nANDROID_AVD_HOME=%s\n' "$ANDROID_USER_HOME" "$ANDROID_EMULATOR_HOME" "$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          printf 'no\n' | avdmanager create avd --force --name dalveter-preview --package 'system-images;android-35;google_apis;x86_64' --device pixel_6 --path "$ANDROID_AVD_HOME/dalveter-preview.avd"
+          avdmanager list avd
+          ls -la "$ANDROID_AVD_HOME"
+          test -s "$ANDROID_AVD_HOME/dalveter-preview.avd/config.ini"
+          if [ ! -s "$ANDROID_AVD_HOME/dalveter-preview.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/dalveter-preview.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME/dalveter-preview.avd" > "$ANDROID_AVD_HOME/dalveter-preview.ini"
+          fi
+          emulator -list-avds | tee screenshots/avd-list.txt
+          grep -Fxq 'dalveter-preview' screenshots/avd-list.txt
+          cp "$ANDROID_AVD_HOME/dalveter-preview.ini" screenshots/avd-location.txt
+          cp "$ANDROID_AVD_HOME/dalveter-preview.avd/config.ini" screenshots/avd-config.txt
+          free -m
+          nproc
+          nohup emulator -avd dalveter-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel "$accel" -memory 3072 -cores 2 > /tmp/dalveter-emulator.log 2>&1 < /dev/null &
+          emulator_pid=$!
+          adb start-server
+          deadline=$((SECONDS + 720))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "Emulator exited before boot" | tee -a screenshots/boot-status.txt
+              tail -100 /tmp/dalveter-emulator.log
+              exit 1
+            fi
+            if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              echo "Android boot completed" | tee -a screenshots/boot-status.txt
+              break
+            fi
+            sleep 5
+          done
+          test "$(timeout 10 adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          timeout 20 adb shell input keyevent 82
+          timeout 20 adb shell wm size 1080x2400
+          timeout 20 adb shell wm density 440
+          timeout 20 adb shell settings put global window_animation_scale 0
+          timeout 20 adb shell settings put global transition_animation_scale 0
+          timeout 20 adb shell settings put global animator_duration_scale 0
+          timeout 180 adb install apk-cache/DALVETER-x86_64-debug.apk
+          # Boot completion does not mean the launcher and system services have settled.
+          sleep 30
+          timeout 20 adb shell dumpsys activity activities > screenshots/boot-activities.txt || true
+      - name: Capture actual screens
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          mkdir -p screenshots
+          adb shell am start -W -n ru.dikora.app/.MainActivity
+          python3 -u - <<'PY'
+          import subprocess as sp, time, re, xml.etree.ElementTree as ET
+          from pathlib import Path
+          out = Path("screenshots")
+          results = []
+          def adb(*args):
+              return sp.check_output(["adb", *args], timeout=30)
+          def nodes():
+              adb("shell","uiautomator","dump","/sdcard/dalveter-window.xml")
+              raw=adb("shell","cat","/sdcard/dalveter-window.xml")
+              return ET.fromstring(raw)
+          def labels(root):
+              return [v for n in root.iter("node") for v in (n.get("text"),n.get("content-desc")) if v]
+          def evidence(name, root=None):
+              if root is None:
+                  root=nodes()
+              (out/(name+".xml")).write_bytes(ET.tostring(root,encoding="utf-8"))
+              data=adb("exec-out","screencap","-p")
+              assert data.startswith(b"\x89PNG\r\n\x1a\n")
+              (out/(name+".png")).write_bytes(data)
+          def tap(root,label):
+              parents={child:parent for parent in root.iter() for child in parent}
+              for n in root.iter("node"):
+                  if label not in (n.get("text"),n.get("content-desc")):
+                      continue
+                  candidate=n
+                  while candidate is not None:
+                      if candidate.get("clickable")=="true" and candidate.get("enabled")!="false":
+                          break
+                      candidate=parents.get(candidate)
+                  target=candidate if candidate is not None else n
+                  bounds=list(map(int,re.findall(r"\d+",target.get("bounds",""))))
+                  if len(bounds)!=4:
+                      continue
+                  a,b,c,d=bounds
+                  if c>a and d>b:
+                      print("TAP",repr(label),"bounds",bounds,"clickable",target.get("clickable"),flush=True)
+                      adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
+                      return True
+              return False
+          def wait_for(predicate, seconds=45):
+              end=time.monotonic()+seconds
+              while time.monotonic()<end:
+                  try:
+                      root=nodes()
+                      current=labels(root)
+                      # Handle only a verified system launcher ANR. Never dismiss
+                      # DALVETER crashes/ANRs or unrelated system dialogs.
+                      if any("Pixel Launcher" in t and ("responding" in t or "stopped" in t) for t in current) and any(n.get("package")=="android" and n.get("resource-id")=="android:id/alertTitle" for n in root.iter("node")):
+                          stamp=str(time.monotonic_ns())
+                          evidence("system-launcher-anr-"+stamp,root)
+                          print("INFRASTRUCTURE: Pixel Launcher ANR intercepted",flush=True)
+                          if tap(root,"Close app"):
+                              time.sleep(3)
+                              adb("shell","am","start","-W","-n","ru.dikora.app/.MainActivity")
+                          time.sleep(3)
+                          continue
+                      if predicate(current):
+                          return root
+                  except Exception as e:
+                      print("UI dump:",str(e))
+                  time.sleep(2)
+              return None
+          def contains(words, texts):
+              return any(word in t for word in words for t in texts)
+          def is_home(texts):
+              return contains(["Куда сегодня"],texts)
+          def home():
+              adb("shell","am","force-stop","ru.dikora.app")
+              adb("shell","am","start","-W","-n","ru.dikora.app/.MainActivity")
+              root=wait_for(is_home,45)
+              if root is None:
+                  raise RuntimeError("Home not confirmed after restart")
+              return root
+          def locate(label, scrolls=5):
+              for i in range(scrolls+1):
+                  root=nodes()
+                  if tap(root,label):
+                      return True
+                  if i<scrolls:
+                      adb("shell","input","swipe","520","1850","520","650","500")
+                      time.sleep(1)
+              return False
+          def record(name,status):
+              line=name+": "+status
+              print(line,flush=True)
+              results.append(line)
+              (out/"capture-status.txt").write_text("\n".join(results)+"\n",encoding="utf-8")
+          guest="Продолжить как гость"
+          root=wait_for(lambda t:is_home(t) or guest in t,120)
+          if root is None:
+              evidence("00-launch-diagnostic")
+              record("BOOT-01","FAIL: no welcome or home")
+              raise RuntimeError("Neither welcome nor home confirmed")
+          evidence("00-first-launch",root)
+          if not is_home(labels(root)):
+              for attempt in range(3):
+                  root=nodes()
+                  if not tap(root,guest):
+                      adb("shell","input","swipe","520","1900","520","700","450")
+                      time.sleep(1)
+                      tap(nodes(),guest)
+                  root=wait_for(is_home,35)
+                  if root is not None:
+                      break
+                  evidence("00-guest-attempt-"+str(attempt+1))
+              if root is None:
+                  record("BOOT-01","FAIL: guest transition not confirmed")
+                  raise RuntimeError("Guest transition failed; inspect PNG/XML and input logs")
+          evidence("01-home",root)
+          record("BOOT-01","PASS: home visible after launch/guest entry")
+          time.sleep(5)
+          root=home()
+          evidence("01-home-restart",root)
+          record("BOOT-02-restart","PASS: guest entry persisted after force-stop")
+          def catalog():
+              home()
+              if not locate("Открыть меню",0):
+                  raise RuntimeError("Home drawer not found")
+              time.sleep(1)
+              if not locate("Все разделы",3):
+                  raise RuntimeError("Catalog entry not found in drawer")
+              root=wait_for(lambda t:contains(["Все возможности DALVETER"],t),30)
+              if root is None:
+                  raise RuntimeError("Catalog not confirmed")
+              return root
+          try:
+              evidence("02-catalog",catalog())
+              record("NAV-catalog","PASS: catalog opened")
+          except Exception as e:
+              record("NAV-catalog","FAIL: "+str(e))
+          for name,label,expected in [
+              ("03-map","Карта и личные места",["Маршруты","Сохранённое"]),
+              ("04-knowledge","Справочник и определители",["Поиск по энциклопедии","Определитель"]),
+              ("05-gear","Каталог снаряжения",["Мой инвентарь","Добавить предмет"]),
+              ("06-planner","Планировщик поездок",["Мои путешествия","Создать план"]),
+              ("07-journal","Дневник выездов",["История","Аналитика"]),
+              ("08-weather","Погода и наблюдения",["Записать наблюдение","СОХРАНЁННЫЕ МЕСТА MAP"]),
+              ("09-safety","План безопасности",["Контроль возвращения","Создать план безопасности"]),
+              ("10-community","Сообщество и публикации",["Создать черновик","Гостевой профиль DALVETER"]),
+              ("11-ai","Локальный помощник",["Новый диалог","Привет!","Вопрос ·"]),
+              ("12-field","Полевой режим",["Детали экспедиции","Безопасность и контрольное время"]),
+              ("13-offline","Офлайн-центр",["Открыть офлайн-библиотеку","Офлайн-центр"]),
+              ("14-backup","Резервное копирование",["Создать копию","Проверить архив"]),
+              ("15-control","Центр управления",["Мой год с DALVETER","Обновить замеры","Личные достижения"]),
+              ("16-profile","Профиль и приватность",["Личный кабинет","Внешний вид"]),
+          ]:
+              try:
+                  catalog()
+                  if not locate(label):
+                      record(name,"FAIL: catalog item not found")
+                      evidence(name+"-diagnostic")
+                      continue
+                  root=wait_for(lambda t:contains(expected,t) and not contains(["Все возможности DALVETER"],t),25)
+                  if root is None:
+                      evidence(name+"-diagnostic")
+                      record(name,"FAIL: destination not confirmed")
+                      continue
+                  evidence(name,root)
+                  record(name,"PASS: destination screen visible; functional actions not yet tested")
+              except Exception as e:
+                  record(name,"FAIL: "+str(e))
+          if any(": FAIL:" in x for x in results):
+              raise RuntimeError("One or more launch/navigation checks failed; inspect capture-status.txt")
+          PY
+      - name: Collect diagnostics
+        if: always()
+        timeout-minutes: 2
+        run: |
+          mkdir -p screenshots
+          timeout 20 adb devices -l > screenshots/adb-devices.txt 2>&1 || true
+          timeout 30 adb logcat -d -t 1500 > screenshots/logcat.txt 2>&1 || true
+          timeout 20 adb logcat -b events -d -t 2000 > screenshots/events.txt 2>&1 || true
+          timeout 20 adb shell dumpsys activity activities > screenshots/activities.txt 2>&1 || true
+          cp /tmp/dalveter-emulator.log screenshots/emulator.log || true
+          cp /tmp/dalveter-emulator-libraries.txt screenshots/emulator-libraries.txt || true
+          if [ -f screenshots/emulator.log ]; then tail -100 screenshots/emulator.log; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DALVETER-real-emulator-screenshots
+          path: screenshots/
+          if-no-files-found: warn
+          retention-days: 3

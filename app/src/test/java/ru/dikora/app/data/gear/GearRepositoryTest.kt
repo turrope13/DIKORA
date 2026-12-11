@@ -120,6 +120,17 @@ class GearRepositoryTest {
     }
 
     @Test
+    fun editingItemPreservesItsPositionInExistingKits() = runBlocking {
+        val kit = "builtin:hike"
+        val first = repository.saveItem(draft(name = "Компас"), setOf(kit)).getOrThrow().item
+        val second = repository.saveItem(draft(name = "Фонарь"), setOf(kit)).getOrThrow().item
+        val before = storage.snapshot.kits.single { it.id == kit }.itemIds
+        assertEquals(listOf(first.id, second.id), before)
+        repository.saveItem(draft(id = first.id, name = "Новый компас"), setOf(kit)).getOrThrow()
+        assertEquals(before, storage.snapshot.kits.single { it.id == kit }.itemIds)
+    }
+
+    @Test
     fun deletingCustomKitLeavesInventoryIntact_andBuiltInKitCannotBeDeleted() = runBlocking {
         val item = repository.saveItem(
             draft(name = "Компас", direction = GearDirection.UNIVERSAL, category = GearCategory.CAMPING),

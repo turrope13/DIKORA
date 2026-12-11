@@ -65,7 +65,7 @@ internal class RestoreSnapshotStore(private val root: File, private val maxBytes
                         checkCancellation()
                         val count = input.read(buffer)
                         if (count < 0) break
-                        if (count == 0) throw IOException("Snapshot input stalled")
+                        if (count == 0 || count > buffer.size) throw IOException("Snapshot input stalled or invalid")
                         if (count.toLong() > maxBytes - total) throw IOException("Snapshot exceeds byte budget")
                         val bytes = ByteBuffer.wrap(buffer, 0, count)
                         while (bytes.hasRemaining()) {
