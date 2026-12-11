@@ -19,10 +19,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
       - name: Prepare Android SDK
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;26.3.11579264' 'cmake;3.22.1' 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;26.3.11579264' 'cmake;3.22.1' </dev/null
           chmod +x gradlew
       - name: Build ARM64 debug APK
         run: |
@@ -53,6 +54,8 @@ jobs:
       - name: Enable KVM and create clean emulator
         run: |
           set -euo pipefail
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
+          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
