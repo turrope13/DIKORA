@@ -133,6 +133,7 @@ import ru.dikora.app.data.knowledge.recentKnowledge
 import ru.dikora.app.data.knowledge.KnowledgeRegion
 import ru.dikora.app.data.knowledge.toggleKnowledgeComparison
 import ru.dikora.app.data.knowledge.searchKnowledge
+import ru.dikora.app.data.knowledge.knowledgeBrowseScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.text.SimpleDateFormat
@@ -173,6 +174,7 @@ fun KnowledgeScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
     var offlineOnly by rememberSaveable { mutableStateOf(false) }
+    var availableOfflineOnly by rememberSaveable { mutableStateOf(false) }
     var recentOnly by rememberSaveable { mutableStateOf(false) }
     var materialTypeFilter by rememberSaveable { mutableStateOf<KnowledgeMaterialType?>(null) }
     var sourceStatusFilter by rememberSaveable { mutableStateOf<KnowledgeSourceStatus?>(null) }
@@ -492,11 +494,21 @@ fun KnowledgeScreen(
     val selectedCollection = collections?.firstOrNull { it.id == selectedCollectionId }
     val recommendations = remember(selectedEntry, allEntries) { selectedEntry?.let { recommendKnowledgeEntries(it, allEntries) }.orEmpty() }
     val adjacentArticles = remember(selectedEntry, allEntries) { selectedEntry?.let { adjacentKnowledgeEntries(it, allEntries) } }
-    val hasActiveFilters = query.isNotBlank() || favoritesOnly || offlineOnly || recentOnly ||
+    val hasActiveFilters = query.isNotBlank() || favoritesOnly || offlineOnly || availableOfflineOnly || recentOnly ||
         materialTypeFilter != null || sourceStatusFilter != null || selectedRegion != null || withPhoto || showArchive || regionQuery.isNotBlank() || seasonQuery.isNotBlank()
-    val sectionEntries = remember(allEntries, selectedSection, query.isNotBlank(), showArchive, favoritesOnly, recentOnly, offlineOnly) {
-        val scope = if (query.isNotBlank()) allEntries else selectedSection?.let { allEntries.forBrowseSection(it) } ?: allEntries
-        scope.filter { if (showArchive) it.article.isArchived || it.article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN else favoritesOnly || recentOnly || (!it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN) }
+    val sectionEntries = remember(allEntries, selectedSection, query.isNotBlank(), showArchive, favoritesOnly, recentOnly, availableOfflineOnly) {
+        knowledgeBrowseScope(
+            entries = allEntries,
+            categories = if (query.isNotBlank()) null else selectedSection?.categories,
+            archiveOnly = showArchive,
+            includePersonalHistory = favoritesOnly || recentOnly,
+            availableOfflineOnly = availableOfflineOnly
+        )
+    }
+    val fieldOfflineCounts = remember(allEntries) {
+        KnowledgeBrowseSection.entries.associateWith { section ->
+            knowledgeBrowseScope(allEntries, section.categories, availableOfflineOnly = true).size
+        }
     }
     var searchRetry by remember { mutableIntStateOf(0) }
     val searchKey = remember(sectionEntries, query, favoritesOnly, offlineOnly, materialTypeFilter, regionQuery, seasonQuery, sourceStatusFilter, selectedRegion, withPhoto, searchRetry) { Any() }
@@ -536,6 +548,7 @@ fun KnowledgeScreen(
         query = ""
         favoritesOnly = false
         offlineOnly = false
+        availableOfflineOnly = false
         recentOnly = false
         materialTypeFilter = null
         sourceStatusFilter = null
@@ -630,6 +643,7 @@ fun KnowledgeScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 FilterChip(selected = favoritesOnly, onClick = { favoritesOnly = !favoritesOnly; recentOnly = false }, enabled = personalWarning == null, label = { Text(if (personalWarning == null) "Избранное" else "Избранное недоступно") })
+                FilterChip(selected = availableOfflineOnly, onClick = { availableOfflineOnly = !availableOfflineOnly }, label = { Text("Доступно офлайн") })
                 FilterChip(selected = offlineOnly, onClick = { offlineOnly = !offlineOnly; recentOnly = false }, enabled = personalWarning == null, label = { Text(if (personalWarning == null) "Сохранено офлайн" else "Офлайн-список недоступен") })
                 FilterChip(
                     selected = recentOnly,
@@ -798,7 +812,7 @@ fun KnowledgeScreen(
                     Column {
                 Text("Каталог v$catalogRevision", modifier = Modifier.padding(vertical = 9.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 loadError?.let { Text("$it Показаны последние доступные материалы.", modifier = Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                catalogWarning?.let { Text("Локальная копия каталога повреждена; показан встроенный каталог, исходные данные не изменены.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
+                catalogWarning?.let { Text("Предупреждение каталога: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
                 personalWarning?.let { Text("Личные заметки и избранное не прочитаны: $it. Статьи доступны только для чтения; исходные данные не изменены.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
 
                 if (showArticleResults) {
@@ -808,6 +822,7 @@ fun KnowledgeScreen(
                             selectedSection != null -> selectedSection?.title.orEmpty()
                             favoritesOnly -> "Избранное"
                             offlineOnly -> "Сохранено офлайн"
+                            availableOfflineOnly -> "Доступно офлайн"
                             recentOnly -> "Недавно просмотренные"
                             else -> "Материалы"
                         },
@@ -880,7 +895,7 @@ fun KnowledgeScreen(
                             Spacer(Modifier.height(32.dp))
                             Text("Природа России", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
                             Text("Твоя полевая энциклопедия", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Text("${allEntries.count { !it.article.isArchived }} материалов · ${allEntries.count { !it.article.isArchived && it.article.isOfflineAvailable }} офлайн", style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                            Text("${allEntries.count { !it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN }} материалов · ${allEntries.count { !it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN && it.article.isOfflineAvailable }} офлайн", style = MaterialTheme.typography.bodyMedium, color = Color.White)
                             Text("Статус проверки указан в каждой статье.", style = MaterialTheme.typography.bodySmall, color = Color.White)
                         }
                     }
@@ -888,8 +903,12 @@ fun KnowledgeScreen(
                     Text("ПОДГОТОВКА К ВЫЕЗДУ", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     val fieldSections = listOf(KnowledgeBrowseSection.FISHING_PRACTICE, KnowledgeBrowseSection.HUNTING_PRACTICE, KnowledgeBrowseSection.SAFETY, KnowledgeBrowseSection.GEAR, KnowledgeBrowseSection.SEASONAL)
                     fieldSections.forEach { section ->
-                        val count = allEntries.forBrowseSection(section).count { !it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN && it.article.isOfflineAvailable }
-                        Card(onClick = { selectedSection = section; offlineOnly = true }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        val count = fieldOfflineCounts.getValue(section)
+                        Card(onClick = {
+                            resetBrowseState()
+                            selectedSection = section
+                            availableOfflineOnly = true
+                        }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                             Column(Modifier.padding(12.dp)) {
                                 Text(section.title, fontWeight = FontWeight.SemiBold)
                                 Text("Доступно офлайн: $count", style = MaterialTheme.typography.bodySmall)
