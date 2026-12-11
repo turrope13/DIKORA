@@ -186,11 +186,21 @@ fun DikoraExpeditionHeader(title: String, subtitle: String, icon: ImageVector, a
 
 @Composable
 fun DikoraScenicHeading(title: String, subtitle: String, assetPath: String, modifier: Modifier = Modifier) {
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    if (!showDikoraDecorativeHeader(widthDp, fontScale)) {
+        Column(modifier.fillMaxWidth().padding(vertical = DikoraTokens.spaceSmall),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
     Box(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).heightIn(min = 132.dp)) {
         DikoraAssetImage(assetPath, null, Modifier.matchParentSize(), shape = RoundedCornerShape(22.dp))
         Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xF5102B1C), Color(0x99102B1C)))))
         Column(Modifier.align(Alignment.BottomStart).padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White)
         }
     }
@@ -397,7 +407,7 @@ fun DikoraErrorState(message: String, modifier: Modifier = Modifier, retryLabel:
         Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Не удалось выполнить действие", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-            if (onRetry != null) OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)) { Text(retryLabel, color = MaterialTheme.colorScheme.onErrorContainer) }
+            if (onRetry != null) OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = adaptiveControlHeight())) { Text(retryLabel, color = MaterialTheme.colorScheme.onErrorContainer) }
         }
     }
 }

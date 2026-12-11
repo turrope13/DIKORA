@@ -20,6 +20,17 @@ class DikoraAccessibilityPolicyTest {
         assertFalse(useIconOnlyDikoraNavigation(320, 1.5f))
         assertFalse(useIconOnlyDikoraNavigation(420, 1f))
     }
+    @Test fun layoutThresholdsAreConsistentAtExactBoundaries() {
+        assertTrue(preferStackedDikoraContent(359, 1f))
+        assertFalse(preferStackedDikoraContent(360, 1f))
+        assertTrue(showDikoraDecorativeHeader(360, 1.29f))
+        assertFalse(showDikoraDecorativeHeader(360, 1.3f))
+        assertFalse(showDikoraBannerIllustration(399, 1f))
+        assertTrue(showDikoraBannerIllustration(400, 1f))
+        assertTrue(useIconOnlyDikoraNavigation(279, 1f))
+        assertFalse(useIconOnlyDikoraNavigation(280, 1f))
+    }
+
     @Test fun invalidScaleUsesConservativeLayout() {
         assertTrue(preferStackedDikoraContent(420, Float.NaN))
         assertFalse(showDikoraBannerIllustration(420, Float.POSITIVE_INFINITY))
