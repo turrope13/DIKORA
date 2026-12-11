@@ -1,0 +1,3 @@
+# Cycle 107 — global search filter and diagnostics UX
+
+Preserves active dynamic category/status filters in the visible chip list even when the query changes or the choice cap is reached. Module switches clear module-specific category, status and Community filters. A one-tap reset clears all filters without changing the query. Global source failures remain visible in specific modules; empty filtered results distinguish truncated search from genuine no-match results. Computes the calendar-year boundary once per composition rather than once per row. Five pure regression tests. No new dependencies, permissions, APK or paid service. CI pending; device accessibility and UI acceptance remain unverified.
