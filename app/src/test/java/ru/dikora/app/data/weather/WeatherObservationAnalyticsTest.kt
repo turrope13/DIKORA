@@ -28,6 +28,43 @@ class WeatherObservationAnalyticsTest {
         val b = row("2", 2, 20.0)
         assertEquals(1, summarizeWeatherObservations(listOf(a, a, b, b.copy(temperatureC = 30.0))).recordCount)
     }
+    @Test fun additionalMetricsPreserveMissingAndInvalidValues() {
+        val a = row("1", 1, null).copy(feelsLikeC = -2.0, cloudCoverPercent = 0)
+        val b = row("2", 2, null).copy(feelsLikeC = null, cloudCoverPercent = 100)
+        val c = row("3", 3, null).copy(feelsLikeC = Double.POSITIVE_INFINITY, cloudCoverPercent = 101)
+        val report = summarizeWeatherObservations(listOf(a, b, c))
+        val feels = report.metrics.single { it.metric == ObservationMetric.FEELS_LIKE }
+        val cloud = report.metrics.single { it.metric == ObservationMetric.CLOUD_COVER }
+        assertEquals(1, feels.count)
+        assertEquals(-2.0, feels.mean, 0.001)
+        assertEquals(2, cloud.count)
+        assertEquals(50.0, cloud.mean, 0.001)
+    }
+
+    @Test fun scopedConflictingIdentityIsRejectedAndDisclosed() {
+        val a = row("1", 1, 10.0, "p")
+        val b = a.copy(mapPlaceId = "q", temperatureC = 20.0)
+        val good = row("2", 2, 15.0, "p")
+        val report = summarizeWeatherObservations(listOf(a, b, good), ObservationScope(ObservationScopeKind.PLACE, "p"))
+        assertEquals(1, report.recordCount)
+        assertEquals(1, report.excludedIdentityCount)
+        assertEquals(15.0, report.metrics.single().mean, 0.001)
+    }
+
+    @Test fun vanishedScopeNeverReturnsOtherGroupsData() {
+        val report = summarizeWeatherObservations(listOf(row("1", 1, 10.0)), ObservationScope(ObservationScopeKind.PLACE, "removed"))
+        assertEquals(0, report.recordCount)
+        assertTrue(report.metrics.isEmpty())
+    }
+
+    @Test fun identicalCopiesDoNotInflateExclusionCount() {
+        val a = row("1", 1, 10.0)
+        val invalid = row("2", 0, 20.0)
+        val report = summarizeWeatherObservations(listOf(a, a, invalid, invalid))
+        assertEquals(1, report.recordCount)
+        assertEquals(1, report.excludedIdentityCount)
+    }
+
     @Test fun groupIdentityNeverUsesPlaceNameOrMissingId() {
         val rows = listOf(row("1", 1, 10.0, "p").copy(locationName = "Озеро"),
             row("2", 2, 20.0, "q").copy(locationName = "Озеро"), row("3", 3, 10.0, null))
