@@ -226,10 +226,22 @@ internal fun OfflineCenterScreen(
                 report != null -> {
                     val errors = report!!.modules.count { it.availability == OfflineAvailability.ERROR }
                     val partial = report!!.modules.count { it.availability == OfflineAvailability.PARTIAL || it.availability == OfflineAvailability.NOT_CONFIGURED || it.availability == OfflineAvailability.REQUIRES_CONNECTION }
-                    val overall = if (errors > 0 || partial > 0) OfflineAvailability.PARTIAL else OfflineAvailability.AVAILABLE
+                    val available = report!!.modules.count { it.availability == OfflineAvailability.AVAILABLE }
+                    val unchecked = report!!.modules.count { it.availability == OfflineAvailability.NOT_CHECKED }
+                    val overall = when {
+                        errors > 0 -> OfflineAvailability.ERROR
+                        unchecked > 0 || report!!.modules.isEmpty() -> OfflineAvailability.NOT_CHECKED
+                        partial > 0 || available != report!!.modules.size -> OfflineAvailability.PARTIAL
+                        else -> OfflineAvailability.AVAILABLE
+                    }
                     OfflineOverallCard(
-                        if (overall == OfflineAvailability.AVAILABLE) "Локальные данные доступны офлайн" else "Основные данные доступны, часть функций ограничена",
-                        "${report!!.modules.count { it.availability == OfflineAvailability.AVAILABLE }} модулей офлайн · $partial с ограничениями · $errors ошибок чтения. Проверено ${formatOfflineDate(report!!.generatedAt)}.",
+                        when (overall) {
+                            OfflineAvailability.AVAILABLE -> "Локальные данные доступны офлайн"
+                            OfflineAvailability.ERROR -> "Есть ошибки чтения локальных данных"
+                            OfflineAvailability.NOT_CHECKED -> "Не все данные проверены"
+                            else -> "Часть функций ограничена"
+                        },
+                        "$available модулей офлайн · $partial с ограничениями · $errors ошибок чтения · $unchecked не проверено. Проверено ${formatOfflineDate(report!!.generatedAt)}.",
                         overall
                     )
                 }
@@ -355,9 +367,9 @@ private fun OfflineModuleCard(state: OfflineModuleState, onClick: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(state.module.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 Text(state.module.title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Surface(shape = RoundedCornerShape(50), color = color.copy(alpha = 0.12f)) {
-                    Text(state.availability.label, color = color, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
-                }
+            }
+            Surface(modifier = Modifier.padding(top = 6.dp), shape = RoundedCornerShape(12.dp), color = color.copy(alpha = 0.12f)) {
+                Text(state.availability.label, color = color, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
             }
             Text(state.summary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 7.dp))
             Text(state.detail, style = MaterialTheme.typography.bodySmall, color = if (state.availability == OfflineAvailability.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
