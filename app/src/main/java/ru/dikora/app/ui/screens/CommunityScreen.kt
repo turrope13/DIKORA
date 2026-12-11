@@ -74,6 +74,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ru.dikora.app.data.community.CommunityDraft
+import ru.dikora.app.data.community.communityCoordinatePattern
+import ru.dikora.app.data.community.communityDraftContainsCoordinates
 import ru.dikora.app.data.community.CommunityDraftStatus
 import ru.dikora.app.data.community.CommunityInterest
 import ru.dikora.app.data.community.CommunityLoadResult
@@ -318,7 +320,7 @@ fun CommunityScreen(
                 pendingPhotoDiscards = emptySet()
                 cleanup.forEach { withContext(Dispatchers.IO) { repository.discardUnreferencedPhoto(it) } }
                 val result = if (prepare) withContext(Dispatchers.IO) {
-                    repository.markReady(savedDraft.id, photoConfirmed, coordinatesConfirmed)
+                    repository.markReady(savedDraft.id, photoConfirmed, coordinatesConfirmed, expectedUpdatedAt = savedDraft.updatedAt)
                 } else saved
                 if (revision != editorSaveRevision) return@withLock
                 when (result) {
@@ -845,7 +847,7 @@ private fun CommunityPrivacyReviewDialog(
     val referenceMap = references.associateBy { it.kind to it.id }
     val linkedLabels = selectedLinks.map { (kind, id) -> kind to referenceMap[kind to id] }
     val coordinateDetected = hasCommunityCoordinates(draft) || linkedLabels.any { (kind, reference) ->
-        kind != CommunityReferenceKind.MAP_PLACE && reference != null && COMMUNITY_COORDINATE_PATTERN.containsMatchIn("${reference.title} ${reference.detail}")
+        kind != CommunityReferenceKind.MAP_PLACE && reference != null && communityCoordinatePattern.containsMatchIn("${reference.title} ${reference.detail}")
     }
     val phoneCount = communityPhoneMatchCount(draft) + linkedLabels.filter { it.first != CommunityReferenceKind.MAP_PLACE }
         .sumOf { (_, reference) -> reference?.let { communityPhoneCountInText("${it.title} ${it.detail}") } ?: 0 }
@@ -1138,9 +1140,9 @@ private fun sameCommunityDraftContent(first: CommunityDraft, second: CommunityDr
 }
 
 private fun communityPersonalText(draft: CommunityDraft): List<String> = listOf(draft.title, draft.body, draft.tags.joinToString(" "), draft.region)
-private fun hasCommunityCoordinates(draft: CommunityDraft): Boolean = COMMUNITY_COORDINATE_PATTERN.containsMatchIn(communityPersonalText(draft).joinToString(" "))
+private fun hasCommunityCoordinates(draft: CommunityDraft): Boolean = communityDraftContainsCoordinates(draft)
 private fun communityPhoneCountInText(text: String): Int {
-    val withoutCoordinatePairs = COMMUNITY_COORDINATE_PATTERN.replace(text, " ")
+    val withoutCoordinatePairs = communityCoordinatePattern.replace(text, " ")
     return COMMUNITY_PHONE_PATTERN.findAll(withoutCoordinatePairs).count { !COMMUNITY_ISO_DATE_PATTERN.matches(it.value) }
 }
 private fun communityPhoneMatchCount(draft: CommunityDraft): Int = communityPersonalText(draft).sumOf(::communityPhoneCountInText)
@@ -1158,7 +1160,6 @@ private fun communityDraftStateLabel(draft: CommunityDraft): String = when {
 private fun currentCommunityYearStart(): Long = java.time.LocalDate.now().withDayOfYear(1)
     .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-private val COMMUNITY_COORDINATE_PATTERN = Regex("(?<!\\d)-?\\d{1,3}[.,]\\d{4,}\\s*[,;/]\\s*-?\\d{1,3}[.,]\\d{4,}(?!\\d)")
 private val COMMUNITY_PHONE_PATTERN = Regex("(?<!\\w)(?:\\+?\\d[\\d\\s().-]{5,}\\d)(?!\\w)")
 private val COMMUNITY_ISO_DATE_PATTERN = Regex("\\d{4}-\\d{2}-\\d{2}")
 

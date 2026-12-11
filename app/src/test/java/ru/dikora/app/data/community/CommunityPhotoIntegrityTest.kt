@@ -30,6 +30,26 @@ class CommunityPhotoIntegrityTest {
         assertEquals(persisted.drafts, after.drafts)
     }
 
+    @Test fun stalePrivacyConfirmationCannotPrepareEditedDraft() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = SharedPreferencesCommunityStorage(context)
+        val repository = CommunityRepository(storage, CommunityPhotoStore(context))
+        val draft = CommunityDraft(title = "Test", body = "Original")
+        val first = (repository.saveDraft(draft) as CommunityWriteResult.Saved).snapshot.drafts.single { it.id == draft.id }
+        val edited = (repository.saveDraft(first.copy(body = "Edited")) as CommunityWriteResult.Saved).snapshot.drafts.single { it.id == draft.id }
+        assertTrue(repository.markReady(draft.id, true, true, first.updatedAt) is CommunityWriteResult.Failure)
+        assertEquals(edited, (repository.load() as CommunityLoadResult.Success).snapshot.drafts.single { it.id == draft.id })
+    }
+
+    @Test fun lowPrecisionCoordinatesRequireExplicitConfirmation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repository = CommunityRepository(SharedPreferencesCommunityStorage(context), CommunityPhotoStore(context))
+        val draft = CommunityDraft(title = "Test", body = "55.12 37.12")
+        val saved = (repository.saveDraft(draft) as CommunityWriteResult.Saved).snapshot.drafts.single { it.id == draft.id }
+        assertTrue(repository.markReady(draft.id, false, false, saved.updatedAt) is CommunityWriteResult.Failure)
+        assertTrue(repository.markReady(draft.id, false, true, saved.updatedAt) is CommunityWriteResult.Saved)
+    }
+
     @Test fun avatarAndDraftShareFileUntilLastReferenceRemoved() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val storage = SharedPreferencesCommunityStorage(context)

@@ -19,6 +19,19 @@ class CommunityTextShareTest {
         assertTrue(ShareTextWarning.COORDINATES in warnings)
         assertTrue(ShareTextWarning.CONTACT in warnings)
     }
+    @Test fun draftAndShareUseSameCoordinateHeuristic() {
+        for (text in listOf("55.12 37.12", "+55.1234; -37.1234", "55,1234 / 37,1234")) {
+            assertTrue(text, communityDraftContainsCoordinates(CommunityDraft(body = text)))
+            assertTrue(text, ShareTextWarning.COORDINATES in communityShareWarnings(text))
+        }
+        assertFalse(communityDraftContainsCoordinates(CommunityDraft(body = "Прогулка 12.12.2026")))
+    }
+
+    @Test fun draftChecksTagsAndRegionToo() {
+        assertTrue(communityDraftContainsCoordinates(CommunityDraft(tags = listOf("55.12 37.12"))))
+        assertTrue(communityDraftContainsCoordinates(CommunityDraft(region = "55.12;37.12")))
+    }
+
     @Test fun linksAreFlaggedAndOrdinaryTextIsNot() {
         assertTrue(ShareTextWarning.LINK in communityShareWarnings("https://example.org"))
         assertTrue(communityShareWarnings("Обычная прогулка по лесу").isEmpty())
