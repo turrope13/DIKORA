@@ -1,0 +1,3 @@
+# Cycle 097 — experimental restore preparation coordinator
+
+Connects the journal, write-once baseline/candidate snapshot creation, independent reference persistence and readback. Requires identical logical file sets and caller-provided isolation, checks cancellation and journal identity throughout, and enters PREPARED only after both snapshots and references are verified. Five integration-style tests use real file stores and Robolectric journal. Failed preparation retains journal/evidence; no live store mutation or public restore activation. This does not establish true app-wide isolation, durable directory entries or actual database adapter correctness. Repeated journal reads add overhead; performance not benchmarked. CI pending. No APK, dependencies or paid service.

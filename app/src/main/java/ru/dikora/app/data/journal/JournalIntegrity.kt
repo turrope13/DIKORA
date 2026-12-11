@@ -17,12 +17,14 @@ suspend fun inspectJournalIntegrity(context: Context): JournalIntegrityReport {
     }
     val outingIds = outings.mapTo(hashSetOf()) { it.id }
     val eventOwners = events.associate { it.id to it.outingId }
-    val directory = File(context.filesDir, "journal_photos").canonicalFile
+    val directory = File(context.filesDir, "journal_photos")
     return JournalIntegrityReport(outings.size, events.size, photos.size,
         events.count { it.outingId !in outingIds },
         photos.count { it.outingId !in outingIds || (it.eventId != null && eventOwners[it.eventId] != it.outingId) },
         photos.count {
-            val file = File(directory, it.localFileName).canonicalFile
-            file.parentFile != directory || !file.isFile || file.length() == 0L
+            val name = it.localFileName
+            !isSafeJournalPhotoPath(directory, name) || File(directory, name).let { file ->
+                !file.isFile || file.length() == 0L
+            }
         })
 }

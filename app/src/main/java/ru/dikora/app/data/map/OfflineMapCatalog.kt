@@ -294,6 +294,9 @@ class OfflineMapCatalog(context: Context) {
             if (declaredSize != null && declaredSize > maxImportBytes) {
                 return@withContext OfflineMapImportResult.Rejected("Файл больше допустимого лимита 2 ГиБ.")
             }
+            if (java.nio.file.Files.isSymbolicLink(root.toPath())) {
+                return@withContext OfflineMapImportResult.Rejected("Недопустимый каталог карт.")
+            }
             if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) {
                 return@withContext OfflineMapImportResult.Rejected("Не удалось создать локальный каталог карт.")
             }
@@ -315,6 +318,8 @@ class OfflineMapCatalog(context: Context) {
                                 coroutineContext.ensureActive()
                                 val count = source.read(buffer)
                                 if (count < 0) break
+                                if (count == 0) throw ImportRejected("Чтение карты остановилось.")
+                                coroutineContext.ensureActive()
                                 copied += count
                                 if (copied > maxImportBytes) throw ImportRejected("Файл больше допустимого лимита 2 ГиБ.")
                                 if (copied > availableBeforeCopy) throw ImportRejected("Недостаточно свободного места для импорта.")
@@ -335,6 +340,7 @@ class OfflineMapCatalog(context: Context) {
                 if (declaredSize != null && declaredSize != copied) {
                     return@withContext OfflineMapImportResult.Rejected("Размер источника изменился или файл был прочитан не полностью.")
                 }
+                coroutineContext.ensureActive()
                 val id = UUID.randomUUID().toString()
                 val file = ownedFile(id)
                 val entry = OfflineMapCatalogEntry(id, displayName, copied, digest.digest().toHex(), System.currentTimeMillis())
@@ -372,8 +378,11 @@ class OfflineMapCatalog(context: Context) {
     }
 
     private fun ownedFile(id: String): File {
-        require(runCatching { UUID.fromString(id) }.isSuccess) { "Некорректный идентификатор каталога." }
-        return File(root, "$id.map")
+        require(runCatching { UUID.fromString(id).toString() }.getOrNull() == id) { "Некорректный идентификатор каталога." }
+        val file = File(root, "$id.map")
+        check(!java.nio.file.Files.isSymbolicLink(root.toPath()) &&
+            !java.nio.file.Files.isSymbolicLink(file.toPath())) { "Недопустимый путь файла карты." }
+        return file
     }
 
     private data class CatalogIndex(
@@ -382,19 +391,26 @@ class OfflineMapCatalog(context: Context) {
     )
 
     private fun readIndex(): CatalogIndex {
-        if (!index.isFile) return CatalogIndex()
+        check(!java.nio.file.Files.isSymbolicLink(root.toPath()) &&
+            !java.nio.file.Files.isSymbolicLink(index.toPath())) { "Недопустимый путь каталога карт." }
+        if (!index.exists()) return CatalogIndex()
+        check(index.isFile) { "Индекс каталога карт недоступен." }
         val properties = Properties().apply { index.inputStream().use { load(it) } }
-        val count = properties.getProperty("count")?.toIntOrNull()?.coerceIn(0, 100_000) ?: 0
-        val entries = (0 until count).mapNotNull { ordinal ->
+        val count = properties.getProperty("count")?.toIntOrNull()?.takeIf { it in 0..100_000 }
+            ?: error("Некорректное количество записей каталога карт.")
+        val ids = hashSetOf<String>()
+        val entries = (0 until count).map { ordinal ->
             val prefix = "entry.$ordinal."
-            val id = properties.getProperty(prefix + "id") ?: return@mapNotNull null
-            if (runCatching { UUID.fromString(id) }.isFailure) return@mapNotNull null
-            val name = properties.getProperty(prefix + "name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val size = properties.getProperty(prefix + "bytes")?.toLongOrNull()?.takeIf { it > 0L } ?: return@mapNotNull null
-            val hash = properties.getProperty(prefix + "sha256")?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: return@mapNotNull null
-            val imported = properties.getProperty(prefix + "imported")?.toLongOrNull() ?: return@mapNotNull null
-            val state = properties.getProperty(prefix + "state")?.let { runCatching { OfflineMapState.valueOf(it) }.getOrNull() }
-                ?: OfflineMapState.CANDIDATE
+            fun invalid(): Nothing = error("Повреждена запись каталога карт №${ordinal + 1}.")
+            val id = properties.getProperty(prefix + "id") ?: invalid()
+            if (runCatching { UUID.fromString(id).toString() }.getOrNull() != id || !ids.add(id)) invalid()
+            val name = properties.getProperty(prefix + "name")?.takeIf(String::isNotBlank) ?: invalid()
+            val size = properties.getProperty(prefix + "bytes")?.toLongOrNull()?.takeIf { it in 1..maxImportBytes } ?: invalid()
+            val hash = properties.getProperty(prefix + "sha256")?.takeIf { it.matches(Regex("[0-9a-f]{64}")) } ?: invalid()
+            val imported = properties.getProperty(prefix + "imported")?.toLongOrNull() ?: invalid()
+            val state = properties.getProperty(prefix + "state")?.let {
+                runCatching { OfflineMapState.valueOf(it) }.getOrNull() ?: invalid()
+            } ?: OfflineMapState.CANDIDATE
             val coverage = listOf("minLat", "minLon", "maxLat", "maxLon").map { properties.getProperty(prefix + it)?.toDoubleOrNull() }
             OfflineMapCatalogEntry(
                 id = id,
@@ -414,7 +430,14 @@ class OfflineMapCatalog(context: Context) {
                 attribution = properties.getProperty(prefix + "attribution")
             )
         }
-        return CatalogIndex(entries, properties.getProperty("activeMapId")?.takeIf { active -> entries.any { it.id == active } })
+        // A truncated count must not hide existing rows before the next write.
+        check(properties.stringPropertyNames().filter { it.startsWith("entry.") }.all { key ->
+            val ordinal = key.removePrefix("entry.").substringBefore('.').toIntOrNull()
+            ordinal != null && ordinal in 0 until count
+        }) { "Индекс содержит записи вне указанного количества." }
+        val active = properties.getProperty("activeMapId")
+        check(active == null || active in ids) { "Активная карта отсутствует в индексе." }
+        return CatalogIndex(entries, active)
     }
 
     private fun writeIndex(data: CatalogIndex) {
