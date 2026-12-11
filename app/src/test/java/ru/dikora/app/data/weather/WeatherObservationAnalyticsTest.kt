@@ -65,6 +65,40 @@ class WeatherObservationAnalyticsTest {
         assertEquals(1, report.excludedIdentityCount)
     }
 
+    @Test fun earlierAmbiguousEndpointsDoNotPoisonNewExtrema() {
+        val records = listOf(row("1", 10, 10.0), row("2", 10, 20.0),
+            row("3", 5, 5.0), row("4", 15, 15.0))
+        val metric = summarizeWeatherObservations(records,
+            ObservationScope(ObservationScopeKind.PLACE, "p")).metrics.single()
+        assertEquals(4, metric.count)
+        assertEquals(5.0, metric.minimum, 0.0)
+        assertEquals(20.0, metric.maximum, 0.0)
+        assertEquals(12.5, metric.mean, 0.0)
+        assertEquals(10.0, metric.endpointDifference!!, 0.0)
+    }
+
+    @Test fun endpointConflictsAreIndependentOfRecordOrder() {
+        val records = listOf(row("1", 1, 10.0), row("2", 1, 20.0),
+            row("3", 3, 30.0), row("4", 3, 30.0))
+        val scope = ObservationScope(ObservationScopeKind.PLACE, "p")
+        val metric = summarizeWeatherObservations(records, scope).metrics.single()
+        assertEquals(metric, summarizeWeatherObservations(records.reversed(), scope).metrics.single())
+        assertEquals(30.0, metric.latestValue!!, 0.0)
+        assertNull(metric.endpointDifference)
+    }
+
+    @Test fun signedZerosAtSameEndpointRemainDistinct() {
+        val records = listOf(row("1", 1, 0.0), row("2", 1, -0.0))
+        assertNull(summarizeWeatherObservations(records).metrics.single().latestValue)
+    }
+
+    @Test fun groupNameUsesNewestNonblankLabelAndStableTieBreak() {
+        val rows = listOf(row("z", 10, 1.0).copy(locationName = " "),
+            row("b", 9, 1.0).copy(locationName = "Второе"),
+            row("a", 9, 1.0).copy(locationName = " Первое "))
+        assertEquals("Первое · p", observationGroups(rows, ObservationScopeKind.PLACE).single().label)
+    }
+
     @Test fun groupIdentityNeverUsesPlaceNameOrMissingId() {
         val rows = listOf(row("1", 1, 10.0, "p").copy(locationName = "Озеро"),
             row("2", 2, 20.0, "q").copy(locationName = "Озеро"), row("3", 3, 10.0, null))
