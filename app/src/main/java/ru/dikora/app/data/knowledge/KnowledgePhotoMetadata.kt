@@ -12,6 +12,20 @@ internal data class KnowledgePhoto(
 
 internal data class KnowledgePhotoGallery(val photos: List<KnowledgePhoto>, val omittedCount: Int = 0)
 
+/** Bundled credits are immutable for the running app version. Parse once, off the UI thread.
+ * Access to the private JSONObject is serialized; callers receive only immutable photo records.
+ */
+internal object BundledKnowledgePhotoCredits {
+    private var cached: JSONObject? = null
+
+    @Synchronized
+    fun gallery(context: android.content.Context, articleId: String, primary: String): KnowledgePhotoGallery {
+        val root = cached ?: context.applicationContext.assets.open("knowledge/photo-credits.json")
+            .bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }.also { cached = it }
+        return readKnowledgePhotoGallery(root, articleId, primary)
+    }
+}
+
 /** Resolve only reviewed, attributed images belonging to the requested article and cover. */
 internal fun readKnowledgePhotoGallery(root: JSONObject, articleId: String, primary: String): KnowledgePhotoGallery {
     val row = root.optJSONObject(articleId) ?: return KnowledgePhotoGallery(emptyList())

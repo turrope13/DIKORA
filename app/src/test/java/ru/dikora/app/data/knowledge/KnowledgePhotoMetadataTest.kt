@@ -60,6 +60,17 @@ class KnowledgePhotoMetadataTest {
             hashes.take(31).map { "knowledge/photos/$it.webp" }, gallery.photos.map { it.path })
     }
 
+    @Test fun sharedBundledCreditsDoNotReuseCoverAcrossDifferentArticleIdentities() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val article = AssetKnowledgeCatalogProvider(context).load().getOrThrow().articles
+            .first { it.imageAssetPath?.startsWith("knowledge/photos/") == true }
+        val path = requireNotNull(article.imageAssetPath)
+        assertTrue(BundledKnowledgePhotoCredits.gallery(context, article.id, path).photos.isNotEmpty())
+        assertTrue(BundledKnowledgePhotoCredits.gallery(context, "nonexistent-article", path).photos.isEmpty())
+        assertTrue(BundledKnowledgePhotoCredits.gallery(context, article.id, "knowledge/photos/invalid.webp").photos.isEmpty())
+        assertTrue(BundledKnowledgePhotoCredits.gallery(context, article.id, path).photos.isNotEmpty())
+    }
+
     @Test fun allBundledPhotosHaveMatchingReviewedAttribution() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = context.assets.open("knowledge/photo-credits.json").bufferedReader().use { JSONObject(it.readText()) }

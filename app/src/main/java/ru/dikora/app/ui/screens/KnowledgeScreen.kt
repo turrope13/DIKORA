@@ -1764,7 +1764,7 @@ private fun KnowledgeArticleCard(
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             entry.article.imageAssetPath?.takeIf { it.isNotBlank() }?.let { path ->
-                KnowledgeAssetImage(path, Modifier.fillMaxWidth().height(176.dp).clickable(onClick = onOpen))
+                KnowledgeAssetImage(entry.article.id, path, Modifier.fillMaxWidth().height(176.dp).clickable(onClick = onOpen))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val imagePath = entry.article.imageAssetPath
@@ -2221,7 +2221,25 @@ private fun assignProducedBitmap(scope: MutableState<Bitmap?>, bitmap: Bitmap?) 
 }
 
 @Composable
-private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
+private fun KnowledgeAssetImage(articleId: String, path: String, modifier: Modifier = Modifier) {
+    androidx.compose.runtime.key(articleId, path) {
+        val context = LocalContext.current.applicationContext
+        val gallery by produceState<KnowledgePhotoGallery?>(null, context, articleId, path) {
+            value = loadBundledKnowledgeGallery(context, articleId, path)
+        }
+        val cover = gallery?.photos?.firstOrNull()
+        if (cover != null && cover.path == path) {
+            KnowledgeReviewedThumbnail(cover.path, modifier)
+        } else {
+            // Never display an unreviewed or mismatched species photo.
+            Text(if (gallery == null) "Проверяем иллюстрацию…" else "Иллюстрация недоступна",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun KnowledgeReviewedThumbnail(path: String, modifier: Modifier = Modifier) {
     DikoraAssetImage(
         assetPath = path,
         contentDescription = "Иллюстрация к материалу",
@@ -2252,6 +2270,18 @@ private fun categoryIcon(category: KnowledgeCategory): ImageVector = when (categ
 
 private fun formatKnowledgeDate(millis: Long): String = SimpleDateFormat("dd.MM.yyyy", Locale("ru")).format(Date(millis))
 
+private suspend fun loadBundledKnowledgeGallery(
+    context: android.content.Context, articleId: String, primary: String
+): KnowledgePhotoGallery = withContext(Dispatchers.IO) {
+    try {
+        ru.dikora.app.data.knowledge.BundledKnowledgePhotoCredits.gallery(context, articleId, primary)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        KnowledgePhotoGallery(emptyList())
+    }
+}
+
 @Composable
 private fun KnowledgeGallery(articleId: String, title: String, primary: String) {
     // produceState retains its value across key changes; key the entire reader gallery.
@@ -2265,15 +2295,7 @@ private fun KnowledgeGalleryContent(articleId: String, title: String, primary: S
     val context = LocalContext.current.applicationContext
     val gallery by produceState<KnowledgePhotoGallery?>(null, context, articleId, primary) {
         value = withContext(Dispatchers.IO) {
-            try {
-                context.assets.open("knowledge/photo-credits.json").bufferedReader(Charsets.UTF_8).use {
-                    readKnowledgePhotoGallery(org.json.JSONObject(it.readText()), articleId, primary)
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                KnowledgePhotoGallery(emptyList())
-            }
+            loadBundledKnowledgeGallery(context, articleId, primary)
         }
     }
     val loaded = gallery
@@ -2393,7 +2415,7 @@ private fun KnowledgeComparisonDialog(entries: List<KnowledgeEntry>, onDismiss: 
                     for (entry in entries) {
                         val article = entry.article
                         Column(Modifier.width(220.dp).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            article.imageAssetPath?.let { KnowledgeAssetImage(it, Modifier.fillMaxWidth().height(130.dp)) }
+                            article.imageAssetPath?.let { KnowledgeAssetImage(article.id, it, Modifier.fillMaxWidth().height(130.dp)) }
                             Text(article.title, style = MaterialTheme.typography.titleMedium)
                             article.scientificName?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
                             Text(article.sourceStatus.label, style = MaterialTheme.typography.labelSmall)

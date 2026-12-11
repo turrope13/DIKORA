@@ -32,6 +32,21 @@ def audit(catalog, credits, assets):
         if reasons:
             queue.append({"id": article["id"], "category": article["category"], "reasons": reasons})
     queue.sort(key=lambda row: (PRIORITY.get(row["category"], 3), row["category"], row["id"]))
+    # Coverage measures metadata only, not independent source or species verification.
+    category_coverage = {}
+    for article in active:
+        counts = category_coverage.setdefault(article["category"], {
+            "active": 0, "source_url_present": 0, "structured_evidence_present": 0,
+            "verified_with_source_and_date": 0, "with_cover": 0,
+        })
+        counts["active"] += 1
+        counts["source_url_present"] += int(https(article.get("sourceUrl")))
+        counts["structured_evidence_present"] += int(bool(article.get("evidence")))
+        counts["verified_with_source_and_date"] += int(
+            article["sourceStatus"] == "VERIFIED" and https(article.get("sourceUrl"))
+            and type(article.get("verifiedAt")) is int and article["verifiedAt"] > 0)
+        counts["with_cover"] += int(bool(article.get("imageAssetPath")))
+    high_risk_queue = [row for row in queue if row["category"] in {"SAFETY", "REGULATIONS", "FUNGI", "PLANTS"}]
     referenced = set()
     article_by_id = {a["id"]: a for a in articles}
     for article in articles:
@@ -80,6 +95,9 @@ def audit(catalog, credits, assets):
         "cover_count": sum(bool(a.get("imageAssetPath")) for a in active),
         "referenced_photo_files": len(referenced),
         "unreferenced_photo_files": sorted(present - referenced),
+        "category_coverage": dict(sorted(category_coverage.items())),
+        "high_risk_review_count": len(high_risk_queue),
+        "high_risk_review_queue": high_risk_queue,
         "review_queue": queue,
         "integrity_errors": sorted(set(errors)),
     }
@@ -95,7 +113,7 @@ def main():
     result = audit(catalog, credits, root)
     if args.report:
         args.report.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({k: v for k, v in result.items() if k != "review_queue"}, ensure_ascii=False, indent=2))
+    print(json.dumps({k: v for k, v in result.items() if k not in {"review_queue", "high_risk_review_queue"}}, ensure_ascii=False, indent=2))
     return int(bool(result["integrity_errors"]))
 
 if __name__ == "__main__":

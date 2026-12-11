@@ -35,6 +35,21 @@ class AuditCatalogTest(unittest.TestCase):
         self.assertIn("missing_verification_date", queue["invalid"])
         self.assertEqual(2, result["verified_or_partial_without_date"])
 
+    def test_category_coverage_and_priority_review(self):
+        rows = [self.article("safety", "SAFETY"), self.article("fungus", "FUNGI"),
+                self.article("plant", "PLANTS"), self.article("old", "PLANTS", isArchived=True),
+                self.article("bird", sourceUrl="https://example.org/article", evidence=[{"kind": "TAXONOMY"}]),
+                self.article("rules", "REGULATIONS", sourceUrl="https://example.org/rules", verifiedAt=1)]
+        rows[-1]["sourceStatus"] = "VERIFIED"
+        with TemporaryDirectory() as root:
+            result = audit({"revision": 1, "articles": rows}, {}, Path(root))
+        self.assertEqual(["safety", "fungus", "plant"], [r["id"] for r in result["high_risk_review_queue"]])
+        self.assertEqual(3, result["high_risk_review_count"])
+        self.assertEqual(1, result["category_coverage"]["PLANTS"]["active"])
+        self.assertEqual(1, result["category_coverage"]["BIRDS"]["structured_evidence_present"])
+        self.assertEqual(1, result["category_coverage"]["REGULATIONS"]["verified_with_source_and_date"])
+        self.assertEqual([], result["integrity_errors"])
+
     def test_duplicate_identity_is_failure(self):
         with TemporaryDirectory() as root:
             result = audit({"revision": 1, "articles": [self.article("x"), self.article("x")]}, {}, Path(root))
