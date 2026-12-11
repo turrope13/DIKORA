@@ -21,6 +21,22 @@ class OfflineGeodesyTest {
         assertNull(OfflineGeodesy.leg(origin, origin)!!.bearingDegrees)
         assertNull(OfflineGeodesy.leg(origin, PlaceCoordinates(0.0,180.0))!!.bearingDegrees)
     }
+    @Test fun equalPolesAndAntimeridianRepresentSamePoint() {
+        for (lat in listOf(-90.0, 90.0)) {
+            val leg = OfflineGeodesy.leg(PlaceCoordinates(lat, -45.0), PlaceCoordinates(lat, 135.0))!!
+            assertEquals(0.0, leg.meters, 0.0)
+            assertNull(leg.bearingDegrees)
+        }
+        val leg = OfflineGeodesy.leg(PlaceCoordinates(15.0, -180.0), PlaceCoordinates(15.0, 180.0))!!
+        assertEquals(0.0, leg.meters, 0.0)
+        assertNull(leg.bearingDegrees)
+    }
+
+    @Test fun tinyLongitudeDifferenceIsNotLostByWrapping() {
+        val leg = OfflineGeodesy.leg(PlaceCoordinates(0.0, 0.0), PlaceCoordinates(0.0, 1e-14))!!
+        assertTrue(leg.meters > 0.0)
+    }
+
     @Test fun invalidCoordinateRejectsEntireDistance() {
         assertNull(OfflineGeodesy.waypointDistance(listOf(PlaceCoordinates(0.0, 0.0),
             PlaceCoordinates(0.0, 1.0), PlaceCoordinates(91.0, 0.0))))

@@ -13,6 +13,11 @@ import ru.dikora.app.data.PlaceEntry
 import ru.dikora.app.data.map.OfflineGeodesy
 import ru.dikora.app.data.map.nearbySavedPlaces
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import ru.dikora.app.data.map.NearbySavedPlaces
 
 @Composable
 internal fun NearbySavedPlacesDialog(origin: PlaceCoordinates, originLabel: String, places: List<PlaceEntry>,
@@ -21,9 +26,20 @@ internal fun NearbySavedPlacesDialog(origin: PlaceCoordinates, originLabel: Stri
     var category by remember { mutableStateOf<PlaceCategory?>(null) }
     var favorites by remember { mutableStateOf(false) }
     var categoriesOpen by remember { mutableStateOf(false) }
-    val report = remember(origin, places, radius, category, favorites) {
-        nearbySavedPlaces(origin, places, category, favorites, radius)
+    // Key the state as well as the coroutine so obsolete results cannot flash
+    // under newly selected filters.
+    var result by remember(origin, places, radius, category, favorites) {
+        mutableStateOf<Pair<Boolean, NearbySavedPlaces?>>(false to null)
     }
+    LaunchedEffect(origin, places, radius, category, favorites) {
+        val calculated = withContext(Dispatchers.Default) {
+            val context = currentCoroutineContext()
+            nearbySavedPlaces(origin, places, category, favorites, radius,
+                checkCancellation = { context.ensureActive() })
+        }
+        result = true to calculated
+    }
+    val report = result.second
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Ближайшие сохранённые места") }, text = {
         Column(Modifier.heightIn(max = 500.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -39,7 +55,8 @@ internal fun NearbySavedPlacesDialog(origin: PlaceCoordinates, originLabel: Stri
                     TextButton(onClick = { category = option; categoriesOpen = false }) { Text(option.label) }
                 }
             }
-            if (report == null) Text("Некорректная точка отсчёта.")
+            if (!result.first) Text("Расчёт ближайших мест…")
+            else if (report == null) Text("Некорректная точка отсчёта.")
             else {
                 Text("Найдено: ${report.totalMatches}; исключено некорректных или неоднозначных записей: ${report.excluded}")
                 if (report.matches.isEmpty()) Text("В выбранном радиусе нет подходящих сохранённых мест.")
@@ -47,12 +64,13 @@ internal fun NearbySavedPlacesDialog(origin: PlaceCoordinates, originLabel: Stri
                     TextButton(onClick = { onOpen(row.place) }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
                             Text(row.place.name, style = MaterialTheme.typography.titleSmall)
-                            val direction = row.leg.bearingDegrees?.let { OfflineGeodesy.cardinalDirection(it) }.orEmpty()
-                            Text(String.format(Locale.getDefault(), "%.2f км · %s", row.leg.meters / 1000, direction))
+                            val direction = row.leg.bearingDegrees?.let { OfflineGeodesy.cardinalDirection(it) }
+                            val distance = String.format(Locale.getDefault(), "%.2f км", row.leg.meters / 1000)
+                            Text(if (direction == null) distance else "$distance · $direction")
                         }
                     }
                 }
-                if (report.totalMatches > report.matches.size) Text("Показано 50 ближайших. Уточните фильтр.")
+                if (report.totalMatches > report.matches.size) Text("Показано ${report.matches.size} ближайших. Уточните фильтр.")
             }
         }
     }, confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } })

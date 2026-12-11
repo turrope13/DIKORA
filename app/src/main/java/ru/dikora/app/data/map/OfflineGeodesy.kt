@@ -13,7 +13,15 @@ object OfflineGeodesy {
         if (!valid(from) || !valid(to)) return null
         val a = Math.toRadians(from.latitude)
         val b = Math.toRadians(to.latitude)
-        val d = Math.toRadians(((to.longitude - from.longitude + 540.0) % 360.0) - 180.0)
+        // Equal points at either pole have no distinct longitude or bearing.
+        if (from.latitude == to.latitude && abs(from.latitude) == 90.0) return DirectLeg(0.0, null)
+        val delta = to.longitude - from.longitude
+        val wrapped = when {
+            delta > 180.0 -> delta - 360.0
+            delta < -180.0 -> delta + 360.0
+            else -> delta
+        }
+        val d = Math.toRadians(wrapped)
         val h = sin((b-a)/2).pow(2) + cos(a)*cos(b)*sin(d/2).pow(2)
         val angle = 2 * asin(sqrt(h.coerceIn(0.0, 1.0)))
         val y = sin(d)*cos(b)
