@@ -85,6 +85,41 @@ class RouteImportTest {
         assertEquals("two", store.linkedRouteId("plan").getOrThrow())
     }
 
+    @Test fun staleEditorCannotOverwriteChangedRoute() {
+        val first = route("one")
+        store.save(first).getOrThrow()
+        val second = RouteStore(RuntimeEnvironment.getApplication())
+        second.save(first.copy(title = "New version")).getOrThrow()
+        assertTrue(store.saveIfUnchanged(first.copy(title = "Stale edit"), first).isFailure)
+        assertEquals("New version", store.load().getOrThrow().single().title)
+    }
+
+    @Test fun staleEditorCannotResurrectDeletedRouteOrReplaceExistingId() {
+        val first = route("one")
+        store.save(first).getOrThrow()
+        assertTrue(store.saveIfUnchanged(first.copy(title = "Collision"), null).isFailure)
+        store.delete(first.id).getOrThrow()
+        assertTrue(store.saveIfUnchanged(first.copy(title = "Stale"), first).isFailure)
+        assertTrue(store.load().getOrThrow().isEmpty())
+        val copy = first.copy(id = "copy")
+        store.saveIfUnchanged(copy, null).getOrThrow()
+        assertEquals(listOf(copy), store.load().getOrThrow())
+    }
+
+    @Test fun conditionalDeletionChecksContentAndCurrentLinks() {
+        val first = route("one")
+        store.save(first).getOrThrow()
+        val changed = first.copy(title = "Changed")
+        store.saveIfUnchanged(changed, first).getOrThrow()
+        assertTrue(store.deleteIfUnchanged(first).isFailure)
+        store.linkPlan("plan", changed.id).getOrThrow()
+        assertTrue(store.deleteIfUnchanged(changed).isFailure)
+        assertEquals(listOf(changed), store.load().getOrThrow())
+        store.linkPlan("plan", null).getOrThrow()
+        store.deleteIfUnchanged(changed).getOrThrow()
+        assertTrue(store.load().getOrThrow().isEmpty())
+    }
+
     @Test fun stringVersionIsRejected() {
         val snapshot = JSONObject(store.exportSnapshot().getOrThrow().toString()).put("schemaVersion", "1")
         assertTrue(store.previewImport(snapshot).isFailure)
