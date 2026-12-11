@@ -57,7 +57,7 @@ class PlannerTripLinksStore(context: Context) {
         return try {
             val raw = preferences.getString(KEY_LINKS, null) ?: return PlannerTripLinksLoadResult.Success(emptyList())
             val root = JSONObject(raw)
-            if (root.optInt("schemaVersion", -1) != SCHEMA_VERSION) throw JSONException("Неизвестная версия связей поездок.")
+            if (ru.dikora.app.data.core.StoredNumbers.exactInt(root.opt("schemaVersion")) != SCHEMA_VERSION) throw JSONException("Неизвестная версия связей поездок.")
             val array = root.optJSONArray("links") ?: throw JSONException("Список связей поездок повреждён.")
             if (array.length() > MAX_LINKS) throw JSONException("Список связей поездок превышает лимит.")
             val links = buildList {

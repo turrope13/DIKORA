@@ -143,6 +143,7 @@ class PlannerRepository(private val storage: PlannerStorage) {
         require(draft.title.isNotBlank()) { "Укажи название плана." }
         require(draft.startsAt > 0L) { "Укажи дату и время начала." }
         require(draft.durationMinutes in 1..525_600) { "Длительность должна быть от 1 минуты до года." }
+        require(draft.placeId == null || draft.placeId.isNotBlank()) { "ID места указан неверно." }
         require(draft.gearKitIds.none(String::isBlank)) { "ID комплекта указан неверно." }
         require(draft.checklist.all { it.id.isNotBlank() && it.title.isNotBlank() }) { "Пункты чек-листа должны иметь ID и название." }
         require(draft.checklist.map { it.id }.distinct().size == draft.checklist.size) { "ID пунктов чек-листа не должны повторяться." }

@@ -144,6 +144,8 @@ class SharedPreferencesPlannerStorage(context: Context) : PlannerStorage {
         plans.forEach { plan ->
             require(plan.id.isNotBlank() && plan.title.isNotBlank()) { "У плана должны быть ID и название." }
             require(plan.startsAt > 0L && plan.durationMinutes in 1..525_600) { "Дата или длительность плана указана неверно." }
+            require(plan.startsAt <= Long.MAX_VALUE - plan.durationMinutes * 60_000L) { "Дата окончания выезда выходит за допустимый диапазон." }
+            require(plan.placeId == null || plan.placeId.isNotBlank()) { "ID места указан неверно." }
             require(plan.createdAt > 0L && plan.updatedAt >= plan.createdAt) { "Временные метки плана указаны неверно." }
             require(plan.gearKitIds.none(String::isBlank) && plan.gearKitIds.distinct().size == plan.gearKitIds.size) { "Список комплектов повреждён." }
             require(plan.linkedOutingIds.none(String::isBlank) && plan.linkedOutingIds.distinct().size == plan.linkedOutingIds.size) { "Связи с выездами повреждены." }

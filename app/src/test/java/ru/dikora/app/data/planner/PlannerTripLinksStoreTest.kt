@@ -94,6 +94,16 @@ class PlannerTripLinksStoreTest {
     }
 
     @Test
+    fun coercedSchemaVersionsAreRejectedAndPreserved() {
+        for (raw in listOf("""{"schemaVersion":"1","links":[]}""", """{"schemaVersion":1.5,"links":[]}""")) {
+            prefs.edit().putString(PlannerTripLinksStore.KEY_LINKS, raw).commit()
+            assertTrue(store.load() is PlannerTripLinksLoadResult.Failure)
+            assertTrue(store.setLinked("plan", PlannerTripLinkType.KNOWLEDGE_ARTICLE, "article", true) is PlannerTripLinksWriteResult.Failure)
+            assertEquals(raw, prefs.getString(PlannerTripLinksStore.KEY_LINKS, null))
+        }
+    }
+
+    @Test
     fun invalidIdsDoNotCreateDocument() {
         assertTrue(store.setLinked("", PlannerTripLinkType.KNOWLEDGE_ARTICLE, "article", true) is PlannerTripLinksWriteResult.Failure)
         assertTrue(store.setLinked("plan", PlannerTripLinkType.SAFETY_PLAN, "x".repeat(121), true) is PlannerTripLinksWriteResult.Failure)
