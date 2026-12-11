@@ -1,0 +1,3 @@
+# Cycle 099 — AI model installation readback
+
+Requires exact byte count and expected SHA-256 for full file verification, rejects stalled streams and symbolic-link model files, records pre-hash file metadata and compares it before caching. Import and download force fresh post-promotion verification and no longer report success on a failed check; synchronize completed temporary writes. Three regression tests. Metadata cache is still not a fresh digest on ordinary launches, concurrent same-size/mtime replacement and cross-manager coordination remain limitations. Full model download/inference and Android device behavior not tested. No paid services, new dependencies or APK. CI pending.

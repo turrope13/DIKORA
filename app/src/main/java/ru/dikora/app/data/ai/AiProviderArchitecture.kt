@@ -248,7 +248,7 @@ class AiModelManager(private val context: Context) {
     }
 
     fun verifyGgufHeader(file: File): Boolean {
-        if (!file.exists() || file.length() < 4) return false
+        if (modelFileStamp(file) == null || file.length() < 4) return false
         return try {
             FileInputStream(file).use { fis ->
                 val header = ByteArray(4)
@@ -271,22 +271,13 @@ class AiModelManager(private val context: Context) {
 
     fun verifyIntegrity(metadata: AiModelMetadata): Boolean {
         val file = getModelFile(metadata)
-        if (!file.exists() || file.length() != metadata.downloadSizeBytes || !verifyGgufHeader(file)) return false
+        if (!isModelInstalled(metadata)) return false
         return try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            FileInputStream(file).use { fis ->
-                val buffer = ByteArray(65536)
-                var read: Int
-                while (fis.read(buffer).also { read = it } != -1) {
-                    digest.update(buffer, 0, read)
-                }
+            val before = modelFileStamp(file) ?: return false
+            val verified = file.inputStream().use {
+                verifyModelContent(it, metadata.downloadSizeBytes, metadata.sha256Checksum)
             }
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            if (metadata.sha256Checksum.isBlank()) {
-                file.length() == metadata.downloadSizeBytes
-            } else {
-                hash.equals(metadata.sha256Checksum, ignoreCase = true)
-            }
+            verified && modelFileStamp(file) == before
         } catch (_: Exception) {
             false
         }
@@ -296,25 +287,27 @@ class AiModelManager(private val context: Context) {
      * Fast launch integrity verification using cached file metadata (mtime + size + GGUF header).
      * Avoids re-hashing the full model on every query. Metadata caching is not a fresh cryptographic verification.
      */
-    fun verifyIntegrityQuick(metadata: AiModelMetadata): Boolean {
+    fun verifyIntegrityQuick(metadata: AiModelMetadata, forceFresh: Boolean = false): Boolean {
         val file = getModelFile(metadata)
-        if (!file.exists() || file.length() != metadata.downloadSizeBytes || !verifyGgufHeader(file)) return false
+        if (!metadata.sha256Checksum.matches(Regex("[0-9a-fA-F]{64}")) || !isModelInstalled(metadata)) return false
+        val before = modelFileStamp(file) ?: return false
         val prefs = context.getSharedPreferences("dikora_ai_model_meta", Context.MODE_PRIVATE)
         val cachedHash = prefs.getString("verified_sha256_${metadata.id}", null)
         val cachedTimestamp = prefs.getLong("verified_timestamp_${metadata.id}", 0L)
         val cachedLength = prefs.getLong("verified_length_${metadata.id}", 0L)
 
-        if (cachedHash != null && cachedTimestamp == file.lastModified() && cachedLength == file.length()) {
-            return cachedHash.equals(metadata.sha256Checksum, ignoreCase = true)
+        if (!forceFresh && cachedHash != null && cachedTimestamp == before.modifiedMillis && cachedLength == before.size &&
+            cachedHash.equals(metadata.sha256Checksum, ignoreCase = true)) {
+            return modelFileStamp(file) == before
         }
 
-        val isVerified = verifyIntegrity(metadata)
+        val isVerified = verifyIntegrity(metadata) && modelFileStamp(file) == before
         if (isVerified) {
             LocalRestoreWriteBarrier.instance.tryWriter()?.use {
                 prefs.edit()
                     .putString("verified_sha256_${metadata.id}", metadata.sha256Checksum)
-                    .putLong("verified_timestamp_${metadata.id}", file.lastModified())
-                    .putLong("verified_length_${metadata.id}", file.length())
+                    .putLong("verified_timestamp_${metadata.id}", before.modifiedMillis)
+                    .putLong("verified_length_${metadata.id}", before.size)
                     .commit()
             }
         }
@@ -436,11 +429,13 @@ class AiModelManager(private val context: Context) {
                             var copied = 0L
                             while (input.read(buffer).also { read = it } != -1) {
                                 currentCoroutineContext().ensureActive()
+                                if (read == 0) throw java.io.IOException("Чтение модели остановилось.")
                                 copied += read
                                 if (copied > metadata.downloadSizeBytes) throw ModelCorruptedException("Размер импортируемого файла превышает ожидаемый.")
                                 output.write(buffer, 0, read)
                                 digest.update(buffer, 0, read)
                             }
+                            output.fd.sync()
                         }
                     } ?: return@withContext Result.failure(IllegalStateException("Не удалось открыть выбранный файл через системный диалог SAF."))
 
@@ -457,7 +452,7 @@ class AiModelManager(private val context: Context) {
 
                     val hash = digest.digest().joinToString("") { "%02x".format(it) }
 
-                    if (!metadata.sha256Checksum.isBlank() && !hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
+                    if (!hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
                         tempFile.delete()
                         return@withContext Result.failure(ModelCorruptedException("Контрольная сумма SHA-256 не совпадает (вычислен: $hash, ожидался: ${metadata.sha256Checksum}). Файл повреждён."))
                     }
@@ -469,6 +464,8 @@ class AiModelManager(private val context: Context) {
                         return@withContext Result.failure(IllegalStateException("Не удалось сохранить файл модели после импорта."))
                     }
 
+                    if (!verifyIntegrityQuick(metadata, forceFresh = true))
+                        return@withContext Result.failure(ModelCorruptedException("Не удалось подтвердить установленный файл модели."))
                     Result.success(targetFile)
                 } catch (e: CancellationException) {
                     throw e
@@ -682,6 +679,7 @@ class AiModelDownloadManager(
                                 withContext(Dispatchers.Main) { onProgress(pct) }
                             }
                         }
+                        output.fd.sync()
                     }
                 }
 
@@ -711,7 +709,7 @@ class AiModelDownloadManager(
                 }
                 val hash = digest.digest().joinToString("") { "%02x".format(it) }
 
-                if (!metadata.sha256Checksum.isBlank() && !hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
+                if (!hash.equals(metadata.sha256Checksum, ignoreCase = true)) {
                     tempFile.delete()
                     val err = "Ошибка целостности файла модели: контрольная сумма SHA-256 не совпадает."
                     state = DownloadState.Error(err)
@@ -734,7 +732,8 @@ class AiModelDownloadManager(
                     return@withContext Result.failure(IllegalStateException(err))
                 }
 
-                modelManager.verifyIntegrityQuick(metadata)
+                if (!modelManager.verifyIntegrityQuick(metadata, forceFresh = true))
+                    throw ModelCorruptedException("Не удалось подтвердить установленный файл модели.")
 
                 state = DownloadState.Completed
                 withContext(Dispatchers.Main) { onProgress(100) }
