@@ -429,19 +429,24 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(DikoraPalette.ForestGreen)) {
                 DikoraAssetImage("images/home_hero.jpg", null, Modifier.matchParentSize(), shape = RoundedCornerShape(24.dp))
                 Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xCC102B1C)))))
                 Column(Modifier.fillMaxWidth().heightIn(min = 210.dp).padding(20.dp), horizontalAlignment = Alignment.Start) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            DikoraNatureMark(Modifier.size(width = 64.dp, height = 42.dp), Color.White)
+                            Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
+                        }
                         IconButton(onClick = onOpenOfflineCenter) {
                             Icon(Icons.Rounded.CloudOff, contentDescription = "Офлайн-центр", tint = Color.White)
                         }
                     }
-                    DikoraNatureMark(Modifier.size(width = 64.dp, height = 42.dp), Color.White)
-                    Text("DALVETER", style = MaterialTheme.typography.displaySmall.copy(letterSpacing = 4.sp), fontWeight = FontWeight.Bold, color = Color.White)
-                    Spacer(Modifier.height(20.dp))
-                    Text("Привет!\nКуда сегодня?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(Modifier.height(16.dp))
+                    Text("${greetingForNow()}!", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text("Куда сегодня?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Color.White)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Туда, где начинается свобода.", style = MaterialTheme.typography.bodyMedium, color = Color.White)
                 }
             }
         }
@@ -515,9 +520,56 @@ fun HomeScreen(
                     }
                     HomeFeatureTile("Дневник", "Твои выезды и находки", Icons.Rounded.History,
                         { onNavigate(AppTab.DIARY) }, Modifier.fillMaxWidth(), "images/fishing_hero.jpg")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HomeFeatureTile("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather, Modifier.weight(1f), "images/weather_hero.jpg")
-                        HomeFeatureTile("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety, Modifier.weight(1f), "images/safety_hero.jpg")
+                    val extraModules = listOf(
+                        HomeModule("Погода", "Условия", Icons.Rounded.Cloud, onOpenWeather, "images/weather_hero.jpg"),
+                        HomeModule("Безопасность", "Планы и проверки", Icons.Rounded.Security, onOpenSafety, "images/safety_hero.jpg")
+                    )
+                    extraModules.chunked(columns).forEach { group ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            group.forEach { module ->
+                                HomeFeatureTile(module.title, module.subtitle, module.icon, module.onClick, Modifier.weight(1f), module.asset)
+                            }
+                            repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(title = "Погода", actionText = "Открыть", onActionClick = onOpenWeather)
+                when (val weather = weatherResult) {
+                    null -> Text("Загрузка сохранённых данных…", style = MaterialTheme.typography.bodySmall)
+                    is WeatherLoadResult.Failure -> Text("Не удалось прочитать погодные данные.", color = MaterialTheme.colorScheme.error)
+                    is WeatherLoadResult.Success -> {
+                        val preview = ru.dikora.app.data.weather.selectHomeWeatherPreview(weather, now)
+                        val forecast = preview.forecast
+                        val observation = preview.observation
+                        when {
+                            forecast != null -> HomeSavedForecastCard(forecast, preview.locationName, onOpenWeather)
+                            observation != null -> HomeWeatherObservationCard(observation, placeById, onOpenWeather)
+                            else -> HomeForecastUnavailableCard(onOpenWeather)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader(title = "Сохранённые места", actionText = "Карта", onActionClick = { onNavigate(AppTab.PLACES) })
+                when (placesResult) {
+                    null -> Text("Загрузка мест…", style = MaterialTheme.typography.bodySmall)
+                    is PlaceLoadResult.Failure -> Text("Не удалось прочитать сохранённые места.", color = MaterialTheme.colorScheme.error)
+                    is PlaceLoadResult.Success -> {
+                        val uniquePlaces = places.groupBy { it.id }.values.mapNotNull { it.distinct().singleOrNull() }
+                            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                        val preview = uniquePlaces.sortedWith(compareByDescending<PlaceEntry> { it.isFavorite }.thenByDescending { it.createdAt }).take(3)
+                        if (preview.isEmpty()) {
+                            HomeSummaryCard(Icons.Rounded.Place, "Отметь любимое место",
+                                "Сохрани точку для следующего выезда.", "Открыть карту", onCreatePlace)
+                        } else preview.forEach { place ->
+                            HomePlaceRow(place, if (place.isFavorite) "Избранное" else "Сохранённая точка") { onOpenPlace(place.id) }
+                        }
                     }
                 }
             }
@@ -1131,8 +1183,8 @@ private fun HomeForecastUnavailableCard(onClick: () -> Unit) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(26.dp))
             Column(Modifier.padding(start = 12.dp)) {
-                Text("Прогноз не подключён", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("Сохранённых наблюдений нет. Погодные значения не имитируются.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Нет доступных сохранённых данных", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("Открой погодный дневник для проверки источника и записей.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1999,13 +2051,13 @@ private fun HomeFeatureTile(
 ) {
     Card(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 112.dp),
+        modifier = modifier.heightIn(min = 128.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = DikoraPalette.ForestGreen)
     ) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 112.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 128.dp), contentAlignment = Alignment.BottomStart) {
             DikoraAssetImage(asset, null, Modifier.matchParentSize(), shape = RoundedCornerShape(16.dp), maxEdge = 640)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x60102119), Color(0xE6102119)))))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x40102119), Color(0xE6102119)))))
             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp), tint = Color.White)
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
