@@ -312,6 +312,10 @@ fun GearScreen(
                             Text("Состояние инвентаря", style = MaterialTheme.typography.titleMedium)
                             Text("Позиций: ${inventory.distinctItems} · Единиц: ${inventory.totalUnits}")
                             Text("Требуют ремонта: ${inventory.repairItems.size} · Изношены: ${inventory.wornItems.size}")
+                            if (inventory.excludedItemIds.isNotEmpty() || inventory.excludedKitIds.isNotEmpty()) {
+                                Text("Исключено из итогов: предметов ${inventory.excludedItemIds.size}, комплектов ${inventory.excludedKitIds.size}. Проверьте неоднозначные или некорректные записи.",
+                                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(selected = conditionFilter == GearCondition.REPAIR,
                                     onClick = { conditionFilter = if (conditionFilter == GearCondition.REPAIR) null else GearCondition.REPAIR },

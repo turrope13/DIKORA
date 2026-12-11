@@ -43,6 +43,14 @@ class GearPackCalculatorTest {
         assertNull(estimate.lines.single().available)
     }
 
+    @Test fun invalidInventoryRowsCannotSupplyConditionOrQuantity() {
+        val estimate = estimateGearPack(kit("a", ""), listOf(item("a", -1), item("", 5)),
+            mapOf("a" to GearPackInput(1, 100L), "" to GearPackInput(1, 100L)))!!
+        assertEquals(2, estimate.unresolvedPositions)
+        assertNull(estimate.completeGrams)
+        assertTrue(estimate.lines.all { it.available == null && it.condition == null })
+    }
+
     @Test fun invalidInputsAreRejected() {
         assertNull(estimateGearPack(kit("a"), emptyList(), mapOf("a" to GearPackInput(-1, 100L))))
         assertNull(estimateGearPack(kit("a"), emptyList(), mapOf("a" to GearPackInput(1, -1L))))

@@ -27,6 +27,40 @@ class GearInventoryAnalyticsTest {
     }
 
     @Test
+    fun conflictingRowsCannotMakeKitAppearHealthy() {
+        val a = item("a", GearCondition.GOOD, 3)
+        val report = analyzeGearInventory(GearSnapshot(listOf(a, a.copy(condition = GearCondition.REPAIR)),
+            listOf(GearKit("k", "Комплект", listOf("a"), false))))
+        assertEquals(0, report.distinctItems)
+        assertEquals(0L, report.totalUnits)
+        assertEquals(setOf("a"), report.excludedItemIds)
+        assertEquals(setOf("a"), report.kits.single().missingItemIds)
+        assertFalse(report.kits.single().hasNoKnownConditionIssues)
+    }
+
+    @Test
+    fun conflictingKitsAndInvalidItemsAreDisclosed() {
+        val kit = GearKit("k", "Комплект", listOf("a"), false)
+        val report = analyzeGearInventory(GearSnapshot(listOf(
+            item("a", GearCondition.GOOD, -1), item("", GearCondition.GOOD, 2)),
+            listOf(kit, kit.copy(name = "Другой комплект"))))
+        assertEquals(setOf("a", ""), report.excludedItemIds)
+        assertEquals(setOf("k"), report.excludedKitIds)
+        assertTrue(report.kits.isEmpty())
+    }
+
+    @Test
+    fun identicalRowsRemainConfirmed() {
+        val a = item("a", GearCondition.GOOD, 2)
+        val kit = GearKit("k", "Комплект", listOf("a"), false)
+        val report = analyzeGearInventory(GearSnapshot(listOf(a, a), listOf(kit, kit)))
+        assertEquals(2L, report.totalUnits)
+        assertTrue(report.excludedItemIds.isEmpty())
+        assertTrue(report.excludedKitIds.isEmpty())
+        assertTrue(report.kits.single().hasNoKnownConditionIssues)
+    }
+
+    @Test
     fun emptyKitIsNotMarkedIssueFree() {
         val report = analyzeGearInventory(GearSnapshot(emptyList(), listOf(GearKit("k", "Пустой", emptyList(), false))))
         assertFalse(report.kits.single().hasNoKnownConditionIssues)

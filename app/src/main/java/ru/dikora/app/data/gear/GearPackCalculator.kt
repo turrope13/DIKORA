@@ -16,10 +16,10 @@ fun estimateGearPack(kit: GearKit, inventory: List<GearItem>, inputs: Map<String
     val byId = inventory.distinct().groupBy { it.id }
     val lines = ids.map { id ->
         val matches = byId[id].orEmpty()
-        val item = matches.singleOrNull()
+        val item = matches.singleOrNull()?.takeIf { id.isNotBlank() && it.quantity >= 0 }
         val input = inputs[id] ?: GearPackInput(1, null)
         GearPackLine(id, item?.name ?: "Недоступная позиция", item?.quantity?.takeIf { it >= 0 },
-            input.quantity, input.unitGrams, item?.condition, matches.size > 1)
+            input.quantity, input.unitGrams, item?.condition, matches.size > 1 || id.isBlank())
     }
     var known = 0L
     for (line in lines) {

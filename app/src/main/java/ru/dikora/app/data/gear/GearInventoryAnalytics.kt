@@ -17,14 +17,23 @@ data class GearInventoryAnalytics(
     val unitsByCondition: Map<GearCondition, Long>,
     val repairItems: List<GearItem>,
     val wornItems: List<GearItem>,
-    val kits: List<GearKitHealth>
+    val kits: List<GearKitHealth>,
+    val excludedItemIds: Set<String> = emptySet(),
+    val excludedKitIds: Set<String> = emptySet()
 )
 
 /** Local inventory summary; condition labels are user records, not a safety certification. */
 fun analyzeGearInventory(snapshot: GearSnapshot): GearInventoryAnalytics {
-    val items = snapshot.items.distinctBy { it.id }
+    val itemGroups = snapshot.items.distinct().groupBy { it.id }
+    val items = itemGroups.values.mapNotNull { rows ->
+        rows.singleOrNull()?.takeIf { it.id.isNotBlank() && it.quantity >= 0 }
+    }
     val byId = items.associateBy { it.id }
-    val kits = snapshot.kits.distinctBy { it.id }.map { kit ->
+    val kitGroups = snapshot.kits.distinct().groupBy { it.id }
+    val confirmedKits = kitGroups.values.mapNotNull { rows ->
+        rows.singleOrNull()?.takeIf { it.id.isNotBlank() }
+    }
+    val kits = confirmedKits.map { kit ->
         val ids = kit.itemIds.toSet()
         GearKitHealth(
             kit.id, ids.size, ids - byId.keys,
@@ -40,6 +49,8 @@ fun analyzeGearInventory(snapshot: GearSnapshot): GearInventoryAnalytics {
         },
         items.filter { it.condition == GearCondition.REPAIR },
         items.filter { it.condition == GearCondition.WORN },
-        kits
+        kits,
+        itemGroups.keys - byId.keys,
+        kitGroups.keys - confirmedKits.mapTo(hashSetOf()) { it.id }
     )
 }
