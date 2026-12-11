@@ -1673,11 +1673,13 @@ private fun KnowledgeSectionTile(
 ) {
     val context = LocalContext.current.applicationContext
     val path = cover?.imageAssetPath
-    val credit by produceState<KnowledgePhoto?>(null, cover?.id, path) {
-        value = null
-        if (cover != null && !path.isNullOrBlank()) {
-            value = loadBundledKnowledgeGallery(context, cover.id, path).photos.firstOrNull()?.takeIf { it.path == path }
+    val credit = androidx.compose.runtime.key(cover?.id, path) {
+        val checked by produceState<KnowledgePhoto?>(null, cover?.id, path) {
+            if (cover != null && !path.isNullOrBlank()) {
+                value = loadBundledKnowledgeGallery(context, cover.id, path).photos.firstOrNull()?.takeIf { it.path == path }
+            }
         }
+        checked
     }
     val decorative = when (section) {
         KnowledgeBrowseSection.METHODS -> "images/map_landscape.jpg"
@@ -1696,7 +1698,7 @@ private fun KnowledgeSectionTile(
                 Icon(categoryIcon(section.categories.first()), contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
                 Text(section.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
                 Text("$count материалов", style = MaterialTheme.typography.labelSmall, color = Color.White)
-                if (photo != null) Text("Фото: ${cover?.title.orEmpty()}", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                if (photo != null) Text("Фото: ${photo.author} · ${photo.license}", style = MaterialTheme.typography.labelSmall, color = Color.White)
                 if (LocalDensity.current.fontScale >= 1.3f) Text(section.description, style = MaterialTheme.typography.bodySmall, color = Color.White)
             }
         }
@@ -2271,8 +2273,10 @@ internal fun KnowledgeAssetImage(articleId: String, path: String, modifier: Modi
             KnowledgeReviewedThumbnail(cover.path, modifier)
         } else {
             // Never display an unreviewed or mismatched species photo.
-            Text(if (gallery == null) "Проверяем иллюстрацию…" else "Иллюстрация недоступна",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant, DikoraTokens.subtleRadius), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Rounded.MenuBook, contentDescription = if (gallery == null) "Проверяем иллюстрацию" else "Иллюстрация недоступна",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+            }
         }
     }
 }

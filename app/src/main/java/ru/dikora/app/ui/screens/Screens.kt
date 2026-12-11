@@ -23,6 +23,7 @@ import ru.dikora.app.ui.theme.LeafIcon
 import ru.dikora.app.ui.theme.StatusBadgeTone
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Download
@@ -432,7 +433,7 @@ fun HomeScreen(
 
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
-    var overviewOpen by remember { mutableStateOf(false) }
+    var overviewOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var routeMode by remember { mutableStateOf<Boolean?>(null) }
     routeMode?.let { create -> RouteStudioDialog(places, startNew = create) { routeMode = null } }
     if (overviewOpen) {
@@ -442,7 +443,7 @@ fun HomeScreen(
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { overviewOpen = false }) {
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Назад", modifier = Modifier.then(Modifier), tint = MaterialTheme.colorScheme.primary)
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад", tint = MaterialTheme.colorScheme.primary)
                     }
                     Icon(Icons.Rounded.Notifications, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text("Уведомления и обзор", modifier = Modifier.weight(1f).padding(start = 6.dp),
@@ -458,9 +459,24 @@ fun HomeScreen(
                 SectionHeader(title = "Ближайшие поездки", actionText = "Все",
                     onActionClick = { overviewOpen = false; onOpenPlannerSection(PlannerWorkspaceSection.ALL) })
                 Spacer(Modifier.height(6.dp))
-                if (upcomingPlan != null) HomeFeatureTile(upcomingPlan.title,
-                    formatHomeDateRange(upcomingPlan.startsAt, upcomingPlan.endsAt), Icons.Rounded.CalendarMonth,
-                    { overviewOpen = false; onOpenPlan(upcomingPlan.id) }, Modifier.fillMaxWidth(), "images/planner_hero.jpg")
+                if (upcomingPlan != null) {
+                    Card(onClick = { overviewOpen = false; onOpenPlan(upcomingPlan.id) }, modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = DikoraPalette.ForestGreen)) {
+                        Box(Modifier.fillMaxWidth().heightIn(min = 142.dp), contentAlignment = Alignment.BottomStart) {
+                            DikoraAssetImage("images/planner_hero.jpg", null, Modifier.matchParentSize(), maxEdge = 640)
+                            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33102119), Color(0xEE102119)))))
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Surface(color = DikoraPalette.ForestGreen, shape = RoundedCornerShape(7.dp)) {
+                                    Text(formatHomeDateRange(upcomingPlan.startsAt, upcomingPlan.startsAt + upcomingPlan.durationMinutes * 60_000L),
+                                        Modifier.padding(horizontal = 8.dp, vertical = 5.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Spacer(Modifier.height(24.dp))
+                                Text(upcomingPlan.title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                Text("Открыть план", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
                 else HomeReferenceMini("Нет подтверждённого ближайшего плана", "Открыть планировщик", Icons.Rounded.CalendarMonth,
                     { overviewOpen = false; onOpenPlannerSection(PlannerWorkspaceSection.ALL) }, Modifier.fillMaxWidth())
             }
