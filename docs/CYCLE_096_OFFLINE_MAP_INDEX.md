@@ -1,0 +1,3 @@
+# Cycle 096 — offline map index integrity
+
+Rejects malformed required rows, duplicate/noncanonical identities, out-of-range counts and hidden rows, unknown states and dangling active IDs rather than silently dropping data. Missing state retains legacy candidate fallback. Rejects symbolic-link catalog/index/map paths, stalled import streams and cancellation before promotion. Five regression tests including byte-for-byte unchanged index on rejected mutation. Optional metadata parsing and filesystem durability are not fully addressed. No format migration, dependencies, APK or paid service. CI pending.
