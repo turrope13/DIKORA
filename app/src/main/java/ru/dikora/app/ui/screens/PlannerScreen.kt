@@ -214,6 +214,8 @@ fun PlannerScreen(
     var period by rememberSaveable { mutableStateOf(PlannerPeriod.ANY) }
     var sort by rememberSaveable { mutableStateOf(PlannerPlanSort.DATE) }
     var groupByMonth by rememberSaveable { mutableStateOf(true) }
+    var advancedFiltersOpen by rememberSaveable { mutableStateOf(false) }
+    var summaryExpanded by rememberSaveable { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showPeriodMenu by remember { mutableStateOf(false) }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -424,6 +426,18 @@ fun PlannerScreen(
             }
         }
         DikoraSearchField(value = query, onValueChange = { query = it }, label = "Название, место, цели или заметки", modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter, vertical = 4.dp))
+        val activeFilterCount = listOf(typeFilter != null, statusFilter != null, period != PlannerPeriod.ANY,
+            sort != PlannerPlanSort.DATE, !groupByMonth).count { it }
+        Row(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter), verticalAlignment = Alignment.CenterVertically) {
+            Text("Найдено: ${if (plans == null) "—" else sectionPlans.size.toString()}",
+                modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = { advancedFiltersOpen = !advancedFiltersOpen }) {
+                Text((if (advancedFiltersOpen) "Скрыть фильтры" else "Фильтры") +
+                    (if (activeFilterCount > 0) " ($activeFilterCount)" else ""))
+            }
+        }
+        if (advancedFiltersOpen) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(selected = typeFilter == null, onClick = { typeFilter = null }, label = { Text("Все направления") })
             PlannerTripType.entries.forEach { kind -> FilterChip(selected = typeFilter == kind, onClick = { typeFilter = if (typeFilter == kind) null else kind }, label = { Text(kind.label) }) }
@@ -443,6 +457,13 @@ fun PlannerScreen(
                 PlannerPlanSort.entries.forEach { option -> DropdownMenuItem(text = { Text(option.label) }, onClick = { sort = option; showSortMenu = false }) }
             }
             FilterChip(selected = groupByMonth, onClick = { groupByMonth = !groupByMonth }, label = { Text(if (groupByMonth) "По месяцам" else "Без групп") })
+        }
+        if (activeFilterCount > 0) {
+            TextButton(onClick = {
+                typeFilter = null; statusFilter = null; period = PlannerPeriod.ANY
+                sort = PlannerPlanSort.DATE; groupByMonth = true
+            }, modifier = Modifier.padding(horizontal = DikoraTokens.pageGutter)) { Text("Сбросить фильтры") }
+        }
         }
         when {
             plans == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -469,7 +490,12 @@ fun PlannerScreen(
                 Card(shape = DikoraTokens.cardRadiusLarge, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Мои путешествия", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Мои путешествия", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = { summaryExpanded = !summaryExpanded }) {
+                                Text(if (summaryExpanded) "Свернуть" else "Подробнее")
+                            }
+                        }
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, LocalDensity.current.fontScale, 2)
                             val metrics = listOf("Всего планов" to currentPlans.size.toString(), "Ближайшие" to upcomingCount.toString(),
@@ -490,11 +516,13 @@ fun PlannerScreen(
                                 }
                             }
                         }
+                        if (summaryExpanded) {
                         Text("${currentPlans.size} планов · ${upcomingCount} ближайших · запланировано ${plansByStatus[PlannerStatus.PLANNED] ?: 0} · завершено ${plansByStatus[PlannerStatus.COMPLETED] ?: 0} · отменено ${plansByStatus[PlannerStatus.CANCELLED] ?: 0}", style = MaterialTheme.typography.bodySmall)
                         Text("Черновики ${plansByStatus[PlannerStatus.DRAFT] ?: 0} · подготовка ${plansByStatus[PlannerStatus.PREPARING] ?: 0} · в процессе ${plansByStatus[PlannerStatus.IN_PROGRESS] ?: 0}", style = MaterialTheme.typography.bodySmall)
                         Text("${completedWithOutings} завершённых планов связаны с фактическими выездами · выездов JOURNAL: ${factualOutingIds.size}", style = MaterialTheme.typography.bodySmall)
                         Text("Без места: $plansWithoutPlace · ${plansWithIncompletePrep?.let { "с незавершённой подготовкой: $it" } ?: "прогресс подготовки неизвестен (GEAR или локальные отметки недоступны)"}${averageProgress?.let { " · средний прогресс: $it% (оценено $evaluatedPlans/${currentPlans.size})" }.orEmpty()}", style = MaterialTheme.typography.bodySmall)
                         Text("Рыбалка ${currentPlans.count { it.type == PlannerTripType.FISHING }} · охота ${currentPlans.count { it.type == PlannerTripType.HUNTING }} · отдых ${currentPlans.count { it.type == PlannerTripType.REST }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
                 favoriteStoreError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -752,7 +780,12 @@ private fun PlannerPlanCard(
                 }
                 Text(plan.title, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${formatPlannerDate(plan.startsAt)} · ${formatDuration(plan.durationMinutes)}", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                placeName?.let { Text("⌖  $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                placeName?.let {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Place, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 PlannerPreparationPanel(progress)
                 val outingCount = visiblePlannerOutings(plan, liveOutings).size
                 if (outingCount > 0) Text("Фактических выездов: $outingCount", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
