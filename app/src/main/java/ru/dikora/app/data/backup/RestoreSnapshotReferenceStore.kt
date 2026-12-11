@@ -24,6 +24,8 @@ internal data class RestoreSnapshotReferences(
  * regeneration from a snapshot manifest is permitted here.
  */
 internal class RestoreSnapshotReferenceStore(private val root: File) {
+    internal fun storageRoot() = checkedRestoreRoot(root)
+
     private val hashPattern = Regex("[0-9a-f]{64}")
 
     fun persist(
@@ -34,6 +36,7 @@ internal class RestoreSnapshotReferenceStore(private val root: File) {
         require(valid(references)) { "Invalid snapshot reference pair" }
         val path = pathFor(references.operationId)
         checkCancellation()
+        requireDisjointRestoreRoots(storageRoot(), snapshots.storageRoot())
         check(snapshots.verify(references.baseline, checkCancellation).verified) { "Baseline unavailable" }
         check(snapshots.verify(references.candidate, checkCancellation).verified) { "Candidate unavailable" }
         val bytes = encode(references)
