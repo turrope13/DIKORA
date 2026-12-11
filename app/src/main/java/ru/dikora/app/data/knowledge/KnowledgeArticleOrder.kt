@@ -9,7 +9,8 @@ internal class KnowledgeArticleOrder {
 
     @Synchronized fun sorted(catalog: KnowledgeCatalog): List<KnowledgeArticle> {
         if (catalog === source) return articles
-        val order = compareBy<KnowledgeArticle> { it.category.ordinal }.thenBy { it.title.lowercase(Locale.ROOT) }
+        val order = compareBy<KnowledgeArticle> { it.category.ordinal }
+            .thenBy { it.title.lowercase(Locale.ROOT).replace('ё', 'е') }.thenBy { it.id }
         articles = catalog.articles.sortedWith(order)
         source = catalog
         return articles
