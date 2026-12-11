@@ -288,7 +288,7 @@ fun SafetyScreen(
         }
         when {
             snapshot == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (loadError == null) DikoraLoadingState(label = "Открываем SAFETY")
+                if (loadError == null) DikoraLoadingState(label = "Открываем планы безопасности")
                 else DikoraErrorState(loadError.orEmpty(), onRetry = ::launchRefresh, modifier = Modifier.padding(DikoraTokens.pageGutter))
             }
             else -> when (section) {
@@ -389,7 +389,23 @@ private fun ColumnScope.PlansSection(
         }
         Spacer(Modifier.height(12.dp))
         if (plans.isEmpty()) SafetyEmpty("Планов пока нет", "Сохрани место и контрольное время возвращения перед поездкой.")
-        plans.sortedBy { if (classifySafetyDeadline(it, now) == SafetyDeadlineStatus.DUE_OR_OVERDUE) 0 else 1 }.forEach { plan ->
+        val dueCount = plans.count { classifySafetyDeadline(it, now) == SafetyDeadlineStatus.DUE_OR_OVERDUE }
+        val approachingCount = plans.count { classifySafetyDeadline(it, now) == SafetyDeadlineStatus.APPROACHING }
+        if (dueCount > 0 || approachingCount > 0) {
+            Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = if (dueCount > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Контрольное время", fontWeight = FontWeight.Bold, color = if (dueCount > 0) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer)
+                    Text("Наступило: $dueCount · приближается: $approachingCount", style = MaterialTheme.typography.bodyMedium, color = if (dueCount > 0) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+        }
+        plans.sortedWith(compareBy<SafetyPlan> {
+            when (classifySafetyDeadline(it, now)) {
+                SafetyDeadlineStatus.DUE_OR_OVERDUE -> 0
+                SafetyDeadlineStatus.APPROACHING -> 1
+                else -> if (it.status == SafetyPlanStatus.ACTIVE) 2 else 3
+            }
+        }.thenBy { it.returnAt ?: Long.MAX_VALUE }).forEach { plan ->
             Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.padding(15.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
