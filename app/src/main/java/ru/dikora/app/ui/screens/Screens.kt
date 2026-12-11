@@ -459,8 +459,11 @@ fun HomeScreen(
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.background, modifier = Modifier.widthIn(max = 320.dp)) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        DikoraNatureMark(Modifier.size(width = 100.dp, height = 48.dp), MaterialTheme.colorScheme.primary)
-                        Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 3.sp), fontWeight = FontWeight.Bold)
+                        if (MaterialTheme.colorScheme.background == DikoraPalette.WarmIvory) {
+                            Icon(androidx.compose.ui.res.painterResource(ru.dikora.app.R.drawable.ic_dalveter_mark_color), contentDescription = null,
+                                modifier = Modifier.size(width = 128.dp, height = 42.dp), tint = Color.Unspecified)
+                        } else DikoraNatureMark(Modifier.size(width = 128.dp, height = 42.dp), MaterialTheme.colorScheme.primary)
+                        Text("DALVETER", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 3.sp), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     }
                     val destinations = listOf(
                         Triple("Главная", Icons.Rounded.Explore, { onNavigate(AppTab.HOME) }),
@@ -505,7 +508,7 @@ fun HomeScreen(
                             Icon(Icons.Rounded.Menu, contentDescription = "Открыть меню", tint = Color.White)
                         }
                         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                            DikoraNatureMark(Modifier.size(width = 82.dp, height = 38.dp), Color.White)
+                            DikoraNatureMark(Modifier.size(width = 94.dp, height = 30.dp), Color.White)
                             Text("DALVETER", style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
                         }
                         IconButton(onClick = { overviewOpen = true }) {
@@ -639,14 +642,14 @@ fun HomeScreen(
         item(key = "reference-seasons") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SectionHeading("Сезоны в природе")
-                val seasons = listOf("Весна" to Icons.Rounded.Terrain, "Лето" to Icons.Rounded.LightMode,
-                    "Осень" to Icons.Rounded.Water, "Зима" to Icons.Rounded.Cloud)
+                val seasons = listOf(Triple("Весна", "Пробуждение", "spring"), Triple("Лето", "Походы", "summer"),
+                    Triple("Осень", "Грибы и краски", "autumn"), Triple("Зима", "Снег и маршруты", "winter"))
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val columns = if (maxWidth.value >= 300f && androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f) 4 else ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, androidx.compose.ui.platform.LocalDensity.current.fontScale, 2)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         seasons.chunked(columns).forEach { group ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                group.forEach { (name, icon) -> HomeQuickTile(name, icon, { onOpenSearch(name) }, Modifier.weight(1f)) }
+                                group.forEach { (name, description, asset) -> HomeSeasonTile(name, description, asset, { onOpenSearch(name) }, Modifier.weight(1f)) }
                                 repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
@@ -2154,10 +2157,20 @@ private fun HomeFeatureTile(
         colors = CardDefaults.cardColors(containerColor = DikoraPalette.ForestGreen)
     ) {
         Box(Modifier.fillMaxWidth().heightIn(min = 76.dp), contentAlignment = Alignment.BottomStart) {
-            DikoraAssetImage(asset, null, Modifier.matchParentSize(), shape = RoundedCornerShape(16.dp), maxEdge = 640)
+            if (title == "Карта") HomeDecorativeContours(Modifier.matchParentSize())
+            else DikoraAssetImage(asset, null, Modifier.matchParentSize(), shape = RoundedCornerShape(14.dp), maxEdge = 640)
             Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x40102119), Color(0xE6102119)))))
             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp), tint = Color.White)
+                val resource = when (title) {
+                    "Карта" -> ru.dikora.app.R.drawable.ic_dalveter_map
+                    "Знания" -> ru.dikora.app.R.drawable.ic_dalveter_book
+                    "Снаряжение" -> ru.dikora.app.R.drawable.ic_dalveter_bag
+                    "Планировщик" -> ru.dikora.app.R.drawable.ic_dalveter_calendar
+                    "Дневник" -> ru.dikora.app.R.drawable.ic_dalveter_journal
+                    else -> null
+                }
+                if (resource != null) Icon(androidx.compose.ui.res.painterResource(resource), contentDescription = null, modifier = Modifier.size(27.dp), tint = Color.White)
+                else Icon(icon, contentDescription = null, modifier = Modifier.size(27.dp), tint = Color.White)
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White)
                 if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Color.White)
             }
@@ -2225,6 +2238,40 @@ private fun HomeReferencePlace(place: PlaceEntry, repository: PlaceRepository, o
                 Text(place.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(if (place.isFavorite) "Избранное" else place.category.label, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             }
+        }
+    }
+}
+
+@Composable
+private fun HomeSeasonTile(name: String, description: String, asset: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Card(onClick = onClick, modifier = modifier.heightIn(min = 88.dp), shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = DikoraPalette.ForestGreen)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 88.dp), contentAlignment = Alignment.BottomStart) {
+            DikoraAssetImage("images/dalveter/season_$asset.webp", null, Modifier.matchParentSize(),
+                shape = RoundedCornerShape(10.dp), maxEdge = 160)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6102119)))))
+            Column(Modifier.fillMaxWidth().padding(5.dp)) {
+                Text(name, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                Text(description, style = MaterialTheme.typography.labelSmall, color = Color.White)
+            }
+        }
+    }
+}
+
+/** Decorative contour illustration, never cartographic or navigational data. */
+@Composable
+private fun HomeDecorativeContours(modifier: Modifier) {
+    androidx.compose.foundation.Canvas(modifier.background(Brush.horizontalGradient(listOf(Color(0xFF3B6552), Color(0xFF1F3D2E))))) {
+        val w = size.width
+        val h = size.height
+        repeat(13) { index ->
+            val t = index / 12f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(w * (0.25f + t * 0.9f), -h * 0.05f)
+                cubicTo(w * (0.12f + t * 0.72f), h * 0.30f, w * (0.94f + t * 0.18f), h * 0.17f, w * (0.60f + t * 0.45f), h * 0.55f)
+                cubicTo(w * (0.32f + t * 0.72f), h * 0.86f, w * (1.0f + t * 0.45f), h * 0.76f, w * (0.8f + t * 0.56f), h * 1.07f)
+            }
+            drawPath(path, Color.White.copy(alpha = 0.12f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx()))
         }
     }
 }

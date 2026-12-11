@@ -21,6 +21,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -450,7 +461,7 @@ fun LogoMark(size: Dp, inverse: Boolean = false, modifier: Modifier = Modifier) 
 @Composable
 fun DikoraNatureMark(modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.primary) {
     Icon(
-        painter = androidx.compose.ui.res.painterResource(ru.dikora.app.R.drawable.ic_dikora_foreground),
+        painter = androidx.compose.ui.res.painterResource(ru.dikora.app.R.drawable.ic_dalveter_mark),
         contentDescription = null,
         modifier = modifier,
         tint = tint
@@ -1224,44 +1235,37 @@ internal fun DikoraBottomNavigation(
     val compactLabels = preferStackedDikoraContent(widthDp, fontScale)
     val iconsOnly = useIconOnlyDikoraNavigation(widthDp, fontScale)
     val labelStyle = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
-    val itemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = colors.onPrimaryContainer,
-        selectedTextColor = active,
-        indicatorColor = colors.primaryContainer,
-        unselectedIconColor = inactive,
-        unselectedTextColor = inactive
-    )
     val rootSelected = !knowledgeSelected && !aiSelected
     val items = listOf(
-        NavigationDestination("Главная", Icons.Rounded.Home,
+        NavigationDestination("Главная", if (rootSelected && selectedTab == ru.dikora.app.AppTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
             rootSelected && selectedTab == ru.dikora.app.AppTab.HOME) { onSelectTab(ru.dikora.app.AppTab.HOME) },
-        NavigationDestination("Карта", Icons.Rounded.Place,
+        NavigationDestination("Карта", Icons.Outlined.Place,
             rootSelected && selectedTab == ru.dikora.app.AppTab.PLACES) { onSelectTab(ru.dikora.app.AppTab.PLACES) },
-        NavigationDestination("Знания", Icons.AutoMirrored.Rounded.MenuBook, knowledgeSelected, onOpenKnowledge),
-        NavigationDestination("План", Icons.Rounded.CalendarMonth, false, onOpenPlanner),
-        NavigationDestination("Профиль", Icons.Rounded.Person,
+        NavigationDestination("Знания", Icons.AutoMirrored.Outlined.MenuBook, knowledgeSelected, onOpenKnowledge),
+        NavigationDestination("План", Icons.Outlined.CalendarMonth, false, onOpenPlanner),
+        NavigationDestination("Профиль", Icons.Outlined.Person,
             rootSelected && selectedTab == ru.dikora.app.AppTab.PROFILE) { onSelectTab(ru.dikora.app.AppTab.PROFILE) }
     )
-    Surface(color = bar, tonalElevation = 0.dp, shadowElevation = 2.dp, modifier = modifier) {
-        NavigationBar(containerColor = bar, tonalElevation = 0.dp) {
+    Surface(color = bar, tonalElevation = 0.dp, shadowElevation = 2.dp, modifier = modifier,
+        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically) {
             items.forEach { item ->
-                val navigationLabel: @Composable () -> Unit = {
-                    Text(
-                        item.title,
+                Column(
+                    Modifier.weight(1f).heightIn(min = if (iconsOnly) 48.dp else 56.dp)
+                        .selectable(selected = item.selected, onClick = item.open, role = Role.Tab)
+                        .padding(horizontal = 2.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(item.icon, contentDescription = if (iconsOnly) item.title else null,
+                        tint = if (item.selected) active else inactive, modifier = Modifier.size(22.dp))
+                    if (!iconsOnly) Text(item.title, style = labelStyle.copy(fontSize = if (fontScale <= 1.15f) 10.sp else labelStyle.fontSize),
+                        color = if (item.selected) active else inactive,
                         fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
-                        style = labelStyle,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center
-                    )
+                        textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                NavigationBarItem(
-                    selected = item.selected,
-                    onClick = item.open,
-                    icon = { Icon(item.icon, contentDescription = if (iconsOnly) item.title else null) },
-                    label = if (iconsOnly) null else navigationLabel,
-                    colors = itemColors
-                )
             }
         }
     }

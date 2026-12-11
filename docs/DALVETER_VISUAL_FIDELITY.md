@@ -11,3 +11,11 @@ Compared the source board to Figma frame 3:59 and Android source:
 
 ## Stage 02 — home content composition
 Compared the left phone in the approved home board with the actual Compose source at 84352d5. The previous inner tile min-height was still 128 dp despite the outer 76 dp modifier. Corrected it, shortened the hero, arranged recommendations, paired weather/map cards, a three-column saved-place preview, seasons and quick actions in reference order. Safety priorities remain uncollapsed; other suggestions can expand. Saved place thumbnails come from local files, not unrelated stock photos. The source board's fictional nearby distances and weather are not copied. The seasonal buttons use temporary icons and real search actions; exact seasonal photos are still missing. Route creation opens the existing editor after storage loads. Secondary legacy workspace controls remain below the reference sections. No emulator/device render was available for pixel comparison.
+
+## Stages 03–07 — partial fidelity pass
+- 03: four exact decorative seasonal crops from the approved home board, stored as WebP and linked to existing search callbacks. Original low resolution remains a limitation. Other hero/module photos not yet replaced.
+- 04: decorative contour lines replace terrain photo on the map module, matching the reference's graphical rather than geographic map tile.
+- 05: manually redrawn wide mountain/three-fir/wind symbol, Latin wordmark retained; separate tinted and three-color vectors, adaptive launcher foreground retains safe central placement.
+- 06: five thin-outline module icons matching the reference's meanings; existing offline Manrope/Inter retained, smaller bottom-navigation typography. Other shared icons/controls need a later pass.
+- 07: compact ivory/dark themed five-tab navigation with outlined inactive icons, no oversized Material pill, explicit selectable semantics and navigation-bar insets. Drawer brand mark uses the same vector. Full-screen notification overview and scenic drawer strip remain open.
+Visual comparison used reference images and source; no running Android screenshot yet. Functional roadmap remains paused at 175. No paid services.
