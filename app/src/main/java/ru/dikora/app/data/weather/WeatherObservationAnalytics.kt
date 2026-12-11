@@ -2,6 +2,8 @@ package ru.dikora.app.data.weather
 
 enum class ObservationMetric(val label: String, val unit: String, val limits: ClosedFloatingPointRange<Double>) {
     TEMPERATURE("Температура", "°C", -100.0..70.0),
+    FEELS_LIKE("Ощущаемая температура", "°C", -100.0..70.0),
+    CLOUD_COVER("Облачность", "%", 0.0..100.0),
     PRESSURE("Давление", "гПа", 100.0..1200.0),
     WIND("Скорость ветра", "м/с", 0.0..150.0),
     HUMIDITY("Влажность", "%", 0.0..100.0),
@@ -10,6 +12,8 @@ enum class ObservationMetric(val label: String, val unit: String, val limits: Cl
 
     fun read(row: WeatherObservation): Double? = when (this) {
         TEMPERATURE -> row.temperatureC
+        FEELS_LIKE -> row.feelsLikeC
+        CLOUD_COVER -> row.cloudCoverPercent?.toDouble()
         PRESSURE -> row.pressureHpa
         WIND -> row.windSpeedMps
         HUMIDITY -> row.humidityPercent?.toDouble()
@@ -24,7 +28,8 @@ data class ObservationGroup(val scope: ObservationScope, val label: String, val 
 data class ObservationMetricSummary(val metric: ObservationMetric, val count: Int,
     val minimum: Double, val maximum: Double, val mean: Double, val latestValue: Double?,
     val firstTime: Long, val lastTime: Long, val endpointDifference: Double?)
-data class WeatherObservationSummary(val recordCount: Int, val metrics: List<ObservationMetricSummary>)
+data class WeatherObservationSummary(val recordCount: Int, val metrics: List<ObservationMetricSummary>,
+    val excludedIdentityCount: Int = 0)
 
 private fun WeatherObservation.matches(scope: ObservationScope): Boolean = when (scope.kind) {
     ObservationScopeKind.PLACE -> mapPlaceId == scope.id
@@ -51,7 +56,13 @@ fun observationGroups(rows: List<WeatherObservation>, kind: ObservationScopeKind
 
 /** Descriptive statistics of saved samples only; no forecast or time-weighted average. */
 fun summarizeWeatherObservations(rows: List<WeatherObservation>, scope: ObservationScope? = null): WeatherObservationSummary {
-    val selected = confirmedObservations(rows).filter { scope == null || it.matches(scope) }
+    // Resolve identities before filtering so a conflicting copy cannot become a
+    // valid observation merely by selecting its place or outing.
+    val confirmed = confirmedObservations(rows)
+    val confirmedIds = confirmed.mapTo(hashSetOf()) { it.id }
+    val excluded = rows.asSequence().filter { scope == null || it.matches(scope) }
+        .map { it.id }.filter { it !in confirmedIds }.distinct().count()
+    val selected = confirmed.filter { scope == null || it.matches(scope) }
     val metrics = ObservationMetric.entries.mapNotNull { metric ->
         val samples = selected.mapNotNull { row -> metric.read(row)?.let { row.observedAt to it } }
         if (samples.isEmpty()) return@mapNotNull null
@@ -64,5 +75,5 @@ fun summarizeWeatherObservations(rows: List<WeatherObservation>, scope: Observat
         ObservationMetricSummary(metric, samples.size, samples.minOf { it.second }, samples.maxOf { it.second },
             samples.map { it.second }.average(), latest, firstTime, lastTime, difference)
     }
-    return WeatherObservationSummary(selected.size, metrics)
+    return WeatherObservationSummary(selected.size, metrics, excluded)
 }
