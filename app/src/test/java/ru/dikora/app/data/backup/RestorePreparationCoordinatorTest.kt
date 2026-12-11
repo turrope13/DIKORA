@@ -46,6 +46,18 @@ class RestorePreparationCoordinatorTest {
         assertNull(f.journal.read())
     }
 
+    @Test fun overlappingRootsFailBeforeJournalBegins() {
+        val root = folder.newFolder("shared")
+        val journal = RestoreOperationJournal(root)
+        val snapshots = RestoreSnapshotStore(root, 100)
+        val references = RestoreSnapshotReferenceStore(folder.newFolder("refs"))
+        val coordinator = RestorePreparationCoordinator(journal, snapshots, references)
+        assertThrows(IllegalArgumentException::class.java) {
+            coordinator.prepare(listOf(source()), listOf(source("new")), { true })
+        }
+        assertNull(journal.read())
+    }
+
     @Test fun failedCandidateLeavesPreparingWithoutReferencePair() {
         val f = Fixture(folder)
         val failing = RestoreSnapshotSource("journal.bin") { throw IOException("Test read failure") }

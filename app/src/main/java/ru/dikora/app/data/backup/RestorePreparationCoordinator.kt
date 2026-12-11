@@ -28,6 +28,7 @@ internal class RestorePreparationCoordinator(
         }
         checkCancellation()
         check(isolationStillHeld()) { "Isolation not confirmed" }
+        requireDisjointRestoreRoots(journal.storageRoot(), snapshots.storageRoot(), references.storageRoot())
         val record = journal.begin()
         fun guard() {
             checkCancellation()

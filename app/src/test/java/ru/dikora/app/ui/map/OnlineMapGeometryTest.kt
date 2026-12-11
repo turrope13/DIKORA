@@ -47,6 +47,40 @@ class OnlineMapGeometryTest {
         assertTrue(visibleOnlineTiles(OnlineMapProjection.Pixel(0.0, 0.0), 1, 0, 256).isEmpty())
     }
 
+    @Test fun wrappedCopiesUseNearestDistanceWithoutDuplicateRequests() {
+        val a = OnlineTileCoordinates(2, 0, 0)
+        val b = OnlineTileCoordinates(2, 1, 0)
+        val selected = selectVisibleOnlineTiles(listOf(
+            VisibleOnlineTile(a, -1024.0, 0.0),
+            VisibleOnlineTile(b, 256.0, 0.0),
+            VisibleOnlineTile(a, 0.0, 0.0)
+        ), 256, 256)
+        assertEquals(listOf(a, b), selected.keys)
+        assertFalse(selected.limited)
+    }
+
+    @Test fun visibleSelectionCapsUniqueRequestsAndSignalsLimit() {
+        val tiles = visibleOnlineTiles(OnlineMapProjection.Pixel(4096.0, 4096.0), 6, 4096, 4096)
+        val selected = selectVisibleOnlineTiles(tiles, 4096, 4096)
+        assertEquals(MAX_VISIBLE_ONLINE_TILES, selected.keys.size)
+        assertEquals(selected.keys.size, selected.keys.distinct().size)
+        assertTrue(selected.limited)
+    }
+
+    @Test fun equalDistancesHaveStableOrder() {
+        val a = VisibleOnlineTile(OnlineTileCoordinates(2, 0, 0), 0.0, 0.0)
+        val b = VisibleOnlineTile(OnlineTileCoordinates(2, 1, 0), 256.0, 0.0)
+        val first = selectVisibleOnlineTiles(listOf(a, b), 512, 256, 1)
+        assertEquals(first, selectVisibleOnlineTiles(listOf(b, a), 512, 256, 1))
+        assertEquals(listOf(a.tile), first.keys)
+        assertTrue(first.limited)
+    }
+
+    @Test fun emptyViewportDoesNotSelectTiles() {
+        assertEquals(VisibleTileSelection(emptyList(), false),
+            selectVisibleOnlineTiles(emptyList(), 0, 256))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun invalidCoordinatesRejected() {
         OnlineTileCoordinates.fromLocation(Double.NaN, 0.0, 8)

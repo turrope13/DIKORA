@@ -498,6 +498,7 @@ private fun MainShell(
     var showFeatureCatalog by rememberSaveable { mutableStateOf(false) }
     var showGlobalSearch by rememberSaveable { mutableStateOf(false) }
     var globalSearchQuery by rememberSaveable { mutableStateOf("") }
+    val globalSearchState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var globalSearchOriginTab by rememberSaveable { mutableStateOf(selectedTab) }
     var globalSearchReturnToCatalog by rememberSaveable { mutableStateOf(false) }
     var returnToGlobalSearchFromJournal by rememberSaveable { mutableStateOf(false) }
@@ -619,6 +620,7 @@ private fun MainShell(
         }
     }
     fun openGlobalSearch(initialQuery: String = "", fromCatalog: Boolean = false) {
+        globalSearchState.removeState("global-search")
         globalSearchQuery = initialQuery
         globalSearchOriginTab = selectedTab
         globalSearchReturnToCatalog = fromCatalog
@@ -628,6 +630,7 @@ private fun MainShell(
         showGlobalSearch = true
     }
     fun closeGlobalSearch() {
+        globalSearchState.removeState("global-search")
         showGlobalSearch = false
         globalSearchCoordinator.invalidate()
         if (globalSearchReturnToCatalog) {
@@ -1501,14 +1504,16 @@ private fun MainShell(
             }
         } else if (showGlobalSearch) {
             Box(Modifier.fillMaxSize().padding(padding)) {
-                GlobalSearchScreen(
-                    coordinator = globalSearchCoordinator,
-                    query = globalSearchQuery,
-                    onQueryChange = { globalSearchQuery = it },
-                    onBack = ::closeGlobalSearch,
-                    onOpenResult = ::openGlobalSearchResult,
-                    onOpenFieldMode = ::openGlobalSearchFieldMode
-                )
+                globalSearchState.SaveableStateProvider("global-search") {
+                    GlobalSearchScreen(
+                        coordinator = globalSearchCoordinator,
+                        query = globalSearchQuery,
+                        onQueryChange = { globalSearchQuery = it },
+                        onBack = ::closeGlobalSearch,
+                        onOpenResult = ::openGlobalSearchResult,
+                        onOpenFieldMode = ::openGlobalSearchFieldMode
+                    )
+                }
             }
         } else AnimatedContent(
             targetState = selectedTab,

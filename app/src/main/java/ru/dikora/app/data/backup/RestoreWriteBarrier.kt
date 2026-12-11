@@ -4,6 +4,11 @@ import java.io.Closeable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** A specific exclusive admission, not a proof of app-wide isolation. */
+internal interface RestoreExclusiveLease : Closeable {
+    fun isHeld(): Boolean
+}
+
 /**
  * In-process admission primitive. Non-blocking, no suspension while acquiring.
  * A writer lease covers its entire mutation, including confirmation and cleanup.
@@ -21,27 +26,33 @@ internal class RestoreWriteBarrier {
         if (exclusive) return@synchronized null
         check(writers < Int.MAX_VALUE)
         writers++
-        Lease(false)
+        WriterLease()
     }
 
     /** Do not wait while holding other store locks. */
-    fun tryExclusive(): Closeable? = synchronized(lock) {
+    fun tryExclusive(): RestoreExclusiveLease? = synchronized(lock) {
         if (exclusive || writers != 0) return@synchronized null
         exclusive = true
-        Lease(true)
+        ExclusiveLease()
     }
 
-    private inner class Lease(private val isExclusive: Boolean) : Closeable {
+    private inner class WriterLease : Closeable {
         private var closed = false
         override fun close() = synchronized(lock) {
             if (closed) return@synchronized
-            if (isExclusive) {
-                check(exclusive)
-                exclusive = false
-            } else {
-                check(writers > 0)
-                writers--
-            }
+            check(writers > 0)
+            writers--
+            closed = true
+        }
+    }
+
+    private inner class ExclusiveLease : RestoreExclusiveLease {
+        private var closed = false
+        override fun isHeld(): Boolean = synchronized(lock) { !closed && exclusive }
+        override fun close() = synchronized(lock) {
+            if (closed) return@synchronized
+            check(exclusive)
+            exclusive = false
             closed = true
         }
     }

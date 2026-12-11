@@ -29,6 +29,8 @@ internal data class RestoreSnapshotReference(
  * The caller must persist the returned reference independently before authorizing restore.
  */
 internal class RestoreSnapshotStore(private val root: File, private val maxBytes: Long) {
+    internal fun storageRoot() = checkedRestoreRoot(root)
+
     private val safeName = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
     private val hashPattern = Regex("[0-9a-f]{64}")
 

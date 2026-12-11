@@ -6,7 +6,8 @@ import java.io.IOException
 import java.util.UUID
 
 /** Single-process journal foundation. Not a writer barrier or restore authorization. */
-internal class RestoreOperationJournal(directory: File) {
+internal class RestoreOperationJournal(private val directory: File) {
+    internal fun storageRoot() = checkedRestoreRoot(directory)
     private val file = AtomicFile(File(directory, "restore-operation.state"))
 
     data class Record(val id: UUID, val state: RestoreJournalPhase)

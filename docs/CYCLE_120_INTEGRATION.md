@@ -1,0 +1,3 @@
+# Cycle 120 — consolidated release integration
+
+Combines #108 (its combined CI was still running when selected) with individually green #104, #105, #106 and #107. Exact 36 changed blobs and modes preserved, no overlapping changed paths or deletions; original base for #104 compared against current main. Source CI: 48731026341, 48731350312, 48731522470, 48731699215 successful; 48731845509 in progress at selection. Final combined CI required before merge. Main 64642a2 remains unchanged. Production restore remains disabled; physical-device acceptance, signed release artifact, Knowledge issue #9 and content verification remain open. No APK, dependencies or paid service added.
