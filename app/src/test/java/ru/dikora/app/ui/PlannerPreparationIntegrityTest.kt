@@ -5,6 +5,8 @@ import org.junit.Test
 import ru.dikora.app.data.gear.GearKit
 import ru.dikora.app.data.planner.*
 import ru.dikora.app.ui.screens.plannerPreparationProgress
+import ru.dikora.app.ui.screens.averagePlannerPreparationProgress
+import ru.dikora.app.ui.screens.PlannerPreparationProgress
 
 class PlannerPreparationIntegrityTest {
     private val plan = PlannerPlan("p", "Выезд", PlannerTripType.REST, 1000L, 60, null,
@@ -13,6 +15,7 @@ class PlannerPreparationIntegrityTest {
     @Test fun missingKitCannotMarkPreparationComplete() {
         val result = plannerPreparationProgress(plan, emptyList(), emptyList(), emptyMap())
         assertEquals(1, result.unresolvedKitCount)
+        assertNull(result.percent)
         assertTrue(result.hasIncomplete)
     }
 
@@ -25,6 +28,22 @@ class PlannerPreparationIntegrityTest {
         assertEquals(0, result.packedGear)
         assertEquals(0, result.checkedGear)
         assertTrue(result.hasIncomplete)
+    }
+
+    @Test fun emptyPreparationHasNoPercentage() {
+        val result = plannerPreparationProgress(plan.copy(gearKitIds = emptyList()), emptyList(), emptyList(), emptyMap())
+        assertNull(result.percent)
+        assertFalse(result.hasIncomplete)
+    }
+
+    @Test fun averageExcludesUnknownAndEmptyPlans() {
+        val complete = PlannerPreparationProgress(1, 1, 0, 0, 0, 0, 0)
+        val half = PlannerPreparationProgress(0, 0, 0, 0, 0, 1, 1)
+        val unknown = complete.copy(unresolvedKitCount = 1)
+        val empty = PlannerPreparationProgress(0, 0, 0, 0, 0, 0, 0)
+        assertEquals(50, half.percent)
+        assertEquals(75, averagePlannerPreparationProgress(listOf(complete, half, unknown, empty)))
+        assertNull(averagePlannerPreparationProgress(listOf(unknown, empty)))
     }
 
     @Test fun explicitlySelectedMissingItemIsNotSilentlyDropped() {
