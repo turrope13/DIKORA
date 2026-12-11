@@ -47,6 +47,21 @@ class JournalStatisticsTest {
     }
 
     @Test
+    fun reportsRejectedIdentitiesWithoutCountingRepeatedCopies() {
+        val conflict = outing.copy(id = "b")
+        val first = result("1", 3)
+        val stats = calculateJournalStatistics(
+            listOf(outing, outing, conflict, conflict.copy(title = "Other"), outing.copy(id = "")),
+            listOf(first, first, result("2", 7), result("2", 8), result("", 99)),
+            ZoneId.of("UTC")
+        )
+        assertEquals(1, stats.totalOutings)
+        assertEquals(2, stats.excludedOutingIdentities)
+        assertEquals(2, stats.excludedEventIdentities)
+        assertEquals(3L, stats.recordedFishCount)
+    }
+
+    @Test
     fun emptySelectionDoesNotInventResults() {
         val stats = calculateJournalStatistics(emptyList(), listOf(result("1", 3)), ZoneId.of("UTC"))
         assertEquals(0L, stats.recordedFishCount)
