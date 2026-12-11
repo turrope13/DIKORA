@@ -35,6 +35,30 @@ class AuditCatalogTest(unittest.TestCase):
         self.assertIn("missing_verification_date", queue["invalid"])
         self.assertEqual(2, result["verified_or_partial_without_date"])
 
+    def test_high_risk_review_queue_and_coverage_are_separate_from_integrity(self):
+        safety = self.article("safety", "SAFETY")
+        rules = self.article("rules", "REGULATIONS", sourceUrl="https://example.org/rules")
+        good = self.article("good", "SAFETY", sourceUrl="https://example.org/source", verifiedAt=1)
+        good["sourceStatus"] = "VERIFIED"
+        old = self.article("old", "SAFETY", isArchived=True)
+        other = self.article("bird")
+        with TemporaryDirectory() as root:
+            result = audit({"revision": 1, "articles": [safety, rules, good, old, other]}, {}, Path(root))
+        self.assertEqual(["rules", "safety"], [row["id"] for row in result["high_risk_review_queue"]])
+        self.assertEqual(2, result["high_risk_review_count"])
+        self.assertEqual({"active": 2, "source_url_present": 1, "fully_verified": 1, "with_cover": 0},
+                         result["category_coverage"]["SAFETY"])
+        self.assertEqual([], result["integrity_errors"])
+
+    def test_verified_status_without_source_or_date_is_not_coverage(self):
+        rows = [self.article("no-source", verifiedAt=1),
+                self.article("no-date", sourceUrl="https://example.org/source")]
+        for row in rows:
+            row["sourceStatus"] = "VERIFIED"
+        with TemporaryDirectory() as root:
+            result = audit({"revision": 1, "articles": rows}, {}, Path(root))
+        self.assertEqual(0, result["category_coverage"]["BIRDS"]["fully_verified"])
+
     def test_duplicate_identity_is_failure(self):
         with TemporaryDirectory() as root:
             result = audit({"revision": 1, "articles": [self.article("x"), self.article("x")]}, {}, Path(root))
