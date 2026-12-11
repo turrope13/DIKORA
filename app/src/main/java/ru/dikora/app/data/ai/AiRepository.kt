@@ -332,6 +332,19 @@ class AiRepository(
         }
         val preferences = before.preferences.copy(mode = mode)
         if (preferences.providerMode == AiProviderMode.DISABLED) return AiWriteResult.Failure("Интеллектуальный ассистент отключён в настройках.")
+        val isLocalLlmReady = localLlmProvider != null &&
+            (preferences.providerMode == AiProviderMode.AUTO || preferences.providerMode == AiProviderMode.ONLY_LOCAL) &&
+            localLlmProvider.isReady()
+        // The non-streaming path already loads and validates the context in ask().
+        // Avoid building the full catalog twice when no native model is ready.
+        if (!isLocalLlmReady) {
+            val askResult = ask(conversationId, prompt, mode)
+            if (askResult is AiWriteResult.Saved) {
+                val lastAssistantMsg = askResult.snapshot.conversations.singleOrNull { it.id == conversationId }?.messages?.lastOrNull()
+                lastAssistantMsg?.text?.let { onToken(it) }
+            }
+            return askResult
+        }
         val requested = engine.requestedModule(question, mode, conversation.context)
         val context = try {
             gateway.read(
@@ -352,11 +365,7 @@ class AiRepository(
             .takeLast(6)
             .map { QwenChatTurn(role = if (it.role == AiMessageRole.USER) "user" else "assistant", text = it.text) }
 
-        val isLocalLlmReady = localLlmProvider != null &&
-            (preferences.providerMode == AiProviderMode.AUTO || preferences.providerMode == AiProviderMode.ONLY_LOCAL) &&
-            localLlmProvider.isReady()
-
-        if (isLocalLlmReady) {
+        run {
             val streamBuilder = StringBuilder()
             // Direct structured delivery: every callback completes before native inference advances.
             // No detached collector, replay truncation, or shared mutable buffer across threads.
@@ -410,12 +419,6 @@ class AiRepository(
             return AiWriteResult.Failure("Нейросеть вернула пустой ответ. История не изменена.")
         }
 
-        val askResult = ask(conversationId, prompt, mode)
-        if (askResult is AiWriteResult.Saved) {
-            val lastAssistantMsg = askResult.snapshot.conversations.singleOrNull { it.id == conversationId }?.messages?.lastOrNull()
-            lastAssistantMsg?.text?.let { onToken(it) }
-        }
-        return askResult
     }
 
     suspend fun runCrossAnalytics(): CrossAnalyticsReport {

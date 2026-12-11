@@ -45,9 +45,15 @@ import ru.dikora.app.data.journal.JournalDatabase
 import ru.dikora.app.data.journal.JournalGearRepository
 import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.data.journal.SharedPreferencesJournalGearStorage
-import ru.dikora.app.data.knowledge.AssetKnowledgeCatalogProvider
+import ru.dikora.app.data.knowledge.KnowledgeCatalogProvider
+import ru.dikora.app.data.knowledge.KnowledgeCatalog
+import ru.dikora.app.data.knowledge.KnowledgeArticle
+import ru.dikora.app.data.knowledge.KnowledgeCategory
+import ru.dikora.app.data.knowledge.KnowledgeSourceStatus
+import ru.dikora.app.data.knowledge.KnowledgeCatalogStorage
+import ru.dikora.app.data.knowledge.KnowledgeCatalogLoadResult
+import ru.dikora.app.data.knowledge.KnowledgeWriteResult
 import ru.dikora.app.data.knowledge.KnowledgeRepository
-import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgeCatalogStorage
 import ru.dikora.app.data.knowledge.SharedPreferencesKnowledgePersonalStorage
 import ru.dikora.app.data.planner.PlannerGearPreparationStore
 import ru.dikora.app.data.planner.PlannerRepository
@@ -89,6 +95,11 @@ class AiAssistantDraftUiTest {
         compose.onNode(hasSetTextAction()).assertTextContains(firstDraft)
         compose.onNodeWithContentDescription("Отправить").performClick()
         waitFor(hasSetTextAction() and editableText(""))
+        val persisted = (SharedPreferencesAiStorage(ApplicationProvider.getApplicationContext<Context>()).load()
+            as ru.dikora.app.data.ai.AiLoadResult.Success).snapshot
+        val sent = persisted.conversations.single { it.messages.any { message -> message.text == firstDraft } }
+        assertTrue(sent.messages.any { it.role == AiMessageRole.ASSISTANT })
+        assertTrue(persisted.conversations.single { it.title == "Второй диалог" }.messages.isEmpty())
         openConversation("Второй диалог")
         compose.onNode(hasSetTextAction()).assertTextContains(secondDraft)
     }
@@ -142,9 +153,25 @@ class AiAssistantDraftUiTest {
                 plannerGearPreparation = PlannerGearPreparationStore(context),
                 plannerTripLinks = PlannerTripLinksStore(context),
                 knowledge = KnowledgeRepository(
-                    SharedPreferencesKnowledgeCatalogStorage(context),
+                    object : KnowledgeCatalogStorage {
+                        private var catalog: KnowledgeCatalog? = null
+                        override fun load() = KnowledgeCatalogLoadResult.Success(catalog)
+                        override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult {
+                            this.catalog = catalog
+                            return KnowledgeWriteResult.Updated
+                        }
+                    },
                     SharedPreferencesKnowledgePersonalStorage(context),
-                    AssetKnowledgeCatalogProvider(context)
+                    KnowledgeCatalogProvider {
+                        Result.success(KnowledgeCatalog(1, listOf(KnowledgeArticle(
+                            id = "test-trip", title = "Подготовка выезда", category = KnowledgeCategory.GUIDES,
+                            summary = "Проверка снаряжения", body = "Проверь список вещей перед выездом.",
+                            imageAssetPath = null, regionalNotes = "", seasonalNotes = "",
+                            sourceTitle = "Тестовый материал", sourceUrl = null,
+                            sourceStatus = KnowledgeSourceStatus.NEEDS_VERIFICATION, verifiedAt = null,
+                            isOfflineAvailable = true, catalogRevision = 1
+                        ))))
+                    }
                 ),
                 weather = WeatherRepository(SharedPreferencesWeatherStorage(context), WeatherPhotoStore(context)),
                 safety = SafetyRepository(SharedPreferencesSafetyStorage(context)),

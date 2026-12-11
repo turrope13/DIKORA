@@ -1,0 +1,3 @@
+# Cycle 085 — AI draft UI regression
+
+Integration run 48718713894 failed in AiAssistantDraftUiTest.restoresSeparateDraftsAndClearsOnlyTheSentDraft (10-second Compose wait); lint succeeded. The exact timing cause is not proven. Avoid duplicate context assembly in askStream when native streaming is unavailable: the fallback ask already reads context. Scope the UI restoration test to an in-memory single-article catalog while retaining real repository, persistence, generation and UI interactions; add assertions that the submitted conversation has a persisted assistant response and the other remains untouched. Full asset/catalog validation is covered separately. No timeout increase, test removal, paid provider or APK. New CI pending.
