@@ -21,8 +21,13 @@ internal fun readKnowledgePhotoGallery(root: JSONObject, articleId: String, prim
     val additional = row.optJSONArray("gallery")
     var omitted = 0
     for (index in 0 until (additional?.length() ?: 0)) {
+        // Once the display cap is reached, count the remaining rows without parsing metadata.
+        if (photos.size >= 32) {
+            omitted += requireNotNull(additional).length() - index
+            break
+        }
         val photo = additional?.optJSONObject(index)?.let(::parseKnowledgePhoto)
-        if (photo == null || !seen.add(photo.path) || photos.size >= 32) omitted++
+        if (photo == null || !seen.add(photo.path)) omitted++
         else photos.add(photo)
     }
     return KnowledgePhotoGallery(photos.toList(), omitted)

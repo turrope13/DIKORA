@@ -46,6 +46,20 @@ class KnowledgePhotoMetadataTest {
         assertEquals("WebP conversion", gallery.photos.first().transformations)
     }
 
+    @Test fun galleryCapPreservesOrderAndCountsEveryOmittedRow() {
+        val cover = row()
+        val additional = JSONArray().put(JSONObject())
+        val hashes = (1..40).map { it.toString(16).padStart(64, '0') }
+        hashes.forEach { additional.put(row(it)) }
+        additional.put(row()).put(JSONObject())
+        cover.put("gallery", additional)
+        val gallery = readKnowledgePhotoGallery(JSONObject().put("one", cover), "one", cover.getString("assetPath"))
+        assertEquals(32, gallery.photos.size)
+        assertEquals(12, gallery.omittedCount)
+        assertEquals(listOf(cover.getString("assetPath")) +
+            hashes.take(31).map { "knowledge/photos/$it.webp" }, gallery.photos.map { it.path })
+    }
+
     @Test fun allBundledPhotosHaveMatchingReviewedAttribution() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = context.assets.open("knowledge/photo-credits.json").bufferedReader().use { JSONObject(it.readText()) }
