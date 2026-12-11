@@ -32,6 +32,25 @@ class KnowledgeCollectionBrowseTest {
         assertEquals(listOf("a"), report.rows.map { it.articleId })
         assertEquals(2, report.attention)
     }
+    @Test fun mismatchedPersonalIdentityAndBlankArticleAreUnavailable() {
+        val a = entry("a").let { it.copy(personal = it.personal.copy(articleId = "other")) }
+        val report = browseCollection(collection("a", ""), listOf(a, entry("")))
+        assertEquals(0, report.available)
+        assertEquals(0, report.unopened)
+        assertEquals(2, report.attention)
+        assertTrue(report.rows.all { it.entry == null })
+    }
+
+    @Test fun identicalEntriesResolveButConflictingPersonalCopiesDoNot() {
+        val a = entry("a")
+        val b = entry("b")
+        val report = browseCollection(collection("a", "b"), listOf(a, a, b,
+            b.copy(personal = b.personal.copy(lastViewedAt = 2L))))
+        assertEquals(1, report.available)
+        assertEquals(a, report.rows.first().entry)
+        assertNull(report.rows.last().entry)
+    }
+
     @Test fun unopenedAndUnicodeSearchAreConsistent() {
         val rows = listOf(entry("a", "Ёрш речной"), entry("b", "Ёрш речной", viewed = 1L))
         val report = browseCollection(collection("a", "b"), rows, "ерш\u00a0речной", CollectionBrowseFilter.UNOPENED)

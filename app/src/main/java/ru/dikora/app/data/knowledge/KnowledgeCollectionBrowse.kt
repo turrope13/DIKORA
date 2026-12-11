@@ -15,7 +15,9 @@ private fun normalize(value: String) = value.lowercase(Locale.ROOT).replace('ё'
 /** Read-only view preserves original positions. Missing or conflicting identities are never silently resolved. */
 fun browseCollection(collection: KnowledgeCollection, entries: List<KnowledgeEntry>, query: String = "",
     filter: CollectionBrowseFilter = CollectionBrowseFilter.ALL): CollectionBrowseOverview {
-    val index = entries.groupBy { it.article.id }.mapValues { (_, rows) -> rows.distinct().singleOrNull() }
+    val index = entries.groupBy { it.article.id }.mapValues { (id, rows) ->
+        rows.distinct().singleOrNull()?.takeIf { id.isNotBlank() && it.personal.articleId == id }
+    }
     val all = collection.articleIds.mapIndexed { position, id -> CollectionBrowseRow(position, id, index[id]) }
     fun active(row: CollectionBrowseRow) = row.entry?.article?.let {
         !it.isArchived && it.isOfflineAvailable && it.sourceStatus != KnowledgeSourceStatus.WITHDRAWN
@@ -33,7 +35,7 @@ fun browseCollection(collection: KnowledgeCollection, entries: List<KnowledgeEnt
             CollectionBrowseFilter.VERIFIED -> verified(row)
             CollectionBrowseFilter.ATTENTION -> attention(row)
         }
-        if (!matchesFilter) false else {
+        if (!matchesFilter) false else if (terms.isEmpty()) true else {
             val fields = listOf(row.articleId, row.entry?.article?.title.orEmpty(),
                 row.entry?.article?.scientificName.orEmpty(), row.entry?.article?.category?.label.orEmpty()).map(::normalize)
             terms.all { term -> fields.any { term in it } }
