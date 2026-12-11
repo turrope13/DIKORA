@@ -3,6 +3,8 @@ package ru.dikora.app.ui
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +24,7 @@ class DikoraBottomNavigationTest {
 
     @Test
     fun showsFiveDestinationsAndSelectsKnowledgeOverUnderlyingMap() {
+        var plannerOpens = 0
         compose.mainClock.autoAdvance = false
         compose.setContent {
             DikoraTheme(darkTheme = false) {
@@ -30,17 +33,20 @@ class DikoraBottomNavigationTest {
                     onSelectTab = {},
                     onOpenKnowledge = {},
                     knowledgeSelected = true,
-                    onOpenAi = {},
+                    onOpenPlanner = { plannerOpens++ },
                     aiSelected = false
                 )
             }
         }
 
         compose.mainClock.advanceTimeByFrame()
-        listOf("Главная", "Знания", "Карты", "ИИ", "Профиль").forEach {
+        listOf("Главная", "Карта", "Знания", "План", "Профиль").forEach {
             compose.onNodeWithText(it).assertExists()
         }
         compose.onNodeWithText("Знания").assertIsSelected()
         compose.onNodeWithText("Дневник").assertDoesNotExist()
+        compose.onNodeWithText("ИИ").assertDoesNotExist()
+        compose.onNodeWithText("План").performClick()
+        assertEquals(1, plannerOpens)
     }
 }

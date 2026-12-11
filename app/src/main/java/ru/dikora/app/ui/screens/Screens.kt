@@ -847,38 +847,33 @@ fun HomeScreen(
             }
         }
 
-        // 5. Блок «Быстрые действия»
+        // Quick actions use real local module callbacks; no simulated route or weather data.
         item {
             SectionHeader(title = "Быстрые действия")
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ActionCard(
-                    icon = Icons.Rounded.Add,
-                    title = "Погодный\nдневник",
-                    onClick = onOpenWeather,
-                    modifier = Modifier.weight(1f)
-                )
-                ActionCard(
-                    iconContent = { PineTreeIcon() },
-                    title = "Новая\nточка",
-                    onClick = onCreatePlace,
-                    modifier = Modifier.weight(1f)
-                )
-                ActionCard(
-                    icon = Icons.Rounded.CloudOff,
-                    title = "Офлайн\nцентр",
-                    onClick = onOpenOfflineCenter,
-                    modifier = Modifier.weight(1f)
-                )
-                ActionCard(
-                    icon = Icons.Rounded.Security,
-                    title = "Проверка\nбезопасности",
-                    onClick = onOpenSafety,
-                    modifier = Modifier.weight(1f)
-                )
+            val actions = listOf(
+                HomeModule("Новый план", "", Icons.Rounded.CalendarMonth, onCreatePlan, ""),
+                HomeModule("Офлайн-карты", "", Icons.Rounded.CloudOff, onOpenOfflineCenter, ""),
+                HomeModule("Отметить место", "", Icons.Rounded.Place, onCreatePlace, ""),
+                HomeModule("Дневник", "", Icons.Rounded.History, { onNavigate(AppTab.DIARY) }, ""),
+                HomeModule("Погода", "", Icons.Rounded.Cloud, onOpenWeather, ""),
+                HomeModule("Безопасность", "", Icons.Rounded.Security, onOpenSafety, ""),
+                HomeModule("ИИ-помощник", "", Icons.Rounded.AutoAwesome, onOpenAi, "")
+            )
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val columns = ru.dikora.app.ui.theme.dikoraGridColumns(maxWidth.value, fontScale, 2)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    actions.chunked(columns).forEach { group ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            group.forEach { action ->
+                                ActionCard(title = action.title, icon = action.icon, onClick = action.onClick,
+                                    modifier = Modifier.weight(1f))
+                            }
+                            repeat(columns - group.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
             }
         }
 

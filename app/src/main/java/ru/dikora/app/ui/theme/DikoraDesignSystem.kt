@@ -1211,22 +1211,23 @@ internal fun DikoraBottomNavigation(
     onSelectTab: (ru.dikora.app.AppTab) -> Unit,
     onOpenKnowledge: () -> Unit,
     knowledgeSelected: Boolean,
-    onOpenAi: () -> Unit,
+    onOpenPlanner: () -> Unit,
     aiSelected: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val forest = DikoraPalette.ForestGreen
-    val active = Color(0xFFE1EED7)
-    val inactive = Color(0xFFC0D2C2)
+    val colors = MaterialTheme.colorScheme
+    val bar = colors.background
+    val active = colors.primary
+    val inactive = colors.onSurfaceVariant
     val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val compactLabels = preferStackedDikoraContent(widthDp, fontScale)
     val iconsOnly = useIconOnlyDikoraNavigation(widthDp, fontScale)
     val labelStyle = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
     val itemColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = forest,
+        selectedIconColor = colors.onPrimaryContainer,
         selectedTextColor = active,
-        indicatorColor = active,
+        indicatorColor = colors.primaryContainer,
         unselectedIconColor = inactive,
         unselectedTextColor = inactive
     )
@@ -1234,15 +1235,15 @@ internal fun DikoraBottomNavigation(
     val items = listOf(
         NavigationDestination("Главная", Icons.Rounded.Home,
             rootSelected && selectedTab == ru.dikora.app.AppTab.HOME) { onSelectTab(ru.dikora.app.AppTab.HOME) },
-        NavigationDestination("Знания", Icons.AutoMirrored.Rounded.MenuBook, knowledgeSelected, onOpenKnowledge),
-        NavigationDestination("Карты", Icons.Rounded.Place,
+        NavigationDestination("Карта", Icons.Rounded.Place,
             rootSelected && selectedTab == ru.dikora.app.AppTab.PLACES) { onSelectTab(ru.dikora.app.AppTab.PLACES) },
-        NavigationDestination("ИИ", Icons.Rounded.AutoAwesome, aiSelected, onOpenAi),
+        NavigationDestination("Знания", Icons.AutoMirrored.Rounded.MenuBook, knowledgeSelected, onOpenKnowledge),
+        NavigationDestination("План", Icons.Rounded.CalendarMonth, false, onOpenPlanner),
         NavigationDestination("Профиль", Icons.Rounded.Person,
             rootSelected && selectedTab == ru.dikora.app.AppTab.PROFILE) { onSelectTab(ru.dikora.app.AppTab.PROFILE) }
     )
-    Surface(color = forest, tonalElevation = 0.dp, shadowElevation = 2.dp, modifier = modifier) {
-        NavigationBar(containerColor = forest, tonalElevation = 0.dp) {
+    Surface(color = bar, tonalElevation = 0.dp, shadowElevation = 2.dp, modifier = modifier) {
+        NavigationBar(containerColor = bar, tonalElevation = 0.dp) {
             items.forEach { item ->
                 val navigationLabel: @Composable () -> Unit = {
                     Text(

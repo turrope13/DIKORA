@@ -986,16 +986,18 @@ private fun MainShell(
                     selectedTab = selectedTab,
                     knowledgeSelected = showKnowledge && !showAi,
                     aiSelected = showAi,
-                    onOpenAi = {
-                        if (!showAi) {
-                            returnToKnowledgeAfterAiTab = showKnowledge
-                            showKnowledge = false
-                            pendingSearchKnowledgeArticleId = null
-                            pendingAiKnowledgeArticleId = null
-                            aiLaunchContext = AiLaunchContext()
-                            pendingAiQuestion = null
-                            showAi = true
-                        }
+                    onOpenPlanner = {
+                        returnToKnowledgeAfterAiTab = false
+                        showAi = false
+                        aiLaunchContext = AiLaunchContext()
+                        pendingAiQuestion = null
+                        showKnowledge = false
+                        pendingSearchKnowledgeArticleId = null
+                        pendingAiKnowledgeArticleId = null
+                        returnToPlannerAfterKnowledge = false
+                        pendingPlannerPlanId = null
+                        pendingPlannerSection = PlannerWorkspaceSection.ALL
+                        showPlanner = true
                     },
                     onSelectTab = { tab ->
                         returnToKnowledgeAfterAiTab = false
