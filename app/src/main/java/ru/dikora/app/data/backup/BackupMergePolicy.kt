@@ -174,12 +174,15 @@ object PortableMergeAnalyzer {
         }
         val localRelationsById = local.relationships.groupBy { it.relationshipId }
         val incomingRelationCounts = incoming.relationships.groupingBy { it.relationshipId }.eachCount()
-        val localExclusive = local.relationships.filter { it.exclusive }.groupBy { relationKey(it) }
+        val localByRelation = local.relationships.groupBy(::relationKey)
+        val incomingByRelation = incoming.relationships.groupBy(::relationKey)
+        val conflictingRelationKeys = (localByRelation.keys + incomingByRelation.keys).filterTo(hashSetOf()) { key ->
+            val edges = localByRelation[key].orEmpty() + incomingByRelation[key].orEmpty()
+            edges.any { it.exclusive } && edges.map(::targetKey).distinct().size > 1
+        }
         val relationshipResults = incoming.relationships.sortedWith(compareBy({ it.relationshipId }, { it.sourceModule }, { it.sourceEntityType }, { it.sourceStableId }, { it.relationshipType }, { it.targetModule }, { it.targetEntityType }, { it.targetStableId }, { it.status.name })).map { candidate ->
             val sameId = localRelationsById[candidate.relationshipId].orEmpty()
-            val conflicting = localExclusive[relationKey(candidate)].orEmpty().any {
-                it.targetModule != candidate.targetModule || it.targetEntityType != candidate.targetEntityType || it.targetStableId != candidate.targetStableId
-            }
+            val conflicting = relationKey(candidate) in conflictingRelationKeys
             val duplicateIdentity = sameId.size > 1 || (incomingRelationCounts[candidate.relationshipId] ?: 0) > 1
             val graphMissing = candidate.status != PortableRelationshipStatus.VALID
             val untrustedSnapshot = local.status in setOf(PortableDataStatus.INVALID, PortableDataStatus.UNSUPPORTED) ||
@@ -188,7 +191,7 @@ object PortableMergeAnalyzer {
             PortableMergeRelationshipResult(candidate.relationshipId, isConflict, when {
                 untrustedSnapshot -> "A local or incoming snapshot is invalid/unsupported; relationship analysis is not trusted."
                 duplicateIdentity -> "Duplicate relationship identity; no edge is selected."
-                conflicting -> "Exclusive relationship points to different targets locally and in archive."
+                conflicting -> "Exclusive relationship has competing targets in local or incoming records."
                 graphMissing -> "Relationship graph status is ${candidate.status}; unresolved edge is not applied."
                 sameId.isNotEmpty() && sameId.all { sameRelationshipEdge(it, candidate) } -> "Identical relationship already exists."
                 sameId.isNotEmpty() -> "Relationship ID collides with different edge data."
@@ -222,6 +225,7 @@ object PortableMergeAnalyzer {
             a.targetEntityType == b.targetEntityType && a.targetStableId == b.targetStableId && a.required == b.required &&
             a.externalTargetAllowed == b.externalTargetAllowed && a.cycleForbidden == b.cycleForbidden && a.exclusive == b.exclusive
 
+    private fun targetKey(value: PortableRelationship) = listOf(value.targetModule, value.targetEntityType, value.targetStableId)
     private fun relationKey(value: PortableRelationship) = listOf(value.sourceModule, value.sourceEntityType, value.sourceStableId, value.relationshipType)
     private fun referenceKey(value: PortableReference) = listOf(value.relationshipType, value.targetModule, value.targetEntityType, value.targetStableId,
         value.required.toString(), value.externalTargetAllowed.toString(), value.cycleForbidden.toString(), value.exclusive.toString())

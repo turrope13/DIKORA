@@ -104,6 +104,29 @@ class PortableDataContractTest {
         assertFalse(PortableMergeAnalyzer.analyze(local, incoming).mutationApplied)
     }
 
+    @Test fun competingExclusiveTargetsInsideArchiveAreAllConflicts() {
+        val first = PortableRelationship("r1", "PLANNER", "PLANNER_PLAN", "p", "USES_PLACE",
+            "MAP", "MAP_PLACE", "a", true, PortableRelationshipStatus.VALID, exclusive = true)
+        val second = first.copy(relationshipId = "r2", targetStableId = "b", exclusive = false)
+        val local = partialSnapshot(emptyList())
+        val incoming = local.copy(relationships = listOf(first, second))
+        val analysis = PortableMergeAnalyzer.analyze(local, incoming)
+        assertEquals(2, analysis.relationships.size)
+        assertTrue(analysis.relationships.all { it.conflict })
+        assertFalse(analysis.mutationApplied)
+    }
+
+    @Test fun incomingExclusiveLinkConflictsWithDifferentLocalTarget() {
+        val localEdge = PortableRelationship("r1", "PLANNER", "PLANNER_PLAN", "p", "USES_PLACE",
+            "MAP", "MAP_PLACE", "a", true, PortableRelationshipStatus.VALID)
+        val incomingEdge = localEdge.copy(relationshipId = "r2", targetStableId = "b", exclusive = true)
+        val empty = partialSnapshot(emptyList())
+        val result = PortableMergeAnalyzer.analyze(empty.copy(relationships = listOf(localEdge)),
+            empty.copy(relationships = listOf(incomingEdge)))
+        assertTrue(result.relationships.single().conflict)
+        assertFalse(result.mutationApplied)
+    }
+
     @Test fun restoreGateRemainsDisabledWithoutTransactionAndRollbackEvidence() {
         val plan = PortableRestoreGate.assess(null)
         assertEquals(PortableDataStatus.UNSUPPORTED, plan.status)
