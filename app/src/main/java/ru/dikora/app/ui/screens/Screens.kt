@@ -2088,9 +2088,10 @@ fun ProfileScreen(
                 "Личные данные, настройки и резервные копии",
                 "images/community_hero.jpg"
             )
+            SectionHeading("Личный кабинет")
             FeatureRow("Мой профиль", "Имя, фото, интересы и видимость", Icons.Rounded.Person, onOpenCommunity)
 
-            SectionHeading("Настройки")
+            SectionHeading("Внешний вид")
             DikoraCard {
                 Row(
                     Modifier.fillMaxWidth()
@@ -2115,11 +2116,13 @@ fun ProfileScreen(
                     Switch(checked = darkTheme, onCheckedChange = null)
                 }
             }
+            SectionHeading("Конфиденциальность")
             FeatureRow("Центр управления", "Приватность и диагностика хранилищ", Icons.Rounded.Settings, onOpenControlCenter)
 
-            SectionHeading("Данные")
+            SectionHeading("Данные и офлайн")
             FeatureRow("Офлайн-центр", "Доступность модулей, данные и фотографии", Icons.Rounded.CloudOff, onOpenOfflineCenter)
             FeatureRow("Резервное копирование", "Создать или проверить архив", Icons.Rounded.CloudUpload, onOpenBackupCenter)
+            Text("Доступность функций без сети и состояние локальных данных можно проверить в офлайн-центре. Архив помогает сохранить копию данных.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             SectionHeading("О приложении")
             DikoraCard {
