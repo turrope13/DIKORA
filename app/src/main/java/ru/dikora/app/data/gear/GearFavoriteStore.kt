@@ -1,12 +1,13 @@
 package ru.dikora.app.data.gear
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 
 /** Sidecar favorites preserve the existing snapshot_v1 representation and every stable item ID. */
-class GearFavoriteStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class GearFavoriteStore internal constructor(private val preferences: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE))
 
     fun load(): Result<Set<String>> = synchronized(STORE_LOCK) {
         runCatching {
@@ -16,7 +17,7 @@ class GearFavoriteStore(context: Context) {
                 for (index in 0 until array.length()) {
                     val id = (array.opt(index) as? String)?.takeIf(String::isNotBlank)
                         ?: error("В избранном GEAR есть некорректный ID.")
-                    add(id)
+                    require(add(id)) { "В избранном повторяются ID." }
                 }
             }
         }
@@ -29,12 +30,9 @@ class GearFavoriteStore(context: Context) {
             val updated = if (favorite) current + itemId else current - itemId
             val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
             val saved = runCatching { preferences.edit().putString(KEY_FAVORITE_IDS, encoded).commit() }.getOrDefault(false)
-            if (saved) Result.success(updated)
-            else {
-                val observed = load().getOrNull()
-                if (observed == updated) Result.success(updated)
-                else Result.failure(IllegalStateException("Не удалось подтвердить сохранение избранного GEAR."))
-            }
+            val observed = load().getOrNull()
+            if (saved && observed == updated) Result.success(updated)
+            else Result.failure(IllegalStateException("Запись избранного на диск не подтверждена. Проверь данные перед повтором."))
         }
     }
 

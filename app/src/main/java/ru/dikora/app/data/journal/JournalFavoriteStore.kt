@@ -1,12 +1,13 @@
 package ru.dikora.app.data.journal
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 
 /** Local favorite IDs kept separately so JOURNAL Room schema and existing rows stay untouched. */
-class JournalFavoriteStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class JournalFavoriteStore internal constructor(private val preferences: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE))
 
     fun load(): Result<Set<String>> = synchronized(STORE_LOCK) {
         runCatching {
@@ -14,9 +15,9 @@ class JournalFavoriteStore(context: Context) {
             val array = JSONArray(raw)
             buildSet {
                 for (index in 0 until array.length()) {
-                    val id = array.optString(index).takeIf(String::isNotBlank)
+                    val id = (array.opt(index) as? String)?.takeIf(String::isNotBlank)
                         ?: error("В избранном JOURNAL есть некорректный ID.")
-                    add(id)
+                    require(add(id)) { "В избранном повторяются ID." }
                 }
             }
         }
@@ -29,8 +30,9 @@ class JournalFavoriteStore(context: Context) {
             val updated = if (favorite) current + outingId else current - outingId
             val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
             val saved = runCatching { preferences.edit().putString(KEY_FAVORITE_IDS, encoded).commit() }.getOrDefault(false)
-            if (saved) Result.success(updated)
-            else Result.failure(IllegalStateException("Не удалось сохранить избранное JOURNAL. Исходные данные не изменены."))
+            val observed = load().getOrNull()
+            if (saved && observed == updated) Result.success(updated)
+            else Result.failure(IllegalStateException("Запись избранного на диск не подтверждена. Проверь данные перед повтором."))
         }
     }
 

@@ -1,12 +1,13 @@
 package ru.dikora.app.data.planner
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 
 /** Local sidecar for user-curated plan IDs; the persisted plans_v1 document stays unchanged. */
-class PlannerFavoriteStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class PlannerFavoriteStore internal constructor(private val preferences: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE))
 
     fun load(): Result<Set<String>> = synchronized(STORE_LOCK) {
         runCatching {
@@ -29,12 +30,9 @@ class PlannerFavoriteStore(context: Context) {
             val updated = if (favorite) current + planId else current - planId
             val encoded = JSONArray().apply { updated.sorted().forEach { put(it) } }.toString()
             val committed = runCatching { preferences.edit().putString(KEY_PLAN_IDS, encoded).commit() }.getOrDefault(false)
-            if (committed) Result.success(updated)
-            else {
-                val observed = load().getOrNull()
-                if (observed == updated) Result.success(updated)
-                else Result.failure(IllegalStateException("Не удалось подтвердить сохранение избранного плана."))
-            }
+            val observed = load().getOrNull()
+            if (committed && observed == updated) Result.success(updated)
+            else Result.failure(IllegalStateException("Запись избранного на диск не подтверждена. Проверь данные перед повтором."))
         }
     }
 

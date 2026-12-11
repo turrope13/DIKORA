@@ -2,6 +2,7 @@ package ru.dikora.app.data.gear
 
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -22,8 +23,8 @@ sealed interface GearMaintenanceLoadResult {
 }
 
 /** Append-only local sidecar keyed by stable GEAR item IDs; existing GearSnapshot JSON is untouched. */
-class GearMaintenanceStore(context: Context) {
-    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class GearMaintenanceStore internal constructor(private val preferences: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE))
 
     fun load(): GearMaintenanceLoadResult = synchronized(STORE_LOCK) { loadUnsafe() }
 
@@ -43,12 +44,9 @@ class GearMaintenanceStore(context: Context) {
             val updated = listOf(entry) + existing
             val encoded = JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
             val committed = runCatching { preferences.edit().putString(KEY_EVENTS, encoded).commit() }.getOrDefault(false)
-            if (committed) Result.success(entry)
-            else {
-                val observed = (loadUnsafe() as? GearMaintenanceLoadResult.Success)?.entries.orEmpty()
-                if (observed.any { it.id == entry.id }) Result.success(entry)
-                else Result.failure(IllegalStateException("Не удалось подтвердить сохранение события обслуживания."))
-            }
+            val observed = (loadUnsafe() as? GearMaintenanceLoadResult.Success)?.entries
+            if (committed && observed == updated.sortedByDescending(GearMaintenanceEntry::performedAt)) Result.success(entry)
+            else Result.failure(IllegalStateException("Запись обслуживания на диск не подтверждена. Проверь историю перед повтором."))
         }
 
     }
