@@ -1,0 +1,3 @@
+# Cycle 142 — collection browse indexing and normalized search
+
+Index only identities referenced by the selected collection. Conflicting or malformed rows remain unresolved even if a later identical row appears. Count available/unopened/attention in one pass, retain original positions, normalize canonical Unicode and punctuation for search, and treat punctuation-only input as no matching rows (unfiltered counters remain unchanged). Two regression tests, including 1,000 unrelated catalogue rows. No device performance benchmark. No content changes, APK, new dependencies or paid service. CI pending.
