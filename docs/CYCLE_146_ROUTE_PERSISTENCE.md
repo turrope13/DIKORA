@@ -1,0 +1,3 @@
+# Cycle 146 — route persistence confirmation
+
+RouteStore requires successful synchronous commit and matching decoded readback for route writes, plan links and imports. Identical conditional updates and imports recommit instead of accepting possibly changed in-memory values after an earlier failed commit. Validates direct plan-link IDs; dangling nonblank references remain diagnosable. Four Robolectric tests with injectable preferences, including failed commits that already altered memory and false success without writes. This is not a process-death durability guarantee, nor a change to the live restore protocol. No network map provider, dependencies, APK or paid service. CI pending.

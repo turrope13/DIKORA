@@ -1,6 +1,7 @@
 package ru.dikora.app.data.map
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.withRestoreDocumentWrite
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,8 +23,10 @@ data class RouteIntegrityReport(val routes: Int, val incompleteRoutes: Int, val 
 
 data class PlanRouteSnapshot(val routes: List<SavedRoute>, val linkedRouteId: String?)
 
-class RouteStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
+class RouteStore internal constructor(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences("dikora_routes_v1", Context.MODE_PRIVATE)
+    )
 
     fun load(): Result<List<SavedRoute>> =
         ru.dikora.app.data.core.PerformanceMonitor.session.measure("Чтение маршрутов") {
@@ -50,7 +53,8 @@ class RouteStore(context: Context) {
                     val routes = read()
                     val current = routes.singleOrNull { it.id == route.id }
                     check(current == expected) { "Маршрут изменился или удалён. Сохрани изменения отдельно или открой актуальную версию." }
-                    if (current != route) write(routes.filterNot { it.id == route.id } + route)
+                    // Recommit even an identical value: a previous failed commit may have changed memory.
+                    write(if (current == route) routes else routes.filterNot { it.id == route.id } + route)
                 }
             }
         }
@@ -86,13 +90,13 @@ class RouteStore(context: Context) {
     }
 
     fun linkedRouteId(planId: String): Result<String?> = synchronized(lock) {
-        runCatching { prefs.getString("plan_route:" + planId, null) }
+        runCatching { readPlanLink(planId) }
     }
 
     fun loadForPlan(planId: String): Result<PlanRouteSnapshot> = synchronized(lock) {
         runCatching {
             require(planId.isNotBlank())
-            PlanRouteSnapshot(read(), prefs.getString("plan_route:" + planId, null))
+            PlanRouteSnapshot(read(), readPlanLink(planId))
         }
     }
 
@@ -115,7 +119,7 @@ class RouteStore(context: Context) {
                 val editor = prefs.edit()
                 if (routeId == null) editor.remove("plan_route:" + planId)
                 else editor.putString("plan_route:" + planId, routeId)
-                check(editor.commit()) { "Запись связи не подтверждена" }
+                check(editor.commit() && readPlanLink(planId) == routeId) { "Запись связи не подтверждена" }
             }
         }
     }
@@ -161,7 +165,7 @@ class RouteStore(context: Context) {
                 val routeId = links.get(planId) as String
                 require(routeId.isNotBlank())
                 if (routeId !in incomingIds && routeId !in local) dangling.add(planId)
-                val existing = prefs.getString("plan_route:" + planId, null)
+                val existing = readPlanLink(planId)
                 if (existing != null && existing != routeId) conflictingLinks.add(planId)
             }
             RouteImportPreview(
@@ -184,15 +188,24 @@ class RouteStore(context: Context) {
                     preview.conflictingPlanIds.isEmpty()) { "Импорт содержит конфликты" }
                 val links = stable.getJSONObject("planLinks")
                 require(links.keys().asSequence().all { it in existingPlanIds }) { "Экспедиция не найдена" }
-                if (preview.newRoutes == 0 && links.keys().asSequence().all { planId ->
-                        prefs.getString("plan_route:" + planId, null) == links.getString(planId)
-                    }) return@runCatching preview
+                // Retry identical imports as real commits, not in-memory no-op successes.
                 val ids = local.mapTo(hashSetOf()) { it.id }
-                val editor = prefs.edit().putString("routes", encodeLibrary(local + incoming.filter { it.id !in ids }))
+                val merged = local + incoming.filter { it.id !in ids }
+                val editor = prefs.edit().putString("routes", encodeLibrary(merged))
                 links.keys().forEach { planId -> editor.putString("plan_route:" + planId, links.get(planId) as String) }
-                check(editor.commit()) { "Запись импорта на диск не подтверждена" }
+                check(editor.commit() && read() == merged &&
+                    links.keys().asSequence().all { readPlanLink(it) == links.getString(it) }) {
+                    "Запись импорта не подтверждена. Проверь маршруты и связи перед повтором."
+                }
                 preview
             }
+        }
+    }
+
+    private fun readPlanLink(planId: String): String? {
+        require(planId.isNotBlank()) { "ID плана не указан" }
+        return prefs.getString("plan_route:" + planId, null)?.also {
+            require(it.isNotBlank()) { "ID связанного маршрута повреждён" }
         }
     }
 
@@ -254,7 +267,9 @@ class RouteStore(context: Context) {
     }
 
     private fun write(routes: List<SavedRoute>) {
-        check(prefs.edit().putString("routes",encodeLibrary(routes)).commit()) { "Запись маршрутов на диск не подтверждена" }
+        check(prefs.edit().putString("routes",encodeLibrary(routes)).commit() && read() == routes) {
+            "Запись маршрутов не подтверждена. Проверь данные перед повтором."
+        }
     }
 
     private companion object { val lock = Any() }
