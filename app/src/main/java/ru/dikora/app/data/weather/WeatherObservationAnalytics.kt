@@ -45,8 +45,9 @@ fun observationGroups(rows: List<WeatherObservation>, kind: ObservationScopeKind
         val id = when (kind) { ObservationScopeKind.PLACE -> row.mapPlaceId; ObservationScopeKind.OUTING -> row.outingId }
         id?.takeIf { it.isNotBlank() }?.let { it to row }
     }.groupBy({ it.first }, { it.second }).map { (id, members) ->
-        val name = members.sortedWith(compareByDescending<WeatherObservation> { it.observedAt }.thenBy { it.id })
-            .firstNotNullOfOrNull { it.locationName.trim().takeIf(String::isNotEmpty) }
+        val name = members.asSequence().filter { it.locationName.isNotBlank() }
+            .minWithOrNull(compareByDescending<WeatherObservation> { it.observedAt }.thenBy { it.id })
+            ?.locationName?.trim()
         val label = when (kind) {
             ObservationScopeKind.PLACE -> name ?: "Место без названия"
             ObservationScopeKind.OUTING -> "Выезд · ${name ?: "место не указано"}"
@@ -64,16 +65,56 @@ fun summarizeWeatherObservations(rows: List<WeatherObservation>, scope: Observat
         .map { it.id }.filter { it !in confirmedIds }.distinct().count()
     val selected = confirmed.filter { scope == null || it.matches(scope) }
     val metrics = ObservationMetric.entries.mapNotNull { metric ->
-        val samples = selected.mapNotNull { row -> metric.read(row)?.let { row.observedAt to it } }
-        if (samples.isEmpty()) return@mapNotNull null
-        val firstTime = samples.minOf { it.first }
-        val lastTime = samples.maxOf { it.first }
-        fun uniqueAt(time: Long): Double? = samples.filter { it.first == time }.map { it.second }.distinct().singleOrNull()
-        val latest = uniqueAt(lastTime)
-        val first = uniqueAt(firstTime)
-        val difference = if (scope != null && firstTime < lastTime && first != null && latest != null) latest - first else null
-        ObservationMetricSummary(metric, samples.size, samples.minOf { it.second }, samples.maxOf { it.second },
-            samples.map { it.second }.average(), latest, firstTime, lastTime, difference)
+        val accumulator = ObservationAccumulator()
+        for (row in selected) {
+            metric.read(row)?.let { accumulator.add(row.observedAt, it) }
+        }
+        accumulator.summary(metric, scope != null)
     }
     return WeatherObservationSummary(selected.size, metrics, excluded)
+}
+
+/** Constant auxiliary memory per metric; ambiguous simultaneous endpoints remain unknown. */
+private class ObservationAccumulator {
+    private var count = 0
+    private var sum = 0.0
+    private var minimum = Double.POSITIVE_INFINITY
+    private var maximum = Double.NEGATIVE_INFINITY
+    private var firstTime = Long.MAX_VALUE
+    private var lastTime = Long.MIN_VALUE
+    private var firstValue: Double? = null
+    private var lastValue: Double? = null
+    private var firstConflict = false
+    private var lastConflict = false
+
+    fun add(time: Long, value: Double) {
+        count++
+        sum += value
+        minimum = minOf(minimum, value)
+        maximum = maxOf(maximum, value)
+        if (firstValue == null || time < firstTime) {
+            firstTime = time
+            firstValue = value
+            firstConflict = false
+        } else if (time == firstTime && firstValue?.toBits() != value.toBits()) {
+            firstConflict = true
+        }
+        if (lastValue == null || time > lastTime) {
+            lastTime = time
+            lastValue = value
+            lastConflict = false
+        } else if (time == lastTime && lastValue?.toBits() != value.toBits()) {
+            lastConflict = true
+        }
+    }
+
+    fun summary(metric: ObservationMetric, scoped: Boolean): ObservationMetricSummary? {
+        if (count == 0) return null
+        val first = firstValue.takeUnless { firstConflict }
+        val latest = lastValue.takeUnless { lastConflict }
+        val difference = if (scoped && firstTime < lastTime && first != null && latest != null)
+            latest - first else null
+        return ObservationMetricSummary(metric, count, minimum, maximum, sum / count,
+            latest, firstTime, lastTime, difference)
+    }
 }

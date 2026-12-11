@@ -1,6 +1,7 @@
 package ru.dikora.app.data.knowledge
 
 import android.content.Context
+import android.content.SharedPreferences
 import ru.dikora.app.data.backup.LocalRestoreWriteBarrier
 import org.json.JSONArray
 import org.json.JSONException
@@ -38,8 +39,10 @@ class AssetKnowledgeCatalogProvider(context: Context) : KnowledgeCatalogProvider
     }
 }
 
-class SharedPreferencesKnowledgeCatalogStorage(context: Context) : KnowledgeCatalogStorage {
-    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class SharedPreferencesKnowledgeCatalogStorage internal constructor(private val preferences: SharedPreferences) : KnowledgeCatalogStorage {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    )
 
     // Cache one successfully parsed immutable catalogue, keyed by the exact stored document.
     // Always read the current preference first, including changes by other repository instances.
@@ -78,16 +81,13 @@ class SharedPreferencesKnowledgeCatalogStorage(context: Context) : KnowledgeCata
                 try {
                     validateCatalog(catalog)
                     val encoded = catalog.toJson().toString()
-                    if (preferences.edit().putString(CATALOG_KEY, encoded).commit()) {
-                        // Parse the persisted representation on the next read, rather than cache a caller's
-                        // potentially mutable collection or a pre-serialization representation.
-                        cachedDocument = null
-                        cachedCatalog = null
-                        return@synchronized KnowledgeWriteResult.Updated
-                    }
+                    // A failed commit may already have changed SharedPreferences' in-memory value.
+                    cachedDocument = null
+                    cachedCatalog = null
+                    val committed = preferences.edit().putString(CATALOG_KEY, encoded).commit()
                     val observed = load()
-                    if (observed is KnowledgeCatalogLoadResult.Success && observed.catalog == catalog) KnowledgeWriteResult.Updated
-                    else KnowledgeWriteResult.Failure("Не удалось подтвердить обновление каталога знаний.")
+                    if (committed && observed is KnowledgeCatalogLoadResult.Success && observed.catalog == catalog) KnowledgeWriteResult.Updated
+                    else KnowledgeWriteResult.Failure("Не удалось подтвердить обновление каталога знаний. Проверь данные перед повтором.")
                 } catch (error: Exception) {
                     KnowledgeWriteResult.Failure(error.message ?: "Не удалось сохранить каталог знаний.")
                 }
@@ -102,8 +102,10 @@ class SharedPreferencesKnowledgeCatalogStorage(context: Context) : KnowledgeCata
     }
 }
 
-class SharedPreferencesKnowledgePersonalStorage(context: Context) : KnowledgePersonalStorage {
-    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+class SharedPreferencesKnowledgePersonalStorage internal constructor(private val preferences: SharedPreferences) : KnowledgePersonalStorage {
+    constructor(context: Context) : this(
+        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+    )
 
     // The exact current persisted document is checked on every read, including external writes.
     private var cachedPersonalDocument: String? = null
@@ -155,10 +157,10 @@ class SharedPreferencesKnowledgePersonalStorage(context: Context) : KnowledgePer
                     val encoded = JSONArray().apply { updated.forEach { put(it.toJson()) } }.toString()
                     cachedPersonalDocument = null
                     cachedPersonalRecords = null
-                    if (preferences.edit().putString(PERSONAL_KEY, encoded).commit()) return@synchronized KnowledgeWriteResult.Updated
+                    val committed = preferences.edit().putString(PERSONAL_KEY, encoded).commit()
                     val observed = load()
-                    if (observed is KnowledgePersonalLoadResult.Success && observed.records == updated) KnowledgeWriteResult.Updated
-                    else KnowledgeWriteResult.Failure("Не удалось подтвердить сохранение личной библиотеки.")
+                    if (committed && observed is KnowledgePersonalLoadResult.Success && observed.records == updated) KnowledgeWriteResult.Updated
+                    else KnowledgeWriteResult.Failure("Не удалось подтвердить сохранение личной библиотеки. Проверь данные перед повтором.")
                 } catch (error: Exception) {
                     KnowledgeWriteResult.Failure(error.message ?: "Не удалось сохранить личные данные.")
                 }

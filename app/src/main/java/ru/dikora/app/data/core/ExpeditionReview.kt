@@ -30,7 +30,8 @@ fun reviewExpedition(input: ExpeditionReviewInput): ExpeditionReview = Expeditio
         else -> ReviewState.ACTION_NEEDED
     },
     ExpeditionArea.CHECKLIST to when {
-        input.checklistTotal <= 0 -> ReviewState.NOT_CONFIGURED
+        input.checklistTotal < 0 || input.checklistDone !in 0..input.checklistTotal -> ReviewState.UNKNOWN
+        input.checklistTotal == 0 -> ReviewState.NOT_CONFIGURED
         input.checklistDone == input.checklistTotal -> ReviewState.READY
         else -> ReviewState.ACTION_NEEDED
     },
@@ -66,5 +67,5 @@ fun reviewEquipmentReferences(
 /** Distinct selected IDs that do not resolve to exactly one available record. */
 fun unresolvedReferenceIds(selected: Collection<String>, available: Collection<String>): Set<String> {
     val counts = available.groupingBy { it }.eachCount()
-    return selected.filterTo(linkedSetOf()) { counts[it] != 1 }
+    return selected.filterTo(linkedSetOf()) { it.isBlank() || counts[it] != 1 }
 }

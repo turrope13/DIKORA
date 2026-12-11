@@ -168,17 +168,20 @@ class GlobalSearchCoordinator(
             }
         }
 
-        val placeGroups = places?.groupBy(PlaceEntry::id).orEmpty()
-        val placeById = placeGroups.mapNotNull { (id, rows) -> rows.singleOrNull()?.let { id to it } }.toMap()
-        if (places != null && placeById.size != places.size) {
-            warnings[GlobalSearchModule.MAP] = appendWarning(warnings[GlobalSearchModule.MAP], "Места с повторяющимися ID не включены в выдачу.")
+        fun <T> unique(module: GlobalSearchModule, rows: List<T>, id: (T) -> String): Map<String, T> {
+            val resolved = uniqueSearchRecords(rows, id) { activeContext.ensureActive() }
+            if (resolved.size != rows.size) {
+                val warning = "Записи с пустыми или повторяющимися ID не включены в выдачу."
+                if (warnings[module]?.contains(warning) != true)
+                    warnings[module] = appendWarning(warnings[module], warning)
+            }
+            return resolved
         }
+        val placeById = unique(GlobalSearchModule.MAP, places.orEmpty(), PlaceEntry::id)
         val linksByOuting = placeLinks?.links.orEmpty().groupBy { it.outingId }
-        val outingById = journal?.outings.orEmpty().groupBy(OutingEntity::id)
-            .mapNotNull { (id, rows) -> rows.singleOrNull()?.let { id to it } }.toMap()
-        val uniquePlanById = planner?.plans.orEmpty().groupBy(PlannerPlan::id)
-            .mapNotNull { (id, plans) -> plans.singleOrNull()?.let { id to it } }.toMap()
-        val plansByOuting = planner?.plans.orEmpty().flatMap { plan -> plan.linkedOutingIds.map { it to plan } }
+        val outingById = unique(GlobalSearchModule.JOURNAL, journal?.outings.orEmpty(), OutingEntity::id)
+        val uniquePlanById = unique(GlobalSearchModule.PLANNER, planner?.plans.orEmpty(), PlannerPlan::id)
+        val plansByOuting = uniquePlanById.values.flatMap { plan -> plan.linkedOutingIds.map { it to plan } }
             .groupBy({ it.first }, { it.second })
         val uniquePlanByOuting = plansByOuting.mapNotNull { (outingId, plans) ->
             plans.distinctBy(PlannerPlan::id).singleOrNull()?.let { outingId to it }
@@ -186,15 +189,14 @@ class GlobalSearchCoordinator(
         val plansByTripTarget = tripLinks.groupBy { it.type to it.targetId }
         fun explicitPlanFor(type: PlannerTripLinkType, targetId: String): PlannerPlan? =
             plansByTripTarget[type to targetId]?.distinctBy { it.planId }?.singleOrNull()?.planId?.let(uniquePlanById::get)
-        val kitsById = gear?.snapshot?.kits.orEmpty().groupBy(GearKit::id)
-            .mapNotNull { (id, kits) -> kits.singleOrNull()?.let { id to it } }.toMap()
-        val plansByKit = planner?.plans.orEmpty().flatMap { plan -> plan.gearKitIds.map { it to plan } }
+        val kitsById = unique(GlobalSearchModule.GEAR, gear?.snapshot?.kits.orEmpty(), GearKit::id)
+        val plansByKit = uniquePlanById.values.flatMap { plan -> plan.gearKitIds.map { it to plan } }
             .groupBy({ it.first }, { it.second })
         val uniquePlanByKit = plansByKit.mapNotNull { (kitId, plans) ->
             plans.distinctBy(PlannerPlan::id).singleOrNull()?.let { kitId to it }
         }.toMap()
         val plansByGearItem = linkedMapOf<String, MutableSet<String>>()
-        planner?.plans.orEmpty().forEach { plan ->
+        uniquePlanById.values.forEach { plan ->
             plan.gearKitIds.distinct().forEach { kitId ->
                 kitsById[kitId]?.itemIds?.distinct()?.forEach { itemId ->
                     plansByGearItem.getOrPut(itemId) { linkedSetOf() } += plan.id
@@ -226,7 +228,7 @@ class GlobalSearchCoordinator(
                 }
                 return linkedPlaceIds[key]
             }
-            data.outings.forEach { outing ->
+            outingById.values.forEach { outing ->
                 val linkedPlaceId = linkedPlaceIdFor(outing)
                 val linkedPlace = linkedPlaceId?.let(placeById::get)
                 val linkedPlan = uniquePlanByOuting[outing.id]
@@ -238,10 +240,11 @@ class GlobalSearchCoordinator(
                     normalized, GlobalSearchModule.JOURNAL, GlobalSearchTarget.JOURNAL_OUTING, outing.id,
                     outing.title, listOfNotNull(outing.kind.label, outing.status.label, outing.place, linkedPlace?.name, outing.note, outing.finalComment).joinToString(" · "),
                     outing.kind.label, outing.status.label, outing.startedAt, favorites?.contains(outing.id), fields,
-                    fieldModePlanId = linkedPlan?.id, fieldModeOutingId = outing.id, fieldModePlaceId = linkedPlace?.id
+                    fieldModePlanId = linkedPlan?.id, fieldModeOutingId = outing.id, fieldModePlaceId = linkedPlace?.id,
+                    rowId = "outing:${outing.id}"
                 ))
             }
-            data.events.forEach { event ->
+            unique(GlobalSearchModule.JOURNAL, data.events, JournalEventEntity::id).values.forEach { event ->
                 val outing = outingById[event.outingId] ?: return@forEach
                 val linkedPlaceId = linkedPlaceIdFor(outing)
                 val linkedPlace = linkedPlaceId?.let(placeById::get)
@@ -276,8 +279,8 @@ class GlobalSearchCoordinator(
         }
 
         gear?.let { data ->
-            val uniqueItems = data.snapshot.items.groupBy { it.id }.mapNotNull { (id, items) -> items.singleOrNull()?.let { id to it } }.toMap()
-            data.snapshot.items.forEach { item ->
+            val uniqueItems = unique(GlobalSearchModule.GEAR, data.snapshot.items) { it.id }
+            uniqueItems.values.forEach { item ->
                 add(GlobalSearchModule.GEAR, result(
                     normalized, GlobalSearchModule.GEAR, GlobalSearchTarget.GEAR_ITEM, item.id,
                     item.name, listOf(item.category.label, item.brand, item.model, item.description).filterNotNull().filter(String::isNotBlank).joinToString(" · "),
@@ -286,7 +289,7 @@ class GlobalSearchCoordinator(
                     fieldModePlanId = uniquePlanByGearItem[item.id]?.id
                 ))
             }
-            data.snapshot.kits.forEach { kit ->
+            kitsById.values.forEach { kit ->
                 val memberNames = kit.itemIds.mapNotNull { uniqueItems[it]?.name }
                 add(GlobalSearchModule.GEAR, result(
                     normalized, GlobalSearchModule.GEAR, GlobalSearchTarget.GEAR_KIT, kit.id,
@@ -302,7 +305,7 @@ class GlobalSearchCoordinator(
         }
 
         planner?.let { data ->
-            data.plans.forEach { plan ->
+            uniquePlanById.values.forEach { plan ->
                 val linkedPlace = plan.placeId?.let(placeById::get)
                 add(GlobalSearchModule.PLANNER, result(
                     normalized, GlobalSearchModule.PLANNER, GlobalSearchTarget.PLANNER_PLAN, plan.id,
@@ -315,7 +318,7 @@ class GlobalSearchCoordinator(
         }
 
         knowledge?.let { data ->
-            data.entries.forEach { entry ->
+            unique(GlobalSearchModule.KNOWLEDGE, data.entries) { it.article.id }.values.forEach { entry ->
                 activeContext.ensureActive()
                 val article = entry.article
                 if (article.isArchived || article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN) return@forEach
@@ -330,7 +333,7 @@ class GlobalSearchCoordinator(
         }
 
         weather?.let { data ->
-            data.observations.forEach { observation ->
+            unique(GlobalSearchModule.WEATHER, data.observations, WeatherObservation::id).values.forEach { observation ->
                 val linkedOuting = observation.outingId?.let(outingById::get)
                 val linkedPlace = observation.mapPlaceId?.let(placeById::get)
                 val linkedPlan = observation.outingId?.let(uniquePlanByOuting::get)
@@ -347,7 +350,7 @@ class GlobalSearchCoordinator(
         }
 
         safety?.let { data ->
-            data.plans.forEach { plan ->
+            unique(GlobalSearchModule.SAFETY, data.plans) { it.id }.values.forEach { plan ->
                 add(GlobalSearchModule.SAFETY, result(
                     normalized, GlobalSearchModule.SAFETY, GlobalSearchTarget.SAFETY_PLAN, plan.id,
                     plan.title, listOf(plan.type.label, plan.status.label, plan.returnAt?.let(::formatDate)).filterNotNull().joinToString(" · "),
@@ -362,7 +365,10 @@ class GlobalSearchCoordinator(
             val profile = data.snapshot.profile
             val hasUserProfileData = profile.displayName != DEFAULT_PROFILE_NAME || profile.bio.isNotBlank() ||
                 profile.region.isNotBlank() || profile.interests.isNotEmpty()
-            if (hasUserProfileData) {
+            if (hasUserProfileData && profile.id.isBlank()) {
+                warnings[GlobalSearchModule.COMMUNITY] = appendWarning(warnings[GlobalSearchModule.COMMUNITY], "Профиль с пустым ID не включён в выдачу.")
+            }
+            if (hasUserProfileData && profile.id.isNotBlank()) {
                 add(GlobalSearchModule.COMMUNITY, result(
                     normalized, GlobalSearchModule.COMMUNITY, GlobalSearchTarget.COMMUNITY_PROFILE, profile.id,
                     profile.displayName.ifBlank { "Локальный профиль" }, "Локальный профиль · только на устройстве",
@@ -370,7 +376,7 @@ class GlobalSearchCoordinator(
                     listOf(profile.displayName, profile.bio, profile.region) + profile.interests.map { it.label }
                 ))
             }
-            data.snapshot.drafts.filter { it.status != CommunityDraftStatus.PUBLISHED }.forEach { draft ->
+            unique(GlobalSearchModule.COMMUNITY, data.snapshot.drafts) { it.id }.values.filter { it.status != CommunityDraftStatus.PUBLISHED }.forEach { draft ->
                 val linkedOuting = draft.outingId?.let(outingById::get)
                 val linkedPlace = draft.mapPlaceId?.let(placeById::get)
                 val linkedPlan = draft.outingId?.let(uniquePlanByOuting::get)

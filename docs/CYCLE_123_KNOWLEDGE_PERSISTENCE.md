@@ -1,0 +1,3 @@
+# Cycle 123 — Knowledge persistence confirmation
+
+Both catalog and personal storage now require a successful synchronous commit plus matching decoded readback. A failed commit can update process memory, so matching memory alone cannot confirm success. Invalidate caches before write and rebuild from observed documents. Four regression tests use injected preferences to simulate failed commits with matching memory and successful commits without readback. No schema migration, data deletion, APK, new dependencies or paid service. CI pending. Readback is a consistency check, not independent evidence of crash durability.
