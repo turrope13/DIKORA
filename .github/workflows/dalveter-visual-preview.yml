@@ -7,12 +7,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: dalveter-visual-preview
+  group: dalveter-visual-preview-v2
   cancel-in-progress: false
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -53,27 +53,57 @@ jobs:
           p.write_text(s.replace(old, 'abiFilters += listOf("x86_64")'))
           PY
           ./gradlew --no-daemon :app:assembleDebug
-      - name: Enable KVM and create clean emulator
+      - name: Install emulator and system image
+        timeout-minutes: 12
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64' </dev/null
-          export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm
-          echo no | avdmanager create avd --force --name dalveter-preview --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
-          emulator -avd dalveter-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/dalveter-emulator.log 2>&1 &
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
-          adb shell input keyevent 82
-          adb shell wm size 1080x2400
-          adb shell wm density 440
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb install app/build/outputs/apk/debug/app-debug.apk
+          test -x "$ANDROID_HOME/emulator/emulator"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/emulator/emulator" -version
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Create and boot clean emulator
+        timeout-minutes: 16
+        run: |
+          set -euxo pipefail
+          mkdir -p screenshots
+          if [ -e /dev/kvm ]; then
+            sudo chmod a+rw /dev/kvm
+          fi
+          accel=off
+          if [ -r /dev/kvm ] && [ -w /dev/kvm ] && emulator -accel-check; then
+            accel=on
+          fi
+          printf 'Acceleration: %s\n' "$accel" | tee screenshots/boot-status.txt
+          avdmanager list device
+          printf 'no\n' | avdmanager create avd --force --name dalveter-preview --package 'system-images;android-35;google_apis;x86_64'
+          nohup emulator -avd dalveter-preview -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel "$accel" -memory 2048 -cores 2 > /tmp/dalveter-emulator.log 2>&1 < /dev/null &
+          emulator_pid=$!
+          adb start-server
+          deadline=$((SECONDS + 720))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "Emulator exited before boot" | tee -a screenshots/boot-status.txt
+              tail -100 /tmp/dalveter-emulator.log
+              exit 1
+            fi
+            if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              echo "Android boot completed" | tee -a screenshots/boot-status.txt
+              break
+            fi
+            sleep 5
+          done
+          test "$(timeout 10 adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          timeout 20 adb shell input keyevent 82
+          timeout 20 adb shell wm size 1080x2400
+          timeout 20 adb shell wm density 440
+          timeout 20 adb shell settings put global window_animation_scale 0
+          timeout 20 adb shell settings put global transition_animation_scale 0
+          timeout 20 adb shell settings put global animator_duration_scale 0
+          timeout 180 adb install app/build/outputs/apk/debug/app-debug.apk
       - name: Capture actual screens
+        timeout-minutes: 12
         run: |
           mkdir -p screenshots
           adb shell am start -n ru.dikora.app/.MainActivity
@@ -150,10 +180,13 @@ jobs:
           PY
       - name: Collect diagnostics
         if: always()
+        timeout-minutes: 2
         run: |
           mkdir -p screenshots
-          adb logcat -d -t 1500 > screenshots/logcat.txt || true
+          timeout 20 adb devices -l > screenshots/adb-devices.txt 2>&1 || true
+          timeout 30 adb logcat -d -t 1500 > screenshots/logcat.txt 2>&1 || true
           cp /tmp/dalveter-emulator.log screenshots/emulator.log || true
+          if [ -f screenshots/emulator.log ]; then tail -100 screenshots/emulator.log; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
