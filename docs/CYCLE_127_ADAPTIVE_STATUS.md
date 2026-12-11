@@ -1,0 +1,3 @@
+# Cycle 127 — integration and adaptive status panels
+
+Merged #119 after green CI 48735176045; main eadd0a3944e063bb0070e7acc22d618480750530 exactly matches tested tree 7c23585b87d37c1977d4bbe8a640409a3acd70b2. Logs: 1049 tests, 1048 passed, 0 failed, 1 skipped; lint 51 issues, 0 errors/fatal, 41 warnings (remaining issues other severities). 513 tracked blobs, 200 main Kotlin sources, 155 test Kotlin sources. Status panels now use actual constrained content width and system font scale to stack the decorative icon above full-width text where needed. Existing live-region semantics and text labels retained. Two layout-policy tests. No new dependencies, APK or paid service. UI needs physical-device checks; issue #9 and release signing remain open.

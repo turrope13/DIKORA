@@ -40,17 +40,31 @@ fun DikoraStatusPanel(title: String, subtitle: String, tone: DikoraStatusTone, m
         DikoraStatusTone.NEUTRAL -> "Информация"
         DikoraStatusTone.ERROR -> "Ошибка"
     }
-    val largeText = preferStackedDikoraContent(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, LocalDensity.current.fontScale)
+    val fontScale = LocalDensity.current.fontScale
     val statusModifier = if (tone == DikoraStatusTone.ERROR || tone == DikoraStatusTone.ATTENTION)
         modifier.semantics { liveRegion = LiveRegionMode.Polite } else modifier
     Surface(modifier = statusModifier.fillMaxWidth(), shape = DikoraTokens.cardRadius, color = background, contentColor = foreground) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(if (largeText) 28.dp else 24.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text(statusLabel, style = MaterialTheme.typography.labelMedium)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(14.dp)) {
+            if (preferStackedStatusPanel(maxWidth.value, fontScale)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                    StatusPanelText(title, statusLabel, subtitle, Modifier.fillMaxWidth())
+                }
+            } else {
+                Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                    StatusPanelText(title, statusLabel, subtitle, Modifier.weight(1f))
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun StatusPanelText(title: String, statusLabel: String, subtitle: String, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(statusLabel, style = MaterialTheme.typography.labelMedium)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium)
     }
 }
