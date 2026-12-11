@@ -89,6 +89,22 @@ class WeatherDataIntegrityTest {
         assertTrue((repository.load() as WeatherLoadResult.Success).observations.isEmpty())
     }
 
+    @Test fun renamedMapPlaceWithoutCoordinatesInvalidatesOnlyItsOwnForecast() {
+        repository.saveMapPlace("Старое название", "named", null, null)
+        repository.saveMapPlace("Привязанное место", "coordinates", 60.0, 30.0)
+        val named = requireNotNull(repository.locationForMapPlace("named"))
+        val coordinates = requireNotNull(repository.locationForMapPlace("coordinates"))
+        val forecast = WeatherForecast(named.id, 1000, 3000, "test", "test")
+        val unrelatedForecast = forecast.copy(locationId = coordinates.id)
+        assertTrue(repository.saveForecast(forecast) is WeatherWriteResult.Updated)
+        assertTrue(repository.saveForecast(unrelatedForecast) is WeatherWriteResult.Updated)
+
+        assertTrue(repository.saveMapPlace("Новое название", "named", null, null) is WeatherWriteResult.Updated)
+        assertEquals(named.id, repository.locationForMapPlace("named")?.id)
+        assertNull(repository.cachedForecast(named.id))
+        assertEquals(unrelatedForecast, repository.cachedForecast(coordinates.id))
+    }
+
     @Test fun delayedForecastCannotOverwriteNewerCacheOrChangedLocation() = runBlocking {
         assertTrue(repository.saveMapPlace("Test", "place", 60.0, 30.0) is WeatherWriteResult.Updated)
         val location = requireNotNull(repository.locationForMapPlace("place"))

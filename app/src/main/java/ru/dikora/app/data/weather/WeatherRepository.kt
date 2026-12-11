@@ -22,7 +22,11 @@ class WeatherRepository(
                 name = name.trim(), latitude = latitude, longitude = longitude,
                 lastUsedAt = maxOf(System.currentTimeMillis(), (existing?.lastUsedAt ?: 0L) + 1L)
             )
-            val forecasts = if (existing != null && (existing.latitude != latitude || existing.longitude != longitude)) snapshot.forecasts.filterNot { it.locationId == existing.id } else snapshot.forecasts
+            val forecasts = if (existing != null && !sameForecastLocation(existing, row)) {
+                snapshot.forecasts.filterNot { it.locationId == existing.id }
+            } else {
+                snapshot.forecasts
+            }
             snapshot.copy(locations = (listOf(row) + snapshot.locations.filterNot { it.id == row.id }).sortedByDescending(WeatherLocation::lastUsedAt), forecasts = forecasts)
         }
     }
