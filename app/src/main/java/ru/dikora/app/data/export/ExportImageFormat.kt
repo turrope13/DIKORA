@@ -156,7 +156,7 @@ object ExportImageVerifier {
         requireImageDecoderApi()
         when (format) {
             ExportImageFormat.GIF -> throw UnsupportedExportImageException("GIF-анимация не поддерживается: проверка только первого кадра недостаточна.")
-            ExportImageFormat.TIFF -> throw UnsupportedExportImageException("TIFF не поддерживается системным валидатором DIKORA.")
+            ExportImageFormat.TIFF -> throw UnsupportedExportImageException("TIFF не поддерживается системным валидатором DALVETER.")
             ExportImageFormat.AVIF -> if (Build.VERSION.SDK_INT < 31) {
                 throw UnsupportedExportImageException("AVIF требует Android 12 (API 31) или новее и доступного системного декодера.")
             }

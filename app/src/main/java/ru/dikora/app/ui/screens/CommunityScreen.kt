@@ -343,7 +343,7 @@ fun CommunityScreen(
     }
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            DikoraModuleHeader("DIKORA COMMUNITY", "Локальная подготовка · сетевые функции не подключены", androidx.compose.material.icons.Icons.Rounded.Person, onBack)
+            DikoraModuleHeader("DALVETER COMMUNITY", "Локальная подготовка · сетевые функции не подключены", androidx.compose.material.icons.Icons.Rounded.Person, onBack)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutterCompact), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CommunitySection.entries.forEach { item ->
                     FilterChip(selected = section == item, onClick = {
@@ -637,7 +637,7 @@ private fun CommunityProfileCard(
                 if (profile.avatarFileName != null) CommunityPhotoThumbnail(profile.avatarFileName, Modifier.size(64.dp), "Локальное фото профиля")
                 else Surface(Modifier.size(64.dp), shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary) } }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text("Гостевой профиль DIKORA", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Гостевой профиль DALVETER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Без регистрации · не сетевой аккаунт", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("Создан ${formatCommunityDate(profile.createdAt)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

@@ -300,7 +300,7 @@ fun SafetyScreen(
     if (showReminderExplanation) AlertDialog(
         onDismissRequest = { showReminderExplanation = false },
         title = { Text("Локальные напоминания") },
-        text = { Text("DIKORA использует неточные локальные напоминания о времени возвращения. На Android 13 и новее требуется разрешение на уведомления. Без него, при ограничениях энергосбережения, перезапуске или настройках устройства доставка может задержаться или не состояться. Точное время и постоянный GPS не используются.") },
+        text = { Text("DALVETER использует неточные локальные напоминания о времени возвращения. На Android 13 и новее требуется разрешение на уведомления. Без него, при ограничениях энергосбережения, перезапуске или настройках устройства доставка может задержаться или не состояться. Точное время и постоянный GPS не используются.") },
         confirmButton = { TextButton(onClick = {
             showReminderExplanation = false
             if (android.os.Build.VERSION.SDK_INT >= 33 && !reminderScheduler.runtimeNotificationPermissionGranted()) {
@@ -448,7 +448,7 @@ private fun ColumnScope.ContactsSection(contacts: List<SafetyContact>, busy: Boo
                 }
             }
         }
-        Text("Вызов не выполняется автоматически. DIKORA не отправляет SMS и не передаёт координаты.", modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Вызов не выполняется автоматически. DALVETER не отправляет SMS и не передаёт координаты.", modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     deleteTarget?.let { contact -> AlertDialog(onDismissRequest = { deleteTarget = null }, title = { Text("Удалить контакт?") }, text = { Text(contact.name) }, confirmButton = { TextButton(onClick = { onDelete(contact); deleteTarget = null }) { Text("Удалить") } }, dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }) }
 }

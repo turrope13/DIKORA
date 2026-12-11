@@ -191,7 +191,7 @@ internal fun BackupCenterSection() {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Перенос данных и резервная копия", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Экспорт доступен при успешном чтении источников. Текущий контракт явно помечает архив PARTIAL: snapshot создаётся без единой межхранилищной транзакции; встроенный каталог KNOWLEDGE и внешний прогноз погоды не упаковываются как пользовательские медиа.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Приватность: архив может содержать координаты, контакты SAFETY, личные заметки, фотографии, черновики COMMUNITY и историю INTELLIGENCE. Выбранный SAF-провайдер может быть облачным. DIKORA ничего не загружает автоматически.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Приватность: архив может содержать координаты, контакты SAFETY, личные заметки, фотографии, черновики COMMUNITY и историю INTELLIGENCE. Выбранный SAF-провайдер может быть облачным. DALVETER ничего не загружает автоматически.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Безопасное восстановление: доступно объединение новых записей (MERGE) или полное замещение (FULL_REPLACE). Перед изменением локальных данных автоматически создаётся страховочная копия для гарантированного отката.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(enabled = !busy, onClick = {
@@ -324,7 +324,7 @@ internal fun BackupCenterSection() {
                     showPreview = false
                     busy = true
                     val timestamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())
-                    saveLauncher.launch("DIKORA-$timestamp.dikora-backup")
+                    saveLauncher.launch("DALVETER-$timestamp.dikora-backup")
                 }) { Text("Выбрать место") }
             },
             dismissButton = { TextButton(onClick = { showPreview = false; plan = null }) { Text("Отмена") } }

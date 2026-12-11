@@ -435,7 +435,7 @@ fun AiAssistantScreen(
                                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                                             Spacer(Modifier.width(8.dp))
                                             Text(
-                                                if (streamingOutput.isNullOrBlank()) "DIKORA AI · Локальный анализ…" else "DIKORA AI · Генерация ответа",
+                                                if (streamingOutput.isNullOrBlank()) "DALVETER AI · Локальный анализ…" else "DALVETER AI · Генерация ответа",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -492,7 +492,7 @@ fun AiAssistantScreen(
     if (showAiSettings) AiProviderSettingsDialog(current?.preferences, onDismiss = { showAiSettings = false }) { changed ->
         runWrite({ repository.updatePreferences { changed } })
     }
-    if (showInsights) AlertDialog(onDismissRequest = { showInsights = false }, title = { Text("Аналитика DIKORA") },
+    if (showInsights) AlertDialog(onDismissRequest = { showInsights = false }, title = { Text("Аналитика DALVETER") },
         text = { Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Обновляются при открытии или по кнопке. Расчёт: ${insightUpdatedAt?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) } ?: "не выполнялся"}. Это локальный снимок, который может устареть; проверь исходные записи. Основаны на разрешённых модулях; малую выборку отмечаю отдельно. Выводы отдельно не кэшируются.", style = MaterialTheme.typography.bodySmall)
             Text("Метки различают факты о сохранённых записях, пользовательские наблюдения, вычисленные метрики, проверки ссылок и осторожные рекомендации. Они не подтверждают события независимо; неполный или недоступный источник не считается нулём.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -920,7 +920,7 @@ private fun AiProviderSettingsDialog(
                 Spacer(Modifier.height(12.dp))
                 Text("☁️ Облачные модели (BYOK · Опционально)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    "Используется прямой защищённый протокол HTTPS к OpenRouter (Llama 3.2 3B Free). DIKORA не имеет собственных серверов; ключ сохраняется на устройстве через Android Keystore.",
+                    "Используется прямой защищённый протокол HTTPS к OpenRouter (Llama 3.2 3B Free). DALVETER не имеет собственных серверов; ключ сохраняется на устройстве через Android Keystore.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -991,9 +991,9 @@ private fun AiMessageCard(
         Column(Modifier.padding(12.dp)) {
             val headerTitle = when {
                 user -> "Ты"
-                message.evidenceSummary.contains("Qwen", ignoreCase = true) -> "DIKORA AI · Qwen2.5 (On-Device)"
-                message.evidenceSummary.contains("Wikipedia", ignoreCase = true) || message.text.contains("wikipedia", ignoreCase = true) -> "DIKORA AI · Интернет-поиск (Wikipedia)"
-                else -> "DIKORA AI · Локальный эксперт Core 3.0"
+                message.evidenceSummary.contains("Qwen", ignoreCase = true) -> "DALVETER AI · Qwen2.5 (On-Device)"
+                message.evidenceSummary.contains("Wikipedia", ignoreCase = true) || message.text.contains("wikipedia", ignoreCase = true) -> "DALVETER AI · Интернет-поиск (Wikipedia)"
+                else -> "DALVETER AI · Локальный эксперт Core 3.0"
             }
             Text(headerTitle, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Text(if (user) AnnotatedString(message.text) else remember(message.text) { formatAssistantText(message.text) }, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium)

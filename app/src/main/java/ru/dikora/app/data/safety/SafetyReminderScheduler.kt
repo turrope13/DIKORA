@@ -117,7 +117,7 @@ class SafetyReminderScheduler(private val context: Context) {
 
 enum class SafetyReminderState(val label: String) {
     SCHEDULED_INEXACTLY("Напоминания запланированы; доставка зависит от Android и настроек устройства."),
-    PERMISSION_REQUIRED("Разреши уведомления DIKORA в Android; проверь разрешение и настройки канала."),
+    PERMISSION_REQUIRED("Разреши уведомления DALVETER в Android; проверь разрешение и настройки канала."),
     NO_ACTIVE_DEADLINE("Для этого плана нет активного времени возвращения."),
     SYSTEM_UNAVAILABLE("Android не подтвердил планирование напоминания.")
 }
@@ -156,8 +156,8 @@ class SafetyReminderReceiver : BroadcastReceiver() {
                 val notification = NotificationCompat.Builder(context, SafetyReminderScheduler.CHANNEL_ID)
                     .setSmallIcon(android.R.drawable.ic_dialog_info)
                     .setContentTitle(title)
-                    .setContentText("Открой DIKORA SAFETY и проверь план поездки.")
-                    .setStyle(NotificationCompat.BigTextStyle().bigText("Открой DIKORA SAFETY, свяжись с доверенным лицом при необходимости и обнови состояние плана."))
+                    .setContentText("Открой DALVETER SAFETY и проверь план поездки.")
+                    .setStyle(NotificationCompat.BigTextStyle().bigText("Открой DALVETER SAFETY, свяжись с доверенным лицом при необходимости и обнови состояние плана."))
                     .setContentIntent(content)
                     .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                     .setAutoCancel(true)

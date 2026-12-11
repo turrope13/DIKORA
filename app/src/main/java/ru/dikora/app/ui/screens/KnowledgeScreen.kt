@@ -2016,7 +2016,7 @@ private fun KnowledgeReader(
 
         Card(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), shape = DikoraTokens.cardRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.fillMaxWidth().padding(13.dp)) {
-                Text("ПЕРЕХОДЫ DIKORA", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("ПЕРЕХОДЫ DALVETER", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 Text("Это тематические переходы к модулям, а не сохранённые связи пользовательских данных.", modifier = Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (article.category == KnowledgeCategory.GEAR) {
                     TextButton(onClick = onOpenGear, enabled = !navigationBusy, modifier = Modifier.fillMaxWidth()) { Text("Открыть снаряжение") }

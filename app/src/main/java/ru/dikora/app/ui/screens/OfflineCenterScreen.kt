@@ -312,7 +312,7 @@ internal fun OfflineCenterScreen(
                 }
             }
             data.localInsight?.let { insight ->
-                item { OfflineSectionTitle("Последний сохранённый вывод", "DIKORA INTELLIGENCE · источники и пояснение берутся из локальной истории") }
+                item { OfflineSectionTitle("Последний сохранённый вывод", "DALVETER INTELLIGENCE · источники и пояснение берутся из локальной истории") }
                 item {
                     OfflineInsightCard(insight, data.insightEvidence, data.insightSources) { onOpenModule(ControlCenterModule.INTELLIGENCE, null) }
                 }

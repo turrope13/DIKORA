@@ -601,7 +601,7 @@ class AiLocalEngine(
         return AiAnswer(
             text = text,
             sources = citations.distinctBy { it.id }.take(10),
-            evidenceSummary = "Локальные правила DIKORA. Использованы ${if (gearAllowed) "данные GEAR и " else ""}проверенные карточки справочника KNOWLEDGE.",
+            evidenceSummary = "Локальные правила DALVETER. Использованы ${if (gearAllowed) "данные GEAR и " else ""}проверенные карточки справочника KNOWLEDGE.",
             nextActions = actions,
             mode = mode,
             insufficientData = !gearAllowed,

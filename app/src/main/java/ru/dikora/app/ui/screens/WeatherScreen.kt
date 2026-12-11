@@ -461,7 +461,7 @@ fun WeatherScreen(
                         }
                     }
                     val focusedRow = visible.singleOrNull { it.id == focusedObservationId }
-                    focusedRow?.let { Text("Открыто из DIKORA AI · ${formatWeatherTime(it.observedAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+                    focusedRow?.let { Text("Открыто из DALVETER AI · ${formatWeatherTime(it.observedAt)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
                     visible.sortedBy { if (it.id == focusedObservationId) 0 else 1 }.forEach { row ->
                         WeatherObservationCard(row, onEdit = { openObservationEditor(row) }, onDelete = { deleteTarget = row }, onFavorite = {
                             applyWrite(repository.setObservationFavorite(row.id, !row.isFavorite), { snapshot = it })

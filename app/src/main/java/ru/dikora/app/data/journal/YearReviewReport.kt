@@ -2,7 +2,7 @@ package ru.dikora.app.data.journal
 
 /** Aggregate-only report; deliberately excludes titles, coordinates, notes and identifiers. */
 fun formatYearReviewReport(review: YearReview, catchDataAvailable: Boolean): String = buildString {
-    appendLine("DIKORA — годовой отчёт")
+    appendLine("DALVETER — годовой отчёт")
     appendLine("Год: ${review.year}")
     appendLine("Всего выездов: ${review.statistics.totalOutings}")
     appendLine("Завершено: ${review.statistics.completedOutings}")

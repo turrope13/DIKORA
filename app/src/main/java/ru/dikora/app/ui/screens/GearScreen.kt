@@ -209,7 +209,7 @@ fun GearScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                loadError = error.message ?: "Не удалось открыть DIKORA GEAR."
+                loadError = error.message ?: "Не удалось открыть DALVETER GEAR."
             } finally {
                 loading = false
             }

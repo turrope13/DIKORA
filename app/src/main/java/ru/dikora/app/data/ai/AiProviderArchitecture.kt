@@ -798,7 +798,7 @@ object QwenTokenizer {
 
             append(IM_START_TAG).append("user\n")
             if (knowledgeContext.isNotBlank()) {
-                append("Контекст базы знаний DIKORA:\n")
+                append("Контекст базы знаний DALVETER:\n")
                 append(escapeChatText(knowledgeContext)).append("\n\n")
             }
             append("Вопрос:\n").append(escapeChatText(userPrompt)).append("\n")
@@ -819,7 +819,7 @@ object QwenTokenizer {
             append(IM_START_TAG).append("system\n")
             append(escapeChatText(systemPrompt))
             if (knowledgeContext.isNotBlank()) {
-                append("\n\nКонтекст базы знаний DIKORA:\n").append(escapeChatText(knowledgeContext))
+                append("\n\nКонтекст базы знаний DALVETER:\n").append(escapeChatText(knowledgeContext))
             }
             append("\n").append(IM_END_TAG).append("\n")
 
@@ -1229,7 +1229,7 @@ class CloudAiProvider(
         isConsentGranted: Boolean
     ): Result<String> = withContext(Dispatchers.IO) {
         if (!modelName.endsWith(":free")) {
-            return@withContext Result.failure(IllegalStateException("DIKORA разрешает только модели с обозначением :free."))
+            return@withContext Result.failure(IllegalStateException("DALVETER разрешает только модели с обозначением :free."))
         }
         if (!isSafeCloudApiKey(userApiKey)) {
             return@withContext Result.failure(IllegalStateException("Облачный API-ключ отсутствует или имеет неверный формат."))
@@ -1263,7 +1263,7 @@ class CloudAiProvider(
             val body = JSONObject().apply {
                 put("model", modelName)
                 put("messages", JSONArray().apply {
-                    put(JSONObject().put("role", "system").put("content", "Ты — интеллектуальный ассистент приложения DIKORA. Эксперт по рыбалке, охоте, снаряжению и выживанию. Отвечай на русском языке."))
+                    put(JSONObject().put("role", "system").put("content", "Ты — интеллектуальный ассистент приложения DALVETER. Эксперт по рыбалке, охоте, снаряжению и выживанию. Отвечай на русском языке."))
                     put(JSONObject().put("role", "user").put("content", "Контекст:\n$cleanContext\n\nВопрос: $cleanPrompt"))
                 })
                 put("temperature", 0.7)
@@ -1362,7 +1362,7 @@ class AiFallbackController(
                 // Build rich factual grounding context from Core 3.0 facts and knowledge records
                 val groundedContext = buildString {
                     if (coreBaseline.text.isNotBlank()) {
-                        append("ФАКТЫ И ПРАВИЛА DIKORA:\n")
+                        append("ФАКТЫ И ПРАВИЛА DALVETER:\n")
                         val cleanLines = coreBaseline.text.lines()
                             .filter { line ->
                                 !line.startsWith("Поиск выполнен") &&

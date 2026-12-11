@@ -43,7 +43,7 @@ class SharedPreferencesGearStorage(context: Context) : GearStorage {
                         GearUpdateResult.WriteFailed("Запись на диск не подтверждена. Проверь данные перед повтором.")
                     }
                 } catch (error: Exception) {
-                    GearUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить DIKORA GEAR.")
+                    GearUpdateResult.WriteFailed(error.message ?: "Не удалось сохранить DALVETER GEAR.")
                 }
             }
         }

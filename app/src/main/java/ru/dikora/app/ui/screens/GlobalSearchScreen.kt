@@ -152,7 +152,7 @@ fun GlobalSearchScreen(
     val anySearchSourceWorked = GlobalSearchModule.ALL !in currentLoad?.errors.orEmpty() && failedModuleCount < SEARCHABLE_MODULE_COUNT
 
     Column(Modifier.fillMaxSize()) {
-        DikoraModuleHeader("Глобальный поиск", "Локальный поиск по данным DIKORA", Icons.Rounded.Search, onBack)
+        DikoraModuleHeader("Глобальный поиск", "Локальный поиск по данным DALVETER", Icons.Rounded.Search, onBack)
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,

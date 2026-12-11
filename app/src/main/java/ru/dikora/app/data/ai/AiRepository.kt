@@ -216,7 +216,7 @@ class AiRepository(
                     }
                 }
                 if (productReport.existingGearMatches.isNotEmpty()) {
-                    append("\n🎒 **Совпадения с вашим каталогом DIKORA GEAR:**\n")
+                    append("\n🎒 **Совпадения с вашим каталогом DALVETER GEAR:**\n")
                     productReport.existingGearMatches.forEach { append("• $it\n") }
                 }
                 append("\nℹ️ ").append(productReport.disclaimers.joinToString(" ")).append("\n\n---\n\n")

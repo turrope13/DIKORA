@@ -2,6 +2,7 @@ package ru.dikora.app.ui.screens
 
 import ru.dikora.app.ui.theme.DikoraTokens
 import ru.dikora.app.ui.theme.DikoraPageHeading
+import ru.dikora.app.ui.theme.DikoraScenicHeading
 import ru.dikora.app.ui.theme.DikoraSecondaryButton
 import ru.dikora.app.ui.theme.DikoraAssetImage
 
@@ -523,19 +524,25 @@ private fun JournalListScreen(
     val today = LocalDate.now(zone)
     val rangeResolution = resolveJournalDateRange(selectedPeriod, today, customStartDate, customEndDate)
     val dateRange = (rangeResolution as? JournalDateRangeResolution.Valid)?.range
-    val visible = if (rangeResolution is JournalDateRangeResolution.Invalid) {
-        emptyList()
-    } else {
-        filterJournalOutings(outings, selectedKind, searchQuery, dateRange, zone, linkedPlaceNames)
-            .filter { !favoritesOnly || it.id in favoriteIds }
+    val visible = remember(outings, selectedKind, searchQuery, rangeResolution, zone, linkedPlaceNames, favoritesOnly, favoriteIds) {
+        if (rangeResolution is JournalDateRangeResolution.Invalid) {
+            emptyList()
+        } else {
+            filterJournalOutings(outings, selectedKind, searchQuery, dateRange, zone, linkedPlaceNames)
+                .filter { !favoritesOnly || it.id in favoriteIds }
+        }
     }
     val filtersActive = searchQuery.isNotBlank() || selectedKind != null || selectedPeriod != JournalHistoryPeriod.ALL_DATES || favoritesOnly
     val selectedPeriodLabel = selectedPeriod.label
     val dateError = (rangeResolution as? JournalDateRangeResolution.Invalid)?.message
-    val historyItems = visible.filter { it.id != openOuting?.id && it.status == OutingStatus.COMPLETED }
-    val monthGroups = historyItems.groupBy { outing ->
-        YearMonth.from(Instant.ofEpochMilli(outing.startedAt).atZone(zone).toLocalDate())
-    }.toSortedMap(compareByDescending<YearMonth> { it })
+    val historyItems = remember(visible, openOuting?.id) {
+        visible.filter { it.id != openOuting?.id && it.status == OutingStatus.COMPLETED }
+    }
+    val monthGroups = remember(historyItems, zone) {
+        historyItems.groupBy { outing ->
+            YearMonth.from(Instant.ofEpochMilli(outing.startedAt).atZone(zone))
+        }.toSortedMap(compareByDescending<YearMonth> { it })
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -543,7 +550,7 @@ private fun JournalListScreen(
         verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
     ) {
         item(key = "journal-heading") {
-            ru.dikora.app.ui.theme.DikoraScenicHeading("Дневник", "Выезды, наблюдения и воспоминания", "images/planner_hero.jpg")
+            DikoraScenicHeading("Дневник", "Выезды, наблюдения и воспоминания", "images/planner_hero.jpg")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = true, onClick = {}, label = { Text("История") })
                 FilterChip(selected = false, onClick = onShowAnalytics, label = { Text("Аналитика") })
@@ -562,6 +569,28 @@ private fun JournalListScreen(
         if (favoriteLoadError != null) {
             item(key = "favorite-load-error") {
                 Text("Избранное недоступно: $favoriteLoadError. Существующие записи не изменены.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        openOuting?.let { outing ->
+            item(key = "active-outing-${outing.id}") {
+                ActiveOutingCard(
+                    outing = outing,
+                    gear = gearRecords[outing.id],
+                    onOpen = { onOpen(outing) },
+                    onPauseResume = { onPauseResume(outing) },
+                    onFinish = { onComplete(outing) }
+                )
+            }
+        }
+        if (openOuting == null) item(key = "start-outing") {
+            Button(
+                onClick = onStart,
+                modifier = Modifier.fillMaxWidth().heightIn(min = DikoraTokens.controlHeight),
+                shape = DikoraTokens.controlRadius
+            ) {
+                Icon(Icons.Rounded.Add, null)
+                Spacer(Modifier.width(DikoraTokens.spaceSmall))
+                Text("Начать выезд", fontWeight = FontWeight.SemiBold)
             }
         }
         item(key = "outing-kind-filter") {
@@ -660,29 +689,6 @@ private fun JournalListScreen(
                         Text("Сбросить фильтры")
                     }
                 }
-            }
-        }
-        openOuting?.let { outing ->
-            item(key = "active-outing-${outing.id}") {
-                ActiveOutingCard(
-                    outing = outing,
-                    gear = gearRecords[outing.id],
-                    onOpen = { onOpen(outing) },
-                    onPauseResume = { onPauseResume(outing) },
-                    onFinish = { onComplete(outing) }
-                )
-            }
-        }
-        item(key = "start-outing") {
-            Button(
-                onClick = onStart,
-                enabled = openOuting == null,
-                modifier = Modifier.fillMaxWidth().height(DikoraTokens.controlHeight),
-                shape = DikoraTokens.controlRadius
-            ) {
-                Icon(Icons.Rounded.Add, null)
-                Spacer(Modifier.width(DikoraTokens.spaceSmall))
-                Text(if (openOuting == null) "Начать выезд" else "Сначала заверши текущий выезд", fontWeight = FontWeight.SemiBold)
             }
         }
         item(key = "history-count") {
@@ -802,9 +808,8 @@ private fun JournalAnalyticsScreen(
         (selection.kit?.items.orEmpty() + selection.items).distinctBy { it.id }
     }.groupingBy { it.id to it.name }.eachCount()
         .entries.sortedByDescending { it.value }.take(5)
-    val recentMonths = confirmedOutings.groupBy { outing ->
-        YearMonth.from(Instant.ofEpochMilli(outing.startedAt).atZone(ZoneId.systemDefault()).toLocalDate())
-    }.toSortedMap(compareByDescending<YearMonth> { it }).entries.take(6)
+    val recentMonths = journalStats.outingsByMonth.entries.toList().takeLast(6).asReversed()
+    val busiestMonthCount = recentMonths.maxOfOrNull { it.value } ?: 1
     val fishResultsByMonth = fishingEvents.groupBy { event ->
         YearMonth.from(Instant.ofEpochMilli(event.occurredAt).atZone(ZoneId.systemDefault()).toLocalDate())
     }.toSortedMap(compareByDescending<YearMonth> { it })
@@ -860,8 +865,22 @@ private fun JournalAnalyticsScreen(
             item {
                 JournalAnalyticsCard(title = "Активность по месяцам") {
                     if (recentMonths.isEmpty()) Text("Сохранённых выездов пока нет.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    recentMonths.forEach { (month, monthOutings) ->
-                        Text("${formatJournalMonth(month)} · ${monthOutings.size} ${pluralJournal(monthOutings.size, "выезд", "выезда", "выездов")}", style = MaterialTheme.typography.bodyMedium)
+                    recentMonths.forEach { (month, count) ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "${formatJournalMonth(month)} · $count ${pluralJournal(count, "выезд", "выезда", "выездов")}",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Box(
+                                Modifier.fillMaxWidth().height(6.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth(count.toFloat() / busiestMonthCount).height(6.dp)
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1184,7 +1203,7 @@ private fun JournalDetailScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                GearLoadResult.Failure(error.message ?: "Не удалось открыть инвентарь DIKORA GEAR.")
+                GearLoadResult.Failure(error.message ?: "Не удалось открыть инвентарь DALVETER GEAR.")
             } finally {
                 gearCatalogLoading = false
             }
