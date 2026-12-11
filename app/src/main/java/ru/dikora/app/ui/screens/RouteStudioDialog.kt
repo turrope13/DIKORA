@@ -25,7 +25,7 @@ import java.util.UUID
 import java.util.Locale
 
 @Composable
-fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
+fun RouteStudioDialog(places: List<PlaceEntry>, startNew: Boolean = false, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val store = remember(context) { RouteStore(context) }
     val scope = rememberCoroutineScope()
@@ -92,7 +92,13 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
         }
     }
     LaunchedEffect(store) {
-        withContext(Dispatchers.IO) { store.load() }.fold({ routes = it }, { error = it.message ?: "Ошибка чтения" })
+        withContext(Dispatchers.IO) { store.load() }.fold({ loaded ->
+            routes = loaded
+            if (startNew) {
+                editBaseline = null
+                draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList())
+            }
+        }, { error = it.message ?: "Ошибка чтения" })
     }
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, title = { Column { Text("DALVETER", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary); Text(if (draft == null) "Маршруты" else "Редактор маршрута", fontWeight = FontWeight.Bold) } }, text = {
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

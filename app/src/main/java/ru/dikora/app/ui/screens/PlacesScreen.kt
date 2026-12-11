@@ -1172,7 +1172,7 @@ private fun assignProducedBitmap(scope: MutableState<Bitmap?>, bitmap: Bitmap?) 
 }
 
 @Composable
-private fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
+internal fun PlacePhoto(file: java.io.File?, modifier: Modifier = Modifier) {
     val bitmap by produceState<Bitmap?>(
         initialValue = null,
         key1 = file?.absolutePath,
