@@ -157,13 +157,25 @@ class KnowledgeRepository(
         if (existing == null) {
             return when (val write = catalogStorage.replace(bundled)) {
                 KnowledgeWriteResult.Updated -> KnowledgeCatalogLoadResult.Success(bundled)
-                is KnowledgeWriteResult.Failure -> KnowledgeCatalogLoadResult.Failure(write.message)
+                is KnowledgeWriteResult.Failure -> {
+                    onWarning("Не удалось сохранить встроенный каталог версии ${bundled.revision}. " +
+                        "Материалы доступны из приложения, сохранение каталога не подтверждено. ${write.message}")
+                    KnowledgeCatalogLoadResult.Success(bundled)
+                }
             }
         }
         if (bundled.revision <= existing.revision) return KnowledgeCatalogLoadResult.Success(existing)
         val result = updateCatalog(bundled)
         return if (result.isSuccess) {
-            catalogStorage.load()
+            val observed = catalogStorage.load()
+            if (observed is KnowledgeCatalogLoadResult.Success && observed.catalog?.revision == bundled.revision) {
+                observed
+            } else {
+                // A successful write response alone cannot establish that the new snapshot is readable.
+                onWarning("Не удалось подтвердить чтение каталога версии ${bundled.revision}. " +
+                    "Используется ранее прочитанная версия ${existing.revision}.")
+                KnowledgeCatalogLoadResult.Success(existing)
+            }
         } else {
             // Preserve readable offline data when an app-bundled catalogue upgrade cannot be committed.
             onWarning("Не удалось сохранить обновление каталога до версии ${bundled.revision}. Используется сохранённая версия ${existing.revision}.")

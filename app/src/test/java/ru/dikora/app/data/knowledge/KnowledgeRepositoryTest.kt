@@ -428,6 +428,58 @@ class KnowledgeRepositoryTest {
         assertTrue(repo.openArticle(" ").isFailure)
     }
 
+    @Test
+    fun firstLaunchWithFailedCatalogWriteKeepsBundledArticlesReadable() {
+        val refusing = object : KnowledgeCatalogStorage {
+            override fun load() = KnowledgeCatalogLoadResult.Success(null)
+            override fun replace(catalog: KnowledgeCatalog) = KnowledgeWriteResult.Failure("Test write failure")
+        }
+        val repo = KnowledgeRepository(refusing, SharedPreferencesKnowledgePersonalStorage(context),
+            KnowledgeCatalogProvider { Result.success(catalog) })
+        val loaded = repo.load() as KnowledgeLoadResult.Success
+        assertEquals(catalog.revision, loaded.catalogRevision)
+        assertEquals(catalog.articles.size, loaded.entries.size)
+        assertTrue(loaded.catalogWarning.orEmpty().contains("сохранение каталога не подтверждено"))
+        assertEquals("Окунь", repo.openArticle("fish-perch-eu").getOrThrow().article.title)
+        assertEquals(KnowledgeCatalogLoadResult.Success(null), refusing.load())
+    }
+
+    @Test
+    fun unavailableBundleAndAbsentCatalogRemainExplicitFailure() {
+        val absent = object : KnowledgeCatalogStorage {
+            override fun load() = KnowledgeCatalogLoadResult.Success(null)
+            override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult = error("No valid catalog")
+        }
+        val repo = KnowledgeRepository(absent, SharedPreferencesKnowledgePersonalStorage(context),
+            KnowledgeCatalogProvider { Result.failure(IllegalStateException("Missing bundle")) })
+        assertTrue(repo.load() is KnowledgeLoadResult.Failure)
+        assertTrue(repo.openArticle("fish-perch-eu").isFailure)
+    }
+
+    @Test
+    fun unconfirmedReadAfterUpgradeUsesPreviouslyReadCatalog() {
+        for (observed in listOf(KnowledgeCatalogLoadResult.Failure("Read failed"),
+            KnowledgeCatalogLoadResult.Success(null), KnowledgeCatalogLoadResult.Success(catalog))) {
+            var replaced = false
+            val store = object : KnowledgeCatalogStorage {
+                override fun load(): KnowledgeCatalogLoadResult =
+                    if (replaced) observed else KnowledgeCatalogLoadResult.Success(catalog)
+                override fun replace(catalog: KnowledgeCatalog): KnowledgeWriteResult {
+                    replaced = true
+                    return KnowledgeWriteResult.Updated
+                }
+            }
+            val newer = catalog.copy(revision = 2,
+                articles = catalog.articles.map { it.copy(catalogRevision = 2) })
+            val repo = KnowledgeRepository(store, SharedPreferencesKnowledgePersonalStorage(context),
+                KnowledgeCatalogProvider { Result.success(newer) })
+            val loaded = repo.load() as KnowledgeLoadResult.Success
+            assertEquals(1, loaded.catalogRevision)
+            assertTrue(loaded.catalogWarning.orEmpty().contains("ранее прочитанная версия 1"))
+            assertTrue(replaced)
+        }
+    }
+
     private fun newRepository(seed: KnowledgeCatalog) = KnowledgeRepository(
         catalogStorage = SharedPreferencesKnowledgeCatalogStorage(context),
         personalStorage = SharedPreferencesKnowledgePersonalStorage(context),
