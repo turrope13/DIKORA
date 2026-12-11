@@ -9,6 +9,8 @@ on:
       - 'app/src/test/cpp/**'
       - 'app/build.gradle.kts'
       - 'scripts/check-native-16k.sh'
+      - 'scripts/check-native-jni.sh'
+      - 'scripts/ci/test-native-verification.sh'
       - '.github/workflows/native-build.yml'
 
 permissions:
@@ -61,6 +63,9 @@ jobs:
           ./gradlew --version
           git diff --exit-code -- gradlew gradle/wrapper
 
+      - name: Test native verification policy with synthetic tool output
+        run: bash scripts/ci/test-native-verification.sh
+
       - name: Test native inference policy
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -I app/src/main/cpp \
@@ -79,80 +84,21 @@ jobs:
           echo "=== Building native shared library libdikora_llama_jni.so ==="
           ./gradlew -I gradle/verify-no-packaging.init.gradle --no-daemon :app:externalNativeBuildDebug --stacktrace --console=plain
 
-      - name: Verify libdikora_llama_jni.so existence and location
+      - name: Verify all ARM64 JNI libraries, exports and 16 KiB ELF alignment
+        run: bash scripts/check-native-jni.sh app/build/intermediates/cxx
+
+      - name: Confirm Zero APK or AAB
+        if: always()
         shell: bash
         run: |
-          echo "=== Locating compiled .so artifacts ==="
-          SO_FILES=$(find app/build/intermediates/cxx -name "libdikora_llama_jni.so")
-          if [ -z "$SO_FILES" ]; then
-            echo "::error::libdikora_llama_jni.so was not found in build outputs!"
+          set -euo pipefail
+          packages=$(find . -type f \( -name '*.apk' -o -name '*.aab' \))
+          if [[ -n "$packages" ]]; then
+            echo "::error::Unexpected APK or AAB files"
+            printf '%s\n' "$packages"
             exit 1
           fi
-          echo "Found native libraries:"
-          echo "$SO_FILES"
-          echo "TARGET_SO=$(echo "$SO_FILES" | head -n 1)" >> "$GITHUB_ENV"
-
-      - name: Verify ELF Architecture (ELF64 / AArch64)
-        shell: bash
-        run: |
-          echo "=== Checking ELF Header ==="
-          readelf -h "$TARGET_SO"
-          if ! readelf -h "$TARGET_SO" | grep -q "ELF64"; then
-            echo "::error::Expected 64-bit ELF binary!"
-            exit 1
-          fi
-          if ! readelf -h "$TARGET_SO" | grep -q "AArch64"; then
-            echo "::error::Expected AArch64 machine architecture!"
-            exit 1
-          fi
-          echo "ELF architecture verified: 64-bit ARM64 (AArch64)."
-
-      - name: Verify Exported JNI Symbols
-        shell: bash
-        run: |
-          echo "=== Inspecting JNI Symbols ==="
-          nm -D "$TARGET_SO" | grep "Java_ru_dikora_app_data_ai_LlamaCppRuntime" || true
-          REQUIRED_SYMBOLS=(
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeInit"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeLoadModel"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeCreateContext"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenize"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeEval"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeSampleNext"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeTokenPiece"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeIsEog"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeFreeContext"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeFreeModel"
-            "Java_ru_dikora_app_data_ai_LlamaCppRuntime_nativeGetModelArch"
-          )
-          for sym in "${REQUIRED_SYMBOLS[@]}"; do
-            if ! nm -D "$TARGET_SO" | grep -q "$sym"; then
-              echo "::error::Missing expected JNI symbol: $sym"
-              exit 1
-            fi
-            echo "Symbol verified: $sym"
-          done
-          echo "All 11 JNI symbols exported successfully."
-
-      - name: Verify 16 KiB ELF segment alignment
-        run: bash scripts/check-native-16k.sh "$(dirname "$TARGET_SO")"
-
-      - name: Verify Dynamic Linkage and Dependencies
-        shell: bash
-        run: |
-          echo "=== Checking Dynamic Dependencies ==="
-          readelf -d "$TARGET_SO" | grep NEEDED
-          echo "Linkage verified: Android Bionic libraries and native core."
-
-      - name: Confirm Zero APK or Release Artifacts
-        shell: bash
-        run: |
-          echo "=== Ensuring no APK or release artifact was created ==="
-          if find app/build/outputs -name "*.apk" | grep -q "."; then
-            echo "::error::APK file found in build outputs!"
-            exit 1
-          fi
-          echo "CONFIRMED: Pure native compilation completed. No APK produced."
+          echo "CONFIRMED: Zero APK or AAB."
 
       - name: Upload Native Diagnostic Artifacts and Logs
         uses: actions/upload-artifact@v7.0.2
