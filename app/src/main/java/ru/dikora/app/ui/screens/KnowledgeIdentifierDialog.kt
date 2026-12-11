@@ -1,6 +1,9 @@
 package ru.dikora.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.font.FontWeight
+import ru.dikora.app.ui.theme.DikoraTokens
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -39,14 +42,20 @@ internal fun KnowledgeIdentifierDialog(
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Определитель по признакам", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Text("Определитель по признакам", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     TextButton(onClick = onDismiss) { Text("Закрыть") }
                 }
-                Text("Введите до 12 разных признаков через запятую, точку с запятой или новую строку. Поиск показывает совпадения в тексте, а не подтверждённое определение вида. Не используйте его для решения о съедобности или безопасности.", style = MaterialTheme.typography.bodySmall)
+                Surface(shape = DikoraTokens.cardRadius, color = MaterialTheme.colorScheme.errorContainer) {
+                    Text("Поиск показывает совпадения в тексте, а не подтверждённое определение вида. Не используйте его для решения о съедобности или безопасности.", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+                Text("Введите до 12 разных признаков через запятую, точку с запятой или новую строку.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = observations, onValueChange = { observations = it.take(240) },
                     label = { Text("Размер, форма, цвет, сезон, среда") },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = DikoraTokens.controlRadius,
+                    minLines = 2,
+                    maxLines = 3
                 )
                 Text(region?.let { "Приоритет записей: ${it.label}" } ?: "По всей России", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -62,7 +71,10 @@ internal fun KnowledgeIdentifierDialog(
                     results.isEmpty() -> Text("Совпадений в каталоге не найдено.")
                     else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(results, key = { it.entry.article.id }) { candidate ->
-                            Card(onClick = { onOpenArticle(candidate.entry) }, modifier = Modifier.fillMaxWidth()) {
+                            Card(onClick = { onOpenArticle(candidate.entry) }, modifier = Modifier.fillMaxWidth(),
+                                shape = DikoraTokens.cardRadius,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(candidate.entry.article.title, style = MaterialTheme.typography.titleMedium)
                                     candidate.entry.article.scientificName?.takeIf { it.isNotBlank() }?.let { name ->
