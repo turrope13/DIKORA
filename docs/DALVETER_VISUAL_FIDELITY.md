@@ -41,3 +41,11 @@ Compared original home/overview, knowledge and map boards (1122×1402 PNG). Over
 - 21: distinguish offline read errors, unchecked modules, restricted and available states; move status labels onto their own line.
 - 22: Russian backup verification summary and vertically arranged diagnostics; restore remains disabled even after successful archive verification.
 - Existing storage contracts and navigation preserved. Source-level refinements, not yet device-verified or compared pixel by pixel with approved boards. Functional roadmap remains paused at 175. Next: shared components, accessibility, responsive layouts and navigation consistency.
+
+## Stages 23–27 — shared UI refinement (partial)
+- 23: shared confirmation dialog touch targets and error retry button border/shape aligned with design tokens.
+- 24: strengthened photo header overlay contrast and increased ordinary bottom tab labels to 11 sp; existing Manrope/Inter retained.
+- 25: decorative expedition and empty-state photos omitted in short windows (under 480 dp); content and actions retained.
+- 26: warning and sage badges use semantic theme color pairs in both themes.
+- 27: icon-only tabs expose names on the selectable element itself; added compact navigation regression test (240 dp and 2x font scale, dark theme).
+- Source-level partial pass only. Full component migration, pixel comparison, device testing and CI confirmation remain open. No APK assembled; no changes to persistence or navigation destinations. Functional roadmap remains paused at 175. Next: verify CI, fix regressions, audit all screens against original boards, then continue visual acceptance.
