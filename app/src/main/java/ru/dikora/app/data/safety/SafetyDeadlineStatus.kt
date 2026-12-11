@@ -14,7 +14,7 @@ internal enum class SafetyAlarmDecision { IGNORE, RESCHEDULE, DELIVER }
 
 /** Never deliver an obsolete alarm or a warning before its actual time window. */
 internal fun safetyAlarmDecision(plan: SafetyPlan, scheduledDeadline: Long, warning: Boolean, now: Long): SafetyAlarmDecision {
-    if (plan.returnAt != scheduledDeadline) return SafetyAlarmDecision.IGNORE
+    if (plan.id.isBlank() || scheduledDeadline <= 0L || plan.returnAt != scheduledDeadline) return SafetyAlarmDecision.IGNORE
     return when (classifySafetyDeadline(plan, now)) {
         SafetyDeadlineStatus.INACTIVE, SafetyDeadlineStatus.NOT_SET -> SafetyAlarmDecision.IGNORE
         SafetyDeadlineStatus.UPCOMING -> SafetyAlarmDecision.RESCHEDULE

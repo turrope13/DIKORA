@@ -22,6 +22,7 @@ class SafetyRepository(private val storage: SafetyStorage) {
         require(draft.returnAt == null || draft.returnAt > 0L) { "Укажи корректное время возвращения." }
         val existing = draft.id?.let { id -> snapshot.plans.singleOrNull { it.id == id } ?: error("План не найден.") }
         val now = System.currentTimeMillis()
+        require(existing?.updatedAt != Long.MAX_VALUE) { "Версия плана исчерпана." }
         val plan = SafetyPlan(
             id = existing?.id ?: draft.id ?: UUID.randomUUID().toString(), title = title, type = draft.type,
             place = draft.place.trim(), returnAt = draft.returnAt,
@@ -34,12 +35,13 @@ class SafetyRepository(private val storage: SafetyStorage) {
 
     fun setPlanStatus(planId: String, status: SafetyPlanStatus): Result<SafetyPlan> = mutate { snapshot ->
         val plan = snapshot.plans.singleOrNull { it.id == planId } ?: error("План не найден.")
+        require(plan.updatedAt != Long.MAX_VALUE) { "Версия плана исчерпана." }
         val changed = plan.copy(status = status, updatedAt = maxOf(System.currentTimeMillis(), plan.updatedAt + 1L))
         snapshot.copy(plans = snapshot.plans.map { if (it.id == planId) changed else it }) to changed
     }
 
     fun deletePlan(planId: String): Result<Unit> = mutate { snapshot ->
-        require(snapshot.plans.any { it.id == planId }) { "План не найден." }
+        require(planId.isNotBlank() && snapshot.plans.count { it.id == planId } == 1) { "План не найден или его ID неоднозначен." }
         snapshot.copy(plans = snapshot.plans.filterNot { it.id == planId }) to Unit
     }
 
@@ -54,13 +56,13 @@ class SafetyRepository(private val storage: SafetyStorage) {
     }
 
     fun deleteContact(id: String): Result<Unit> = mutate { snapshot ->
-        require(snapshot.contacts.any { it.id == id }) { "Контакт не найден." }
+        require(id.isNotBlank() && snapshot.contacts.count { it.id == id } == 1) { "Контакт не найден или его ID неоднозначен." }
         snapshot.copy(contacts = snapshot.contacts.filterNot { it.id == id }) to Unit
     }
 
     fun setChecklistChecked(kind: SafetyChecklistKind, itemId: String, checked: Boolean): Result<Unit> = mutate { snapshot ->
         val group = snapshot.checklists.singleOrNull { it.kind == kind } ?: error("Чек-лист не найден.")
-        require(group.items.any { it.id == itemId }) { "Пункт чек-листа не найден." }
+        require(itemId.isNotBlank() && group.items.count { it.id == itemId } == 1) { "Пункт чек-листа не найден или его ID неоднозначен." }
         val changed = group.copy(items = group.items.map { if (it.id == itemId) it.copy(checked = checked) else it })
         snapshot.copy(checklists = snapshot.checklists.map { if (it.kind == kind) changed else it }) to Unit
     }
@@ -77,14 +79,14 @@ class SafetyRepository(private val storage: SafetyStorage) {
         val clean = title.trim()
         require(clean.isNotEmpty()) { "Название пункта не может быть пустым." }
         val group = snapshot.checklists.singleOrNull { it.kind == kind } ?: error("Чек-лист не найден.")
-        require(group.items.any { it.id == itemId }) { "Пункт чек-листа не найден." }
+        require(itemId.isNotBlank() && group.items.count { it.id == itemId } == 1) { "Пункт чек-листа не найден или его ID неоднозначен." }
         val changed = group.copy(items = group.items.map { if (it.id == itemId) it.copy(title = clean) else it })
         snapshot.copy(checklists = snapshot.checklists.map { if (it.kind == kind) changed else it }) to Unit
     }
 
     fun deleteChecklistItem(kind: SafetyChecklistKind, itemId: String): Result<Unit> = mutate { snapshot ->
         val group = snapshot.checklists.singleOrNull { it.kind == kind } ?: error("Чек-лист не найден.")
-        require(group.items.any { it.id == itemId }) { "Пункт чек-листа не найден." }
+        require(itemId.isNotBlank() && group.items.count { it.id == itemId } == 1) { "Пункт чек-листа не найден или его ID неоднозначен." }
         val changed = group.copy(items = group.items.filterNot { it.id == itemId })
         snapshot.copy(checklists = snapshot.checklists.map { if (it.kind == kind) changed else it }) to Unit
     }

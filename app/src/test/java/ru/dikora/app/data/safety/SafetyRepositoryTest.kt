@@ -133,5 +133,45 @@ class SafetyRepositoryTest {
         assertEquals(listOf(stored.id), current.map { it.id })
     }
 
+    @Test
+    fun exhaustedPlanVersionCannotBeEditedOrReactivated() {
+        val plan = repository.savePlan(SafetyPlanDraft(title = "Выезд", type = SafetyTripType.HIKE)).getOrThrow()
+        val storage = SharedPreferencesSafetyStorage(context)
+        val result = storage.update { snapshot ->
+            snapshot.copy(plans = snapshot.plans.map { it.copy(updatedAt = Long.MAX_VALUE) })
+        }
+        assertTrue(result is SafetyWriteResult.Success)
+        assertTrue(repository.savePlan(SafetyPlanDraft(plan.id, "Изменение", plan.type)).isFailure)
+        assertTrue(repository.setPlanStatus(plan.id, SafetyPlanStatus.RETURNED).isFailure)
+        val saved = (repository.load() as SafetyLoadResult.Success).snapshot.plans.single()
+        assertEquals(plan.title, saved.title)
+        assertEquals(SafetyPlanStatus.ACTIVE, saved.status)
+        assertEquals(Long.MAX_VALUE, saved.updatedAt)
+    }
+
+    @Test
+    fun ambiguousReferencesCannotDeleteOrModifyRecords() {
+        val plan = SafetyPlan(id = "duplicate", title = "Выезд", type = SafetyTripType.HIKE)
+        val contact = SafetyContact("contact", "Имя", "123")
+        val item = SafetyChecklistItem(id = "item", title = "Проверка")
+        val group = defaultSafetyChecklists().first().copy(items = listOf(item, item))
+        var snapshot = SafetySnapshot(plans = listOf(plan, plan), contacts = listOf(contact, contact), checklists = listOf(group))
+        val before = snapshot
+        val fake = object : SafetyStorage {
+            override fun load() = SafetyLoadResult.Success(snapshot)
+            override fun update(transform: (SafetySnapshot) -> SafetySnapshot): SafetyWriteResult {
+                snapshot = transform(snapshot)
+                return SafetyWriteResult.Success(snapshot)
+            }
+        }
+        val repo = SafetyRepository(fake)
+        assertTrue(repo.deletePlan(plan.id).isFailure)
+        assertTrue(repo.deleteContact(contact.id).isFailure)
+        assertTrue(repo.setChecklistChecked(group.kind, item.id, true).isFailure)
+        assertTrue(repo.updateChecklistItem(group.kind, item.id, "Новое").isFailure)
+        assertTrue(repo.deleteChecklistItem(group.kind, item.id).isFailure)
+        assertEquals(before, snapshot)
+    }
+
     private fun newRepository() = SafetyRepository(SharedPreferencesSafetyStorage(context))
 }
