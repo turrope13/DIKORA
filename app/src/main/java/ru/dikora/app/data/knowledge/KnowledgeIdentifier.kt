@@ -26,9 +26,14 @@ fun identifyKnowledgeCandidates(
     if (traits.isEmpty()) return emptyList()
     val candidateOrdering = compareByDescending<KnowledgeCandidate> { it.matchedTraits.size }
         .thenByDescending { it.regionRecorded }.thenBy { it.entry.article.id }
-    return entries.asSequence()
+    // Reject conflicting records rather than presenting ambiguous species identities.
+    val unique = entries.asSequence().onEach { checkCancellation() }.distinct()
+        .groupBy { it.article.id }.values.asSequence().mapNotNull { it.singleOrNull() }
+    return unique
         .onEach { checkCancellation() }
-        .filter { !it.article.isArchived && it.article.sourceStatus != KnowledgeSourceStatus.WITHDRAWN }
+        .filter { it.article.id.isNotBlank() && it.article.id == it.personal.articleId }
+        .filter { !it.article.isArchived && it.article.sourceStatus !in setOf(
+            KnowledgeSourceStatus.WITHDRAWN, KnowledgeSourceStatus.OUTDATED) }
         .filter { it.article.category.materialType() == KnowledgeMaterialType.SPECIES_PROFILE }
         .filter { category == null || it.article.category == category }
         .mapNotNull { entry ->
