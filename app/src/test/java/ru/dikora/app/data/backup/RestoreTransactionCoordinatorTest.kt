@@ -25,6 +25,9 @@ class RestoreTransactionCoordinatorTest {
         var failCandidate = false
         var failRollback = false
         var cancelCandidate = false
+        var loseIsolationOnCandidate = false
+        var rejectCandidateLive = false
+        var invalidateBaselineOnCandidate = false
         var live = RestoreCheckpointRole.BASELINE
         val writes = mutableListOf<RestoreCheckpointRole>()
         override fun isolationStillHeld() = isolated
@@ -36,11 +39,16 @@ class RestoreTransactionCoordinatorTest {
                 RestoreJournalPhase.APPLYING else RestoreJournalPhase.ROLLING_BACK)
             writes += role
             live = role
+            if (role == RestoreCheckpointRole.CANDIDATE) {
+                if (loseIsolationOnCandidate) isolated = false
+                if (invalidateBaselineOnCandidate) baselineValid = false
+            }
             if (role == RestoreCheckpointRole.CANDIDATE && cancelCandidate) throw CancellationException()
             if (role == RestoreCheckpointRole.CANDIDATE && failCandidate) error("partial application")
             if (role == RestoreCheckpointRole.BASELINE && failRollback) error("partial rollback")
         }
-        override fun verifyLiveAgainst(role: RestoreCheckpointRole) = live == role
+        override fun verifyLiveAgainst(role: RestoreCheckpointRole) =
+            live == role && !(role == RestoreCheckpointRole.CANDIDATE && rejectCandidateLive)
     }
 
     @Test fun confirmedApplicationCommits() {
@@ -91,6 +99,55 @@ class RestoreTransactionCoordinatorTest {
         RestoreTransactionCoordinator(reopened).execute(resumed)
         assertEquals(listOf(RestoreCheckpointRole.BASELINE), resumed.writes)
         assertEquals(RestoreJournalPhase.ROLLED_BACK, reopened.read()?.state)
+    }
+
+    @Test fun invalidCheckpointBeforePreparationNeverWrites() {
+        val journal = RestoreOperationJournal(folder.root)
+        val record = journal.begin()
+        val session = FakeSession(record.id, journal).apply { candidateValid = false }
+        assertTrue(RestoreTransactionCoordinator(journal).execute(session, recoverInterrupted = false) is RestoreExecutionOutcome.Blocked)
+        assertEquals(record, journal.read())
+        assertTrue(session.writes.isEmpty())
+        session.candidateValid = true
+        session.baselineValid = false
+        assertTrue(RestoreTransactionCoordinator(journal).execute(session, recoverInterrupted = false) is RestoreExecutionOutcome.Blocked)
+        assertEquals(record, journal.read())
+        assertTrue(session.writes.isEmpty())
+    }
+
+    @Test fun lostIsolationAfterCandidateNeverCommitsOrRollsBackWithoutIsolation() {
+        val journal = RestoreOperationJournal(folder.root)
+        val session = FakeSession(journal.begin().id, journal).apply { loseIsolationOnCandidate = true }
+        assertTrue(RestoreTransactionCoordinator(journal).execute(session, recoverInterrupted = false) is RestoreExecutionOutcome.Blocked)
+        assertEquals(RestoreJournalPhase.APPLYING, journal.read()?.state)
+        assertEquals(listOf(RestoreCheckpointRole.CANDIDATE), session.writes)
+    }
+
+    @Test fun failedLiveVerificationRollsBackEvenWithoutApplyException() {
+        val journal = RestoreOperationJournal(folder.root)
+        val session = FakeSession(journal.begin().id, journal).apply { rejectCandidateLive = true }
+        val outcome = RestoreTransactionCoordinator(journal).execute(session, recoverInterrupted = false)
+        assertTrue(outcome is RestoreExecutionOutcome.Terminal)
+        assertEquals(RestoreJournalPhase.ROLLED_BACK, journal.read()?.state)
+        assertEquals(listOf(RestoreCheckpointRole.CANDIDATE, RestoreCheckpointRole.BASELINE), session.writes)
+    }
+
+    @Test fun baselineInvalidatedDuringApplicationRequiresRecovery() {
+        val journal = RestoreOperationJournal(folder.root)
+        val session = FakeSession(journal.begin().id, journal).apply { invalidateBaselineOnCandidate = true }
+        assertTrue(RestoreTransactionCoordinator(journal).execute(session, recoverInterrupted = false) is RestoreExecutionOutcome.Blocked)
+        assertEquals(RestoreJournalPhase.RECOVERY_REQUIRED, journal.read()?.state)
+        assertEquals(listOf(RestoreCheckpointRole.CANDIDATE), session.writes)
+    }
+
+    @Test fun restartDuringPreparationAbortsWithoutApplying() {
+        val journal = RestoreOperationJournal(folder.root)
+        val record = journal.transition(journal.begin(), RestoreJournalPhase.PREPARED)
+        val reopened = RestoreOperationJournal(folder.root)
+        val session = FakeSession(record.id, reopened)
+        assertTrue(RestoreTransactionCoordinator(reopened).execute(session) is RestoreExecutionOutcome.Terminal)
+        assertEquals(RestoreJournalPhase.ABORTED, reopened.read()?.state)
+        assertTrue(session.writes.isEmpty())
     }
 
     @Test fun missingIsolationOrMismatchedOperationNeverWrites() {
