@@ -39,7 +39,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -104,8 +106,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1896,53 +1897,69 @@ fun DiaryScreen(store: LocalStore) {
 }
 
 @Composable
-fun ProfileScreen(darkTheme: Boolean, onDarkThemeChange: (Boolean) -> Unit, onOpenCommunity: () -> Unit = {}, onOpenControlCenter: () -> Unit = {}, onOpenOfflineCenter: () -> Unit = {}) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = DikoraTokens.pageGutter),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        ScreenHeading("Ещё", "Профиль, настройки и данные")
-        Card(shape = DikoraTokens.heroRadius, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(58.dp).background(MaterialTheme.colorScheme.primary, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(30.dp))
+fun ProfileScreen(
+    darkTheme: Boolean,
+    onDarkThemeChange: (Boolean) -> Unit,
+    onOpenCommunity: () -> Unit,
+    onOpenControlCenter: () -> Unit,
+    onOpenOfflineCenter: () -> Unit,
+    onOpenBackupCenter: () -> Unit
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = DikoraTokens.pageGutter, vertical = DikoraTokens.spaceSmall),
+            verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
+        ) {
+            ru.dikora.app.ui.theme.DikoraScenicHeading(
+                "Профиль",
+                "Личные данные, настройки и резервные копии",
+                "images/community_hero.jpg"
+            )
+            FeatureRow("Мой профиль", "Имя, фото, интересы и видимость", Icons.Rounded.Person, onOpenCommunity)
+
+            SectionHeading("Настройки")
+            DikoraCard {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = DikoraTokens.touchTarget)
+                        .toggleable(value = darkTheme, role = Role.Switch, onValueChange = onDarkThemeChange)
+                        .padding(DikoraTokens.spaceMedium),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (darkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column(Modifier.padding(horizontal = DikoraTokens.spaceSmall).weight(1f)) {
+                        Text("Тёмная тема", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (darkTheme) "Включена" else "Выключена",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(checked = darkTheme, onCheckedChange = null)
                 }
-                Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                    Text("Гость DALVETER", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                    Text("Локальный профиль · без регистрации", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            FeatureRow("Центр управления", "Приватность и диагностика хранилищ", Icons.Rounded.Settings, onOpenControlCenter)
+
+            SectionHeading("Данные")
+            FeatureRow("Офлайн-центр", "Доступность модулей, данные и фотографии", Icons.Rounded.CloudOff, onOpenOfflineCenter)
+            FeatureRow("Резервное копирование", "Создать или проверить архив", Icons.Rounded.CloudUpload, onOpenBackupCenter)
+
+            SectionHeading("О приложении")
+            DikoraCard {
+                Row(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalAlignment = Alignment.CenterVertically) {
+                    DikoraNatureMark(Modifier.size(44.dp), MaterialTheme.colorScheme.primary)
+                    Column(Modifier.padding(start = DikoraTokens.spaceSmall).weight(1f)) {
+                        Text("DALVETER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Версия " + ru.dikora.app.BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
-        SectionHeading("Настройки")
-        DikoraCard {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (darkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode, null, tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-                    Text("Тёмная тема", style = MaterialTheme.typography.titleMedium)
-                    Text(if (darkTheme) "Комфортно в сумерках" else "Светлая природная палитра", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = darkTheme, onCheckedChange = onDarkThemeChange,
-                    modifier = androidx.compose.ui.Modifier.semantics { contentDescription = "Тёмная тема" })
-            }
-        }
-        FeatureRow("Центр управления", "Настройки, приватность и помощь", Icons.Rounded.Settings, onOpenControlCenter)
-        SectionHeading("Данные на устройстве")
-        FeatureRow("Офлайн-центр", "Фотографии, данные и доступность модулей", Icons.Rounded.CloudOff, onOpenOfflineCenter)
-        FeatureRow("Резервное копирование", "Локальный архив без облачной отправки", Icons.Rounded.CloudUpload, onOpenOfflineCenter)
-        SectionHeading("Сообщество")
-        FeatureRow("Мой профиль участника", "Локальный профиль и материалы сообщества", Icons.Rounded.Person, onOpenCommunity)
-        SectionHeading("О приложении")
-        DikoraCard {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                DikoraNatureMark(Modifier.size(44.dp), MaterialTheme.colorScheme.primary)
-                Column(Modifier.padding(start = 13.dp).weight(1f)) {
-                    Text("DALVETER", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text("Версия " + ru.dikora.app.BuildConfig.VERSION_NAME, style = MaterialTheme.typography.bodySmall)
-                    Text("Природа России рядом", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-        Spacer(Modifier.height(DikoraTokens.pageGutter))
     }
 }
 

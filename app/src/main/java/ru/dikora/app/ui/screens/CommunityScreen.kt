@@ -192,7 +192,7 @@ fun CommunityScreen(
                 is CommunityLoadResult.Success -> {
                     snapshot = result.snapshot
                     loadError = null
-                    name = result.snapshot.profile.displayName
+                    name = result.snapshot.profile.visibleName
                     bio = result.snapshot.profile.bio
                     region = result.snapshot.profile.region
                     interests = result.snapshot.profile.interests.toSet()
@@ -263,7 +263,7 @@ fun CommunityScreen(
         val current = snapshot?.profile ?: return
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                repository.saveProfile(current.copy(displayName = name, bio = bio, region = region, interests = interests.toList(), visibility = profileVisibility))
+                repository.saveProfile(current.copy(displayName = name.takeUnless { it == current.visibleName } ?: current.displayName, bio = bio, region = region, interests = interests.toList(), visibility = profileVisibility))
             }
             applyCommunityWrite(result, { updated -> snapshot = updated; screenError = null }, { screenError = it })
         }
@@ -377,7 +377,7 @@ fun CommunityScreen(
                 }.sortedByDescending(CommunityDraft::updatedAt)
                 val incompleteCount = localDrafts.count { it.status == CommunityDraftStatus.DRAFT || it.title.isBlank() || it.body.isBlank() }
                 val profileFields = listOf(
-                    current.profile.displayName.isNotBlank() && current.profile.displayName != "Гость DIKORA",
+                    current.profile.hasCustomName,
                     current.profile.bio.isNotBlank(), current.profile.region.isNotBlank(), current.profile.interests.isNotEmpty(),
                     current.profile.avatarFileName != null
                 ).count { it }
@@ -395,7 +395,7 @@ fun CommunityScreen(
                                 CommunityMetricCard("Незавершено", incompleteCount.toString(), Modifier.weight(1f))
                                 CommunityMetricCard("Профиль", "$profileFields из 5", Modifier.weight(1f))
                             }
-                            CommunityNotice("Локальный профиль: ${current.profile.displayName.ifBlank { "без имени" }} · заполненность показывает только реальные поля. Подписчики, просмотры и лайки не рассчитываются.")
+                            CommunityNotice("Локальный профиль: ${current.profile.visibleName.ifBlank { "без имени" }} · заполненность показывает только реальные поля. Подписчики, просмотры и лайки не рассчитываются.")
                             CommunitySectionHeading("Последние изменения", "Сортировка по сохранённой дате изменения")
                             val latestDrafts = localDrafts.sortedByDescending(CommunityDraft::updatedAt).take(3)
                             if (latestDrafts.isEmpty()) CommunityEmptyCard("Материалов пока нет", "Создай локальный черновик — он останется на устройстве.")
@@ -422,7 +422,7 @@ fun CommunityScreen(
                                 onAvatar = { photoTarget = CommunityPhotoTarget.PROFILE; photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                 onRemoveAvatar = {
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) { repository.saveProfile(current.profile.copy(avatarFileName = null, displayName = name, bio = bio, region = region, interests = interests.toList(), visibility = profileVisibility)) }
+                                        val result = withContext(Dispatchers.IO) { repository.saveProfile(current.profile.copy(avatarFileName = null, displayName = name.takeUnless { it == current.profile.visibleName } ?: current.profile.displayName, bio = bio, region = region, interests = interests.toList(), visibility = profileVisibility)) }
                                         applyCommunityWrite(result, { snapshot = it }, { screenError = it })
                                     }
                                 },

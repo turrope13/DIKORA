@@ -4,19 +4,32 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -34,22 +48,34 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ru.dikora.app.data.backup.BackupArchiveManager
 import ru.dikora.app.data.backup.BackupPlan
+import ru.dikora.app.data.backup.BackupRestoreMode
 import ru.dikora.app.data.backup.BackupValidationReport
 import ru.dikora.app.data.backup.BackupValidationStatus
-import ru.dikora.app.data.backup.BackupRestoreMode
-import ru.dikora.app.data.backup.BackupRestoreOutcome
-import ru.dikora.app.data.backup.BackupRestoreExecutionStatus
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.RadioButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.size
+import ru.dikora.app.ui.theme.DikoraModuleHeader
+import ru.dikora.app.ui.theme.DikoraTokens
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+@Composable
+internal fun BackupCenterScreen(onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = DikoraTokens.pageGutter, vertical = DikoraTokens.spaceSmall),
+            verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
+        ) {
+            DikoraModuleHeader(
+                title = "Резервное копирование",
+                subtitle = "Создание и проверка архива данных",
+                icon = Icons.Rounded.CloudUpload,
+                onBack = onBack
+            )
+            BackupCenterSection()
+        }
+    }
+}
 
 /** Current product surface: local archive creation and full validation; unsafe restore/merge remain disabled. */
 @Composable
@@ -190,10 +216,17 @@ internal fun BackupCenterSection() {
     Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Перенос данных и резервная копия", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Экспорт доступен при успешном чтении источников. Текущий контракт явно помечает архив PARTIAL: snapshot создаётся без единой межхранилищной транзакции; встроенный каталог KNOWLEDGE и внешний прогноз погоды не упаковываются как пользовательские медиа.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Приватность: архив может содержать координаты, контакты SAFETY, личные заметки, фотографии, черновики COMMUNITY и историю INTELLIGENCE. Выбранный SAF-провайдер может быть облачным. DALVETER ничего не загружает автоматически.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Безопасное восстановление: доступно объединение новых записей (MERGE) или полное замещение (FULL_REPLACE). Перед изменением локальных данных автоматически создаётся страховочная копия для гарантированного отката.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "Архив частичный. Содержимое можно проверить перед сохранением. Встроенный каталог и внешний прогноз погоды в архив не входят.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                "Храните архив в защищённом месте. В нём могут быть координаты, контакты, заметки и фотографии. Место сохранения выбираете вы.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceTight), modifier = Modifier.fillMaxWidth()) {
                 Button(enabled = !busy, onClick = {
                     busy = true
                     status = "Собираем состав и оцениваем размер…"
@@ -212,8 +245,8 @@ internal fun BackupCenterSection() {
                             busy = false
                         }
                     }
-                }, modifier = Modifier.weight(1f)) { Text("Создать копию") }
-                OutlinedButton(enabled = !busy, onClick = { latestReport = null; verifyLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("Проверить архив") }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Создать копию") }
+                OutlinedButton(enabled = !busy, onClick = { latestReport = null; verifyLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Проверить архив") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
@@ -227,7 +260,7 @@ internal fun BackupCenterSection() {
                     Text("Восстановить из архива (временно отключено)")
                 }
             }
-            Text("Восстановление временно заблокировано шлюзом безопасности: доказуемая мультихранилищная транзакционность (Room + SharedPreferences + медиа) и изолированный откат находятся в разработке. Создание, экспорт и полная проверка архивов работают в штатном режиме.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text("Восстановление временно недоступно. Архив можно сохранить и проверить.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             latestReport?.let { report ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))) {

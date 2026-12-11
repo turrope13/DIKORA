@@ -363,7 +363,7 @@ class GlobalSearchCoordinator(
 
         community?.let { data ->
             val profile = data.snapshot.profile
-            val hasUserProfileData = profile.displayName != DEFAULT_PROFILE_NAME || profile.bio.isNotBlank() ||
+            val hasUserProfileData = profile.hasCustomName || profile.bio.isNotBlank() ||
                 profile.region.isNotBlank() || profile.interests.isNotEmpty()
             if (hasUserProfileData && profile.id.isBlank()) {
                 warnings[GlobalSearchModule.COMMUNITY] = appendWarning(warnings[GlobalSearchModule.COMMUNITY], "Профиль с пустым ID не включён в выдачу.")
@@ -371,9 +371,9 @@ class GlobalSearchCoordinator(
             if (hasUserProfileData && profile.id.isNotBlank()) {
                 add(GlobalSearchModule.COMMUNITY, result(
                     normalized, GlobalSearchModule.COMMUNITY, GlobalSearchTarget.COMMUNITY_PROFILE, profile.id,
-                    profile.displayName.ifBlank { "Локальный профиль" }, "Локальный профиль · только на устройстве",
+                    profile.visibleName.ifBlank { "Локальный профиль" }, "Локальный профиль · только на устройстве",
                     "Профиль", profile.visibility.label, profile.createdAt, null,
-                    listOf(profile.displayName, profile.bio, profile.region) + profile.interests.map { it.label }
+                    listOf(profile.visibleName, profile.bio, profile.region) + profile.interests.map { it.label }
                 ))
             }
             unique(GlobalSearchModule.COMMUNITY, data.snapshot.drafts) { it.id }.values.filter { it.status != CommunityDraftStatus.PUBLISHED }.forEach { draft ->
@@ -584,7 +584,6 @@ class GlobalSearchCoordinator(
         const val MAX_RESULTS_TOTAL = 320
         const val MAX_TITLE_LENGTH = 180
         const val MAX_DESCRIPTION_LENGTH = 240
-        const val DEFAULT_PROFILE_NAME = "Гость DIKORA"
         val DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
         val PHONE_PATTERN = Regex("(?<!\\w)(?:\\+?\\d[\\d\\s().-]{5,}\\d)(?!\\w)")
         val COORDINATE_PAIR_PATTERN = Regex("(?<!\\d)[+-]?\\d{1,3}[.,]\\d{4,}\\s*[,;/]\\s*[+-]?\\d{1,3}[.,]\\d{4,}(?!\\d)")

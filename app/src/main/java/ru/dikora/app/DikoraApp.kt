@@ -148,6 +148,7 @@ import ru.dikora.app.ui.screens.PersonalControlCenterScreen
 import ru.dikora.app.ui.screens.ControlCenterModule
 import ru.dikora.app.ui.screens.ControlCenterModuleInfo
 import ru.dikora.app.ui.screens.ControlCenterStoreState
+import ru.dikora.app.ui.screens.BackupCenterScreen
 import ru.dikora.app.ui.screens.OfflineCenterScreen
 import ru.dikora.app.ui.components.LocalExportCoordinatorHost
 import ru.dikora.app.ui.theme.DikoraTheme
@@ -478,6 +479,7 @@ private fun MainShell(
     var showControlCenter by rememberSaveable { mutableStateOf(false) }
     var returnToControlCenter by rememberSaveable { mutableStateOf(false) }
     var showOfflineCenter by rememberSaveable { mutableStateOf(false) }
+    var showBackupCenter by rememberSaveable { mutableStateOf(false) }
     var returnToOfflineCenter by rememberSaveable { mutableStateOf(false) }
     var offlineCenterOriginTab by rememberSaveable { mutableStateOf(selectedTab) }
     var controlCenterModuleInfo by remember { mutableStateOf(ControlCenterModule.entries.map { ControlCenterModuleInfo(it, state = "Не проверено", detail = "Чтение выполняется при открытии центра управления.") }) }
@@ -884,9 +886,11 @@ private fun MainShell(
             ControlCenterModule.INTELLIGENCE -> { aiLaunchContext = AiLaunchContext(); pendingAiQuestion = null; showAi = true }
         }
     }
-    val hasOverlayOpen = showControlCenter || returnToControlCenter || showOfflineCenter || returnToOfflineCenter || showFieldMode || returnToFieldAfterModule || showAi || showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog || showGlobalSearch || returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
+    val hasOverlayOpen = showBackupCenter || showControlCenter || returnToControlCenter || showOfflineCenter || returnToOfflineCenter || showFieldMode || returnToFieldAfterModule || showAi || showGear || showPlanner || showKnowledge || showSafety || showWeather || showCommunity || showFeatureCatalog || showGlobalSearch || returnToGlobalSearchFromJournal || returnToGlobalSearchFromPlace
     BackHandler(enabled = hasOverlayOpen || hasTabHistory || selectedTab != AppTab.HOME) {
-        if (showOfflineCenter) {
+        if (showBackupCenter) {
+            showBackupCenter = false
+        } else if (showOfflineCenter) {
             showOfflineCenter = false
         } else if (returnToOfflineCenter) {
             returnToControlCenterNow()
@@ -978,7 +982,7 @@ private fun MainShell(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter &&
+            if (!showGear && !showPlanner && !showSafety && !showWeather && !showCommunity && !showFeatureCatalog && !showFieldMode && !showGlobalSearch && !showControlCenter && !showOfflineCenter && !showBackupCenter &&
                 !returnToControlCenter && !returnToOfflineCenter && !returnToFieldAfterModule &&
                 !returnToGlobalSearchFromJournal && !returnToGlobalSearchFromPlace &&
                 (!showKnowledge || !contextualKnowledge)) {
@@ -1027,7 +1031,11 @@ private fun MainShell(
             }
         }
     ) { padding ->
-        if (showOfflineCenter) {
+        if (showBackupCenter) {
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                BackupCenterScreen(onBack = { showBackupCenter = false })
+            }
+        } else if (showOfflineCenter) {
             Box(Modifier.fillMaxSize().padding(padding)) {
                 OfflineCenterScreen(
                     journalRepository = journalRepository,
@@ -1264,7 +1272,7 @@ private fun MainShell(
                     onOpenFieldMode = { showFeatureCatalog = false; showFieldMode = true },
                     onOpenPlaces = { showFeatureCatalog = false; onSelectTab(AppTab.PLACES) },
                     onOpenOfflineCenter = { showFeatureCatalog = false; showOfflineCenter = true },
-                    onOpenBackupCenter = { showFeatureCatalog = false; showOfflineCenter = true },
+                    onOpenBackupCenter = { showBackupCenter = true },
                     onOpenControlCenter = { showFeatureCatalog = false; showControlCenter = true },
                     onOpenProfile = { showFeatureCatalog = false; onSelectTab(AppTab.PROFILE) },
                     onSearchPersonalData = { query -> openGlobalSearch(initialQuery = query, fromCatalog = true) }
@@ -1635,9 +1643,15 @@ private fun MainShell(
                 AppTab.PROFILE -> ProfileScreen(
                     darkTheme,
                     onDarkThemeChange,
-                    onOpenCommunity = { pendingCommunityOutingId = null; showCommunity = true },
+                    onOpenCommunity = {
+                        pendingCommunityOutingId = null
+                        pendingCommunityDraftId = null
+                        pendingCommunityProfile = true
+                        showCommunity = true
+                    },
                     onOpenControlCenter = { showControlCenter = true; returnToControlCenter = false },
-                    onOpenOfflineCenter = ::openOfflineCenter
+                    onOpenOfflineCenter = ::openOfflineCenter,
+                    onOpenBackupCenter = { showBackupCenter = true }
                 )
             }
         }
