@@ -1,0 +1,3 @@
+# Cycle 082 — community privacy consistency
+
+One coordinate heuristic is shared by the draft UI, repository preparation and text share. It recognizes decimal pairs with two or more fractional digits, optional signs and common separators. This is a conservative warning, not anonymization. UI passes the persisted draft revision to preparation; stale confirmations are rejected and exhausted revisions cannot wrap. Four regression tests. Existing optional repository argument preserves other callers; the local-only publication model is unchanged. No network service, permissions, dependencies or APK. Android CI pending.

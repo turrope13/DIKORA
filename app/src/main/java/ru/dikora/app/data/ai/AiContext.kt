@@ -15,6 +15,7 @@ import ru.dikora.app.data.journal.JournalRepository
 import ru.dikora.app.data.journal.unambiguousJournalOutings
 import ru.dikora.app.data.journal.selectJournalEvents
 import ru.dikora.app.data.journal.OutingKind
+import ru.dikora.app.data.journal.JournalEventType
 import ru.dikora.app.data.journal.OutingStatus
 import ru.dikora.app.data.knowledge.KnowledgeLoadResult
 import ru.dikora.app.data.knowledge.KnowledgeSourceStatus
@@ -37,6 +38,14 @@ import ru.dikora.app.data.community.CommunityRepository
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Domain events are evidence only for their compatible outing kind. */
+internal fun isAiJournalEventCompatible(kind: OutingKind?, type: JournalEventType): Boolean =
+    kind != null && when (type) {
+        JournalEventType.FISHING_RESULT -> kind == OutingKind.FISHING
+        JournalEventType.HUNT_OBSERVATION -> kind == OutingKind.HUNTING
+        else -> true
+    }
 
 data class AiLocalRecord(
     val module: AiModule,
@@ -98,11 +107,12 @@ class AiContextGateway(
                             if (article.isArchived || article.sourceStatus == KnowledgeSourceStatus.WITHDRAWN) return@forEach
                             records += AiLocalRecord(
                                 AiModule.KNOWLEDGE, article.id, article.title,
-                                listOf(article.category.label, article.summary, article.body.take(6_000), article.regionalNotes, article.seasonalNotes,
+                                listOf(article.category.label, article.scientificName.orEmpty(), article.summary, article.body.take(6_000), article.regionalNotes, article.seasonalNotes,
                                     article.subjects.joinToString(), article.evidence.joinToString { "${it.kind.label} (${it.checkedOn})" }
                                 ).filter(String::isNotBlank).joinToString(" · "),
                                 "article", article.verifiedAt,
-                                mapOf("status" to article.sourceStatus.label, "archived" to article.isArchived.toString(), "category" to article.category.label, "materialType" to article.category.materialType().label, "source" to article.sourceTitle, "sourceUrl" to article.sourceUrl.orEmpty(), "regional" to article.regionalNotes, "seasonal" to article.seasonalNotes),
+                                mapOf("status" to article.sourceStatus.label, "archived" to article.isArchived.toString(), "category" to article.category.label, "materialType" to article.category.materialType().label, "source" to article.sourceTitle, "sourceUrl" to article.sourceUrl.orEmpty(), "regional" to article.regionalNotes, "seasonal" to article.seasonalNotes,
+                                    "scientificName" to article.scientificName.orEmpty(), "regions" to article.regions.joinToString { it.label }),
                                 article.verifiedAt, article.sourceTitle, article.sourceUrl
                             )
                         }
@@ -139,7 +149,11 @@ class AiContextGateway(
             val rawOutings = journal.observeOutings().first()
             outingRows = unambiguousJournalOutings(rawOutings)
             val selection = selectJournalEvents(journal.loadAllEventsForAnalytics(), outingRows.mapTo(hashSetOf()) { it.id })
-            val events = selection.events
+            val outingKinds = outingRows.associate { it.id to it.kind }
+            val events = selection.events.filter { isAiJournalEventCompatible(outingKinds[it.outingId], it.type) }
+            if (events.size != selection.events.size) {
+                warnings += "JOURNAL: исключены события, не соответствующие типу выезда."
+            }
             if (selection.ambiguousIds.isNotEmpty() || rawOutings.distinct().size != outingRows.size) {
                 warnings += "JOURNAL: неоднозначные записи исключены из контекста."
             }

@@ -159,7 +159,7 @@ fun DikoraModuleHeader(title: String, subtitle: String, icon: ImageVector, onBac
             Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 0.sp)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 360 && androidx.compose.ui.platform.LocalDensity.current.fontScale < 1.3f) {
+        if (showDikoraDecorativeHeader(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(DikoraTokens.iconMedium))
         }
     }
@@ -170,6 +170,7 @@ fun DikoraModuleHeader(title: String, subtitle: String, icon: ImageVector, onBac
 fun DikoraExpeditionHeader(title: String, subtitle: String, icon: ImageVector, assetPath: String, onBack: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         DikoraModuleHeader(title, subtitle, icon, onBack)
+        if (showDikoraDecorativeHeader(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
         Box(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = 6.dp).clip(RoundedCornerShape(20.dp))) {
             DikoraAssetImage(assetPath = assetPath, contentDescription = null,
                 modifier = Modifier.fillMaxWidth().height(104.dp), shape = RoundedCornerShape(20.dp))
@@ -179,16 +180,27 @@ fun DikoraExpeditionHeader(title: String, subtitle: String, icon: ImageVector, a
                 Text("DIKORA", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 2.sp), fontWeight = FontWeight.Bold, color = Color.White)
             }
         }
+        }
     }
 }
 
 @Composable
 fun DikoraScenicHeading(title: String, subtitle: String, assetPath: String, modifier: Modifier = Modifier) {
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    if (!showDikoraDecorativeHeader(widthDp, fontScale)) {
+        Column(modifier.fillMaxWidth().padding(vertical = DikoraTokens.spaceSmall),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
     Box(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).heightIn(min = 132.dp)) {
         DikoraAssetImage(assetPath, null, Modifier.matchParentSize(), shape = RoundedCornerShape(22.dp))
         Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Color(0xF5102B1C), Color(0x99102B1C)))))
         Column(Modifier.align(Alignment.BottomStart).padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Color.White)
         }
     }
@@ -261,7 +273,7 @@ fun DikoraSearchField(value: String, onValueChange: (String) -> Unit, label: Str
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth().heightIn(min = DikoraTokens.controlHeight),
+        modifier = modifier.fillMaxWidth().heightIn(min = adaptiveControlHeight()),
         singleLine = true,
         label = { Text(label) },
         shape = DikoraTokens.controlRadius,
@@ -282,11 +294,7 @@ fun DikoraSearchField(value: String, onValueChange: (String) -> Unit, label: Str
 @Composable
 private fun adaptiveControlHeight(): Dp {
     val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    return when {
-        scale >= 2f -> 80.dp
-        scale >= 1.3f -> 64.dp
-        else -> DikoraTokens.controlHeight
-    }
+    return dikoraControlHeightDp(scale).dp
 }
 
 @Composable
@@ -360,13 +368,12 @@ fun DikoraIllustratedEmptyState(
             modifier = Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            DikoraAssetImage(
-                assetPath = assetPath,
-                contentDescription = null,
-                modifier = Modifier.fillMaxWidth().height(110.dp),
-                shape = DikoraTokens.subtleRadius,
-                fallbackIcon = fallbackIcon
-            )
+            if (showDikoraDecorativeHeader(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp, androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
+                DikoraAssetImage(assetPath = assetPath, contentDescription = null,
+                    modifier = Modifier.fillMaxWidth().height(110.dp), shape = DikoraTokens.subtleRadius, fallbackIcon = fallbackIcon)
+            } else {
+                Icon(fallbackIcon, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+            }
             Spacer(Modifier.size(DikoraTokens.spaceSmall))
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(
@@ -400,7 +407,7 @@ fun DikoraErrorState(message: String, modifier: Modifier = Modifier, retryLabel:
         Column(Modifier.fillMaxWidth().padding(DikoraTokens.spaceMedium), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Не удалось выполнить действие", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onErrorContainer)
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-            if (onRetry != null) OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = DikoraTokens.touchTarget)) { Text(retryLabel, color = MaterialTheme.colorScheme.onErrorContainer) }
+            if (onRetry != null) OutlinedButton(onClick = onRetry, modifier = Modifier.heightIn(min = adaptiveControlHeight())) { Text(retryLabel, color = MaterialTheme.colorScheme.onErrorContainer) }
         }
     }
 }
@@ -1205,8 +1212,10 @@ internal fun DikoraBottomNavigation(
     val forest = DikoraPalette.ForestGreen
     val active = Color(0xFFE1EED7)
     val inactive = Color(0xFFC0D2C2)
-    val compactLabels = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f ||
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 360
+    val widthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val compactLabels = preferStackedDikoraContent(widthDp, fontScale)
+    val iconsOnly = useIconOnlyDikoraNavigation(widthDp, fontScale)
     val labelStyle = if (compactLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
     val itemColors = NavigationBarItemDefaults.colors(
         selectedIconColor = forest,
@@ -1229,20 +1238,21 @@ internal fun DikoraBottomNavigation(
     Surface(color = forest, tonalElevation = 0.dp, shadowElevation = 2.dp, modifier = modifier) {
         NavigationBar(containerColor = forest, tonalElevation = 0.dp) {
             items.forEach { item ->
+                val navigationLabel: @Composable () -> Unit = {
+                    Text(
+                        item.title,
+                        fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
+                        style = labelStyle,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
+                }
                 NavigationBarItem(
                     selected = item.selected,
                     onClick = item.open,
-                    icon = { Icon(item.icon, contentDescription = null) },
-                    label = {
-                        Text(
-                            item.title,
-                            fontWeight = if (item.selected) FontWeight.Bold else FontWeight.Medium,
-                            style = labelStyle,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                    },
+                    icon = { Icon(item.icon, contentDescription = if (iconsOnly) item.title else null) },
+                    label = if (iconsOnly) null else navigationLabel,
                     colors = itemColors
                 )
             }
@@ -1270,7 +1280,7 @@ fun DikoraFilterChip(
         selected = selected,
         onClick = onClick,
         label = label,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = DikoraTokens.touchTarget),
         enabled = enabled,
         leadingIcon = leadingIcon,
         shape = DikoraTokens.controlRadius,

@@ -35,6 +35,7 @@ class CommunityRepository(
         val result = storage.update { latest ->
             before = latest
             val old = latest.drafts.singleOrNull { it.id == draft.id }
+            require(old?.updatedAt != Long.MAX_VALUE) { "Версия черновика исчерпана." }
             val now = System.currentTimeMillis()
             val saved = draft.copy(
                 id = old?.id ?: draft.id.takeIf(String::isNotBlank) ?: UUID.randomUUID().toString(),
@@ -52,14 +53,19 @@ class CommunityRepository(
         before?.let { finish(result, it) } ?: result
     }
 
-    fun markReady(id: String, photoPrivacyConfirmed: Boolean, coordinateDisclosureConfirmed: Boolean): CommunityWriteResult = synchronized(PHOTO_MUTATION_LOCK) {
+    fun markReady(id: String, photoPrivacyConfirmed: Boolean, coordinateDisclosureConfirmed: Boolean,
+        expectedUpdatedAt: Long? = null): CommunityWriteResult = synchronized(PHOTO_MUTATION_LOCK) {
         val before = successfulSnapshotOrNull() ?: return@synchronized CommunityWriteResult.Failure(loadFailure())
         val matches = before.drafts.filter { it.id == id }
         if (matches.size != 1) return@synchronized CommunityWriteResult.Failure("Черновик не найден или его ID неоднозначен.")
         val draft = matches.single()
+        if (expectedUpdatedAt != null && draft.updatedAt != expectedUpdatedAt)
+            return@synchronized CommunityWriteResult.Failure("Черновик изменился. Повтори проверку приватности.")
+        if (draft.updatedAt == Long.MAX_VALUE)
+            return@synchronized CommunityWriteResult.Failure("Версия черновика исчерпана.")
         if (draft.title.isBlank() || draft.body.isBlank()) return@synchronized CommunityWriteResult.Failure("Для подготовки публикации добавь заголовок и текст.")
         if (draft.photoFileNames.isNotEmpty() && !photoPrivacyConfirmed) return@synchronized CommunityWriteResult.Failure("Подтверди проверку фотографий: EXIF и геометки могут сохраниться.")
-        if (containsCoordinatePair(draft) && !coordinateDisclosureConfirmed) return@synchronized CommunityWriteResult.Failure("В тексте обнаружен формат, похожий на координаты. Удали его или отдельно подтверди осознанное раскрытие.")
+        if (communityDraftContainsCoordinates(draft) && !coordinateDisclosureConfirmed) return@synchronized CommunityWriteResult.Failure("В тексте обнаружен формат, похожий на координаты. Удали его или отдельно подтверди осознанное раскрытие.")
         val updatedDraft = draft.copy(
             visibility = CommunityVisibility.PREPARED,
             status = CommunityDraftStatus.READY_FOR_PUBLICATION,
@@ -139,8 +145,4 @@ class CommunityRepository(
         snapshot.drafts.forEach { addAll(it.photoFileNames) }
     }
 
-    private fun containsCoordinatePair(draft: CommunityDraft): Boolean {
-        val coordinatePattern = Regex("(?<!\\d)-?\\d{1,3}[.,]\\d{4,}\\s*[,;/]\\s*-?\\d{1,3}[.,]\\d{4,}(?!\\d)")
-        return coordinatePattern.containsMatchIn(listOf(draft.title, draft.body, draft.tags.joinToString(" "), draft.region).joinToString(" "))
-    }
 }

@@ -1,0 +1,3 @@
+# Cycle 079 — shared accessibility layout
+
+Extends existing PR #48. Scenic headers become text-only on narrow or large-font layouts; heading semantics are retained in both modes. Retry controls use the same adaptive minimum height as primary controls. Adds boundary tests for width, font scale and navigation thresholds. The earlier PR also includes responsive expedition/empty-state headers, adaptive search controls, accessible navigation and explicit status labels. Previous CI was cancelled; the new commit triggers fresh CI. No screenshot, TalkBack or device validation has been performed. No APK, dependencies or production merge in this cycle.
