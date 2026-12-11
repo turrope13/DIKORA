@@ -5,10 +5,11 @@ data class GearKitHealth(
     val totalReferences: Int,
     val missingItemIds: Set<String>,
     val repairItemIds: Set<String>,
-    val wornItemIds: Set<String>
+    val wornItemIds: Set<String>,
+    val outOfStockItemIds: Set<String> = emptySet()
 ) {
     val hasNoKnownConditionIssues: Boolean get() =
-        totalReferences > 0 && missingItemIds.isEmpty() && repairItemIds.isEmpty() && wornItemIds.isEmpty()
+        totalReferences > 0 && missingItemIds.isEmpty() && repairItemIds.isEmpty() && wornItemIds.isEmpty() && outOfStockItemIds.isEmpty()
 }
 
 data class GearInventoryAnalytics(
@@ -38,7 +39,8 @@ fun analyzeGearInventory(snapshot: GearSnapshot): GearInventoryAnalytics {
         GearKitHealth(
             kit.id, ids.size, ids - byId.keys,
             ids.filter { byId[it]?.condition == GearCondition.REPAIR }.toSet(),
-            ids.filter { byId[it]?.condition == GearCondition.WORN }.toSet()
+            ids.filter { byId[it]?.condition == GearCondition.WORN }.toSet(),
+            ids.filter { byId[it]?.quantity == 0 }.toSet()
         )
     }
     return GearInventoryAnalytics(
