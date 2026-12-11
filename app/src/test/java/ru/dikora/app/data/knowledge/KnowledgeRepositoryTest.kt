@@ -73,6 +73,41 @@ class KnowledgeRepositoryTest {
     }
 
     @Test
+    fun identifierMatchesCanonicalUnicodeWithoutTreatingSubstringsAsWords() {
+        val article = catalog.articles.first().copy(summary = "Синий цвет", body = "сомнение", seasonalNotes = "")
+        val entry = KnowledgeEntry(article, KnowledgePersonalRecord(article.id))
+        // The decomposed form of й must match the precomposed form.
+        val normalized = identifyKnowledgeCandidates(listOf(entry), "синии\u0306 цвет", KnowledgeCategory.FISH, null)
+        assertEquals(listOf(entry), normalized.map { it.entry })
+        assertTrue(identifyKnowledgeCandidates(listOf(entry), "сом", KnowledgeCategory.FISH, null).isEmpty())
+    }
+
+    @Test
+    fun damagedNumericCatalogAndPersonalFieldsAreRejectedWithoutOverwrite() {
+        repository.load()
+        val key = "catalog_v1"
+        val valid = requireNotNull(catalogPreferences.getString(key, null))
+        for (bad in listOf(
+            org.json.JSONObject(valid).put("revision", "1").toString(),
+            org.json.JSONObject(valid).put("revision", 1.5).toString(),
+            org.json.JSONObject(valid).apply { getJSONArray("articles").getJSONObject(0).put("catalogRevision", 1.5) }.toString(),
+            org.json.JSONObject(valid).put("articles", org.json.JSONArray()).toString()
+        )) {
+            catalogPreferences.edit().putString(key, bad).commit()
+            assertTrue(SharedPreferencesKnowledgeCatalogStorage(context).load() is KnowledgeCatalogLoadResult.Failure)
+            val readable = repository.load() as KnowledgeLoadResult.Success
+            assertTrue(readable.entries.isNotEmpty())
+            assertTrue(readable.catalogWarning != null)
+            assertEquals(bad, catalogPreferences.getString(key, null))
+        }
+        val invalidPersonal = """[{"articleId":"fish-perch-eu","isFavorite":false,"note":"","isSavedOffline":false,"lastViewedAt":1.5}]"""
+        personalPreferences.edit().putString("personal_v1", invalidPersonal).commit()
+        assertTrue(SharedPreferencesKnowledgePersonalStorage(context).load() is KnowledgePersonalLoadResult.Failure)
+        assertTrue(repository.setFavorite("fish-perch-eu", true).isFailure)
+        assertEquals(invalidPersonal, personalPreferences.getString("personal_v1", null))
+    }
+
+    @Test
     fun russianCatalogFacetsAndPhotosAreConsistent() {
         val bundled = AssetKnowledgeCatalogProvider(context).load().getOrThrow()
         assertEquals(KnowledgeCategory.entries.toSet(), bundled.articles.map { it.category }.toSet())

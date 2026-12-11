@@ -1,7 +1,5 @@
 package ru.dikora.app.data.knowledge
 
-import java.util.Locale
-
 data class KnowledgeCandidate(
     val entry: KnowledgeEntry,
     val matchedTraits: List<String>,
@@ -17,9 +15,7 @@ fun identifyKnowledgeCandidates(
     checkCancellation: () -> Unit = {}
 ): List<KnowledgeCandidate> {
     // Compare complete lexical tokens, not substrings (e.g. «сом» inside «сомнение»).
-    val separators = Regex("[^\\p{L}\\p{N}\\p{M}]+")
-    fun normalize(text: String) = text.lowercase(Locale.ROOT).replace('ё', 'е')
-        .replace(separators, " ").trim()
+    fun normalize(text: String) = normalizeKnowledgeSearchText(text)
     val traits = observations.split(',', ';', '\n').asSequence().map(String::trim)
         .filter { normalize(it).isNotEmpty() }.distinctBy(::normalize).take(12)
         .map { it to " ${normalize(it)} " }.toList()

@@ -177,7 +177,7 @@ class SharedPreferencesKnowledgePersonalStorage internal constructor(private val
 
 private fun String.toCatalog(): KnowledgeCatalog {
     val root = JSONObject(this)
-    val revision = root.optInt("revision", -1)
+    val revision = root.requiredInt("revision")
     val array = root.optJSONArray("articles") ?: throw JSONException("В каталоге отсутствует список статей.")
     val articles = buildList {
         for (index in 0 until array.length()) {
@@ -267,12 +267,12 @@ private fun JSONObject.optionalString(key: String): String? {
     return (opt(key) as? String)?.takeIf(String::isNotBlank) ?: throw JSONException("Поле $key имеет неверный формат.")
 }
 
-private fun JSONObject.requiredLong(key: String): Long = (opt(key) as? Number)?.toLong()
+private fun JSONObject.requiredLong(key: String): Long = ru.dikora.app.data.core.StoredNumbers.exactLong(opt(key))
     ?: throw JSONException("Поле $key имеет неверный формат.")
 
 private fun JSONObject.optionalLong(key: String): Long? {
     if (!has(key) || isNull(key)) return null
-    return (opt(key) as? Number)?.toLong() ?: throw JSONException("Поле $key имеет неверный формат.")
+    return requiredLong(key)
 }
 
 private fun JSONObject.requiredInt(key: String): Int {
@@ -307,6 +307,7 @@ private fun KnowledgePersonalRecord.toJson() = JSONObject()
 
 private fun validateCatalog(catalog: KnowledgeCatalog) {
     require(catalog.revision > 0) { "Версия каталога должна быть положительной." }
+    require(catalog.articles.isNotEmpty()) { "Каталог должен содержать материалы." }
     require(catalog.articles.map { it.id }.distinct().size == catalog.articles.size) { "В каталоге повторяются ID статей." }
     catalog.articles.forEach { article ->
         require(article.id.isNotBlank() && article.title.isNotBlank() && article.summary.isNotBlank() && article.body.isNotBlank()) { "В статье отсутствуют ID или содержание." }

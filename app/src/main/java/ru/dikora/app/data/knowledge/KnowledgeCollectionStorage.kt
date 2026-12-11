@@ -57,7 +57,8 @@ class SharedPreferencesKnowledgeCollectionStorage internal constructor(
                         observedDocument = before
                     )
                 }
-                if (after == before) return@synchronized CollectionWriteResult.Updated(before)
+                // A previous failed commit can leave an identical document in memory.
+                // Confirm even an idempotent retry; do not infer durability from equality.
 
                 val encoded = try {
                     after.toJson().toString()
@@ -96,7 +97,10 @@ class SharedPreferencesKnowledgeCollectionStorage internal constructor(
                     val commitMessage = commitFailureMessage
                     when (val observed = readAfterWrite()) {
                         is CollectionLoadResult.Success -> when (observed.document) {
-                            before -> CollectionWriteResult.NotWritten(
+                            before -> if (before == after) CollectionWriteResult.Uncertain(
+                                "Не удалось подтвердить сохранность неизменённого документа.",
+                                observedDocument = observed.document
+                            ) else CollectionWriteResult.NotWritten(
                                 commitMessage?.let { "Commit не подтвердил запись: $it" }
                                     ?: "Commit не подтвердил запись; повторное чтение показывает прежнее состояние.",
                                 observedDocument = observed.document
