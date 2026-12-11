@@ -1,0 +1,3 @@
+# Cycle 108 — adaptive workspace controls
+
+Shortcut editor uses measured dialog content width and system font scale to stack reorder controls. Density and tool selection rows now expose a single selectable/toggleable target with radio/checkbox semantics and a minimum 48dp height. Home shortcut minimum height respects accessibility text scaling while preserving user density. Invalid grid geometry fails to one column instead of a potentially crowded layout. Four added pure regression tests. No new dependencies, permissions, APK or paid services. CI and real-device accessibility acceptance remain pending.
