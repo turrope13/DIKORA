@@ -25,7 +25,8 @@ class RestoreTransactionProtocolTest {
         assertEquals(RestoreProtocolAction.RECORD_PREPARED, nextRestoreAction(input(RestoreJournalPhase.PREPARING)))
         assertEquals(RestoreProtocolAction.RECORD_APPLYING, nextRestoreAction(input(RestoreJournalPhase.PREPARED)))
         assertEquals(RestoreProtocolAction.APPLY_CANDIDATE, nextRestoreAction(input(RestoreJournalPhase.APPLYING)))
-        assertEquals(RestoreProtocolAction.RECORD_COMMITTED, nextRestoreAction(input(RestoreJournalPhase.APPLYING).copy(liveResult = RestoreLiveResult.VERIFIED)))
+        assertEquals(RestoreProtocolAction.RECORD_COMMITTED, nextRestoreAction(input(RestoreJournalPhase.APPLYING).copy(liveResult = RestoreLiveResult.VERIFIED,
+            liveEvidence = RestoreLiveEvidence(id, RestoreCheckpointRole.CANDIDATE))))
     }
 
     @Test fun restartNeverReplaysCandidateOrTrustsOldLiveVerification() {
@@ -44,9 +45,38 @@ class RestoreTransactionProtocolTest {
     @Test fun rollbackMustBeVerifiedBeforeTerminalState() {
         val rollback = input(RestoreJournalPhase.ROLLING_BACK)
         assertEquals(RestoreProtocolAction.RESTORE_BASELINE, nextRestoreAction(rollback))
-        assertEquals(RestoreProtocolAction.RECORD_ROLLED_BACK, nextRestoreAction(rollback.copy(liveResult = RestoreLiveResult.VERIFIED)))
+        assertEquals(RestoreProtocolAction.RECORD_ROLLED_BACK, nextRestoreAction(rollback.copy(liveResult = RestoreLiveResult.VERIFIED,
+            liveEvidence = RestoreLiveEvidence(id, RestoreCheckpointRole.BASELINE))))
         assertEquals(RestoreProtocolAction.RECORD_RECOVERY_REQUIRED, nextRestoreAction(rollback.copy(liveResult = RestoreLiveResult.FAILED_OR_UNCERTAIN)))
         assertEquals(RestoreProtocolAction.RESTORE_BASELINE, nextRestoreAction(rollback.copy(liveResult = RestoreLiveResult.VERIFIED, recoveringAfterRestart = true)))
+    }
+
+    @Test fun candidateCommitRejectsMissingWrongOperationAndWrongRoleEvidence() {
+        val applying = input(RestoreJournalPhase.APPLYING).copy(liveResult = RestoreLiveResult.VERIFIED)
+        for (invalid in listOf(null, RestoreLiveEvidence(UUID.randomUUID(), RestoreCheckpointRole.CANDIDATE),
+            RestoreLiveEvidence(id, RestoreCheckpointRole.BASELINE))) {
+            assertEquals(RestoreProtocolAction.RECORD_ROLLING_BACK,
+                nextRestoreAction(applying.copy(liveEvidence = invalid)))
+        }
+    }
+
+    @Test fun rollbackCannotFinishWithCandidateEvidence() {
+        val rollback = input(RestoreJournalPhase.ROLLING_BACK).copy(liveResult = RestoreLiveResult.VERIFIED)
+        for (invalid in listOf(null, RestoreLiveEvidence(UUID.randomUUID(), RestoreCheckpointRole.BASELINE),
+            RestoreLiveEvidence(id, RestoreCheckpointRole.CANDIDATE))) {
+            assertEquals(RestoreProtocolAction.RECORD_RECOVERY_REQUIRED,
+                nextRestoreAction(rollback.copy(liveEvidence = invalid)))
+        }
+    }
+
+    @Test fun contradictoryUnattemptedEvidenceCannotAuthorizeMutation() {
+        val evidence = RestoreLiveEvidence(id, RestoreCheckpointRole.CANDIDATE)
+        assertEquals(RestoreProtocolAction.HOLD,
+            nextRestoreAction(input(RestoreJournalPhase.PREPARED).copy(liveEvidence = evidence)))
+        assertEquals(RestoreProtocolAction.RECORD_ROLLING_BACK,
+            nextRestoreAction(input(RestoreJournalPhase.APPLYING).copy(liveEvidence = evidence)))
+        assertEquals(RestoreProtocolAction.RECORD_RECOVERY_REQUIRED,
+            nextRestoreAction(input(RestoreJournalPhase.ROLLING_BACK).copy(liveEvidence = evidence)))
     }
 
     @Test fun everySuggestedJournalTransitionIsLegal() {

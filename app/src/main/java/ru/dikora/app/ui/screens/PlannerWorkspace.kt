@@ -48,10 +48,15 @@ internal data class PlannerPreparationProgress(
 ) {
     val completedWork: Int get() = completedTasks + completedRequiredItems + checkedGear + packedGear
     val totalWork: Int get() = totalTasks + totalRequiredItems + selectedGear * 2
-    val fraction: Float get() = if (totalWork == 0) 1f else (completedWork.toFloat() / totalWork).coerceIn(0f, 1f)
-    val percent: Int get() = (fraction * 100).toInt()
+    val fraction: Float get() = if (totalWork == 0 || unresolvedKitCount > 0) 0f else (completedWork.toFloat() / totalWork).coerceIn(0f, 1f)
+    val percent: Int? get() = if (totalWork == 0 || unresolvedKitCount > 0) null
+        else (completedWork.toLong() * 100 / totalWork).toInt().coerceIn(0, 100)
     val hasIncomplete: Boolean get() = completedWork < totalWork || missingGearCount > 0 || unresolvedKitCount > 0
 }
+
+/** Only fully evaluable plans contribute; unknown and empty checklists are not zero or 100%. */
+internal fun averagePlannerPreparationProgress(progress: List<PlannerPreparationProgress>): Int? =
+    progress.mapNotNull { it.percent }.takeIf { it.isNotEmpty() }?.average()?.toInt()
 
 internal fun plannerPreparationProgress(
     plan: PlannerPlan,

@@ -40,6 +40,38 @@ class RouteStore(context: Context) {
         }
     }
 
+    /** A null baseline means creation only. An edited or deleted route must never be silently replaced. */
+    fun saveIfUnchanged(route: SavedRoute, expected: SavedRoute?): Result<Unit> =
+        withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+            synchronized(lock) {
+                runCatching {
+                    validate(route)
+                    require(expected == null || expected.id == route.id)
+                    val routes = read()
+                    val current = routes.singleOrNull { it.id == route.id }
+                    check(current == expected) { "Маршрут изменился или удалён. Сохрани изменения отдельно или открой актуальную версию." }
+                    if (current != route) write(routes.filterNot { it.id == route.id } + route)
+                }
+            }
+        }
+
+    fun deleteIfUnchanged(expected: SavedRoute): Result<Unit> =
+        withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
+            synchronized(lock) {
+                runCatching {
+                    val routes = read()
+                    check(routes.singleOrNull { it.id == expected.id } == expected) {
+                        "Маршрут изменился или удалён. Обнови список перед удалением."
+                    }
+                    val links = readLinks()
+                    require(links.keys().asSequence().none { links.getString(it) == expected.id }) {
+                        "Маршрут связан с планами. Сначала убери связи в планировщике."
+                    }
+                    write(routes.filterNot { it.id == expected.id })
+                }
+            }
+        }
+
     fun delete(id: String): Result<Unit> = withRestoreDocumentWrite({ Result.failure(IllegalStateException("Запись временно заблокирована.")) }) {
         synchronized(lock) {
             runCatching {

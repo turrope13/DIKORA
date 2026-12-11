@@ -28,6 +28,7 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var routes by remember { mutableStateOf<List<SavedRoute>?>(null) }
     var draft by remember { mutableStateOf<SavedRoute?>(null) }
+    var editBaseline by remember { mutableStateOf<SavedRoute?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SavedRoute?>(null) }
@@ -99,13 +100,13 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                 if (routes == null && error == null) CircularProgressIndicator()
                 routes.orEmpty().forEach { route ->
                     Row {
-                        TextButton(onClick = { draft = route; error = null }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(route.title) }
+                        TextButton(onClick = { editBaseline = route; draft = route; error = null }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(route.title) }
                         TextButton(onClick = { pendingDelete = route }, enabled = !busy) { Text("Удалить") }
                     }
                 }
                 OutlinedButton(onClick = { exportMessage = null; exportPicker.launch("dikora-routes.json") }, enabled = !busy && routes != null) { Text("Экспорт JSON маршрутов") }
                 OutlinedButton(onClick = { importPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, enabled = !busy && routes != null) { Text("Проверить JSON маршрутов") }
-                Button(onClick = { draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList()) }, enabled = routes != null && !busy) { Text("Новый маршрут") }
+                Button(onClick = { editBaseline = null; draft = SavedRoute(UUID.randomUUID().toString(), "", emptyList()); error = null }, enabled = routes != null && !busy) { Text("Новый маршрут") }
             } else {
                 OutlinedTextField(current.title, { draft = current.copy(title = it) }, label = { Text("Название") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
                 Row { Checkbox(current.returnToStart, { draft = current.copy(returnToStart = it) }, enabled = !busy); Text("Вернуться к старту", Modifier.padding(top = 12.dp)) }
@@ -113,6 +114,13 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                 Text(geometry.completeMeters?.let { String.format(Locale.ROOT, "%.2f км по прямой", it / 1000) } ?: "Полная длина пока неизвестна")
                 RoutePreview(current)
                 RouteLegDetails(current)
+                if (editBaseline != null) {
+                    TextButton(enabled = !busy, onClick = {
+                        editBaseline = null
+                        draft = current.copy(id = UUID.randomUUID().toString())
+                        error = null
+                    }) { Text("Сохранить как отдельный маршрут") }
+                }
                 TextButton(enabled = !busy && current.stops.size >= 2, onClick = { draft = reverseRoute(current) }) { Text("Развернуть маршрут") }
                 current.stops.forEachIndexed { index, stop ->
                     Text("${index + 1}. ${stop.title}")
@@ -142,17 +150,20 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
     }, confirmButton = {
         val current = draft
         if (current != null) Button(enabled = !busy && current.title.isNotBlank() && current.stops.size >= 2, onClick = {
+            val baseline = editBaseline
             busy = true
             scope.launch {
                 try {
-                    val result = withContext(Dispatchers.IO) { store.save(current).getOrThrow(); store.load().getOrThrow() }
-                    routes = result; draft = null; error = null
+                    val result = withContext(Dispatchers.IO) { store.saveIfUnchanged(current, baseline).getOrThrow(); store.load().getOrThrow() }
+                    routes = result; draft = null; editBaseline = null; error = null
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { error = e.message ?: "Ошибка сохранения" }
                 finally { busy = false }
             }
         }) { Text("Сохранить") }
-    }, dismissButton = { TextButton(enabled = !busy, onClick = { if (draft != null) draft = null else onDismiss() }) { Text(if (draft != null) "Отмена" else "Закрыть") } })
+    }, dismissButton = { TextButton(enabled = !busy, onClick = { if (draft != null) { draft = null; editBaseline = null; error = null; scope.launch {
+        withContext(Dispatchers.IO) { store.load() }.fold({ routes = it }, { error = it.message ?: "Ошибка чтения" })
+    } } else onDismiss() }) { Text(if (draft != null) "Отмена" else "Закрыть") } })
     importPreview?.let { preview ->
         AlertDialog(onDismissRequest = { if (!busy) { importPreview = null; importSnapshot = null } },
             title = { Text("Предварительный анализ") },
@@ -196,10 +207,13 @@ fun RouteStudioDialog(places: List<PlaceEntry>, onDismiss: () -> Unit) {
                 busy = true
                 scope.launch {
                     try {
-                        routes = withContext(Dispatchers.IO) { store.delete(route.id).getOrThrow(); store.load().getOrThrow() }
+                        routes = withContext(Dispatchers.IO) { store.deleteIfUnchanged(route).getOrThrow(); store.load().getOrThrow() }
                         pendingDelete = null; error = null
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Exception) { error = e.message ?: "Ошибка удаления"; pendingDelete = null }
+                    catch (e: Exception) {
+                        error = e.message ?: "Ошибка удаления"; pendingDelete = null
+                        withContext(Dispatchers.IO) { store.load() }.onSuccess { routes = it }
+                    }
                     finally { busy = false }
                 }
             }) { Text("Удалить") } },
