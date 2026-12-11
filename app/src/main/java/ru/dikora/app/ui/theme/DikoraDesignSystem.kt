@@ -779,7 +779,8 @@ fun DikoraAssetImage(
     fallbackIcon: ImageVector? = null,
     maxEdge: Int = 1600
 ) {
-    val cacheKey = "$maxEdge:$assetPath"
+    val decodeEdge = boundedDikoraImageEdge(maxEdge)
+    val cacheKey = "$decodeEdge:$assetPath"
     androidx.compose.runtime.key(cacheKey) {
     val context = LocalContext.current
     val cachedBitmap = remember(cacheKey) { DikoraAssetBitmapCache.get(cacheKey) }
@@ -795,11 +796,23 @@ fun DikoraAssetImage(
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) null
                 else {
                     val options = BitmapFactory.Options().apply {
-                        inSampleSize = dikoraImageSampleSize(bounds.outWidth, bounds.outHeight, maxEdge.coerceAtLeast(1))
+                        inSampleSize = dikoraImageSampleSize(bounds.outWidth, bounds.outHeight, decodeEdge)
                         inPreferredConfig = Bitmap.Config.ARGB_8888
                     }
-                    context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, options) }
+                    context.assets.open(assetPath).use { BitmapFactory.decodeStream(it, null, options) }?.let { decoded ->
+                        if (dikoraDecodedImageFits(decoded.width, decoded.height, decoded.allocationByteCount, decodeEdge)) decoded
+                        else {
+                            // This bitmap has not been published or cached.
+                            decoded.recycle()
+                            null
+                        }
+                    }
                 }
+            } catch (_: OutOfMemoryError) {
+                // Optional illustration: release cached references and retain the text UI.
+                // Do not recycle bitmaps that may still be displayed by another composable.
+                DikoraAssetBitmapCache.clear()
+                null
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

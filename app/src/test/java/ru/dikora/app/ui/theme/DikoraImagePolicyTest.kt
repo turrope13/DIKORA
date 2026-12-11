@@ -32,6 +32,29 @@ class DikoraImagePolicyTest {
         assertEquals("ok", withTimeout(1_000) { limiter.run { "ok" } })
     }
 
+    @Test fun decodeEdgeIsBoundedForEveryCaller() {
+        assertEquals(1, boundedDikoraImageEdge(Int.MIN_VALUE))
+        assertEquals(512, boundedDikoraImageEdge(KNOWLEDGE_THUMBNAIL_EDGE))
+        assertEquals(1024, boundedDikoraImageEdge(KNOWLEDGE_READER_IMAGE_EDGE))
+        assertEquals(1600, boundedDikoraImageEdge(Int.MAX_VALUE))
+    }
+
+    @Test fun actualDecodedDimensionsAndAllocationMustFit() {
+        assertTrue(dikoraDecodedImageFits(512, 384, 512 * 384 * 4, KNOWLEDGE_THUMBNAIL_EDGE))
+        assertTrue(dikoraDecodedImageFits(1600, 1600, 1600 * 1600 * 4, Int.MAX_VALUE))
+        assertTrue(!dikoraDecodedImageFits(513, 384, 512 * 384 * 4, KNOWLEDGE_THUMBNAIL_EDGE))
+        assertTrue(!dikoraDecodedImageFits(1, 1, Int.MAX_VALUE, 1600))
+        assertTrue(!dikoraDecodedImageFits(0, 1, 4, 512))
+        assertTrue(!dikoraDecodedImageFits(1, 1, 0, 512))
+    }
+
+    @Test fun knowledgePreviewAndGalleryHaveSeparateDecodeBudgets() {
+        assertEquals(8, dikoraImageSampleSize(4000, 3000, KNOWLEDGE_THUMBNAIL_EDGE))
+        assertEquals(4, dikoraImageSampleSize(4000, 3000, KNOWLEDGE_READER_IMAGE_EDGE))
+        assertEquals(4, dikoraImageSampleSize(4000, 3000, DIKORA_IMAGE_MAX_EDGE))
+        assertEquals(1 shl 30, dikoraImageSampleSize(Int.MAX_VALUE, 1, 1))
+    }
+
     @Test fun smallImageUnchanged() = assertEquals(1, dikoraImageSampleSize(800, 600))
     @Test fun largeImageReduced() = assertEquals(4, dikoraImageSampleSize(6000, 4000))
     @Test fun portraitImageReduced() = assertEquals(2, dikoraImageSampleSize(1000, 3000))

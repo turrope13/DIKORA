@@ -6,6 +6,8 @@ import ru.dikora.app.ui.theme.DikoraInputField
 import ru.dikora.app.ui.theme.DikoraLoadingState
 import ru.dikora.app.ui.theme.DikoraErrorState
 import ru.dikora.app.ui.theme.DikoraAssetImage
+import ru.dikora.app.ui.theme.KNOWLEDGE_THUMBNAIL_EDGE
+import ru.dikora.app.ui.theme.KNOWLEDGE_READER_IMAGE_EDGE
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -2121,7 +2123,8 @@ private fun KnowledgeAssetImage(path: String, modifier: Modifier = Modifier) {
         modifier = modifier,
         contentScale = ContentScale.Crop,
         shape = DikoraTokens.subtleRadius,
-        fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook
+        fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
+        maxEdge = KNOWLEDGE_THUMBNAIL_EDGE
     )
 }
 
@@ -2187,7 +2190,8 @@ private fun KnowledgeGalleryContent(articleId: String, title: String, primary: S
         modifier = Modifier.fillMaxWidth().height(300.dp).clickable { selected = 0; expanded = true },
         contentScale = ContentScale.Crop,
         shape = RoundedCornerShape(24.dp),
-        fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook
+        fallbackIcon = Icons.AutoMirrored.Rounded.MenuBook,
+        maxEdge = KNOWLEDGE_READER_IMAGE_EDGE
     )
     TextButton(onClick = { selected = 0; expanded = true }) { Text("Фотографии · ${photos.size}") }
     PhotoAttribution(photos.first())
