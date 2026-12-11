@@ -31,6 +31,20 @@ class KnowledgeMatchingRegressionTest {
         assertEquals(listOf(item), searchKnowledge(listOf(item), query = "темные\u00a0полосы"))
     }
 
+    @Test fun identifierRejectsConflictsAndDeduplicatesIdenticalRecords() {
+        val valid = entry("a", "полосы")
+        val conflict = valid.copy(article = valid.article.copy(title = "Другой вид"))
+        val outdated = entry("b", "полосы").let {
+            it.copy(article = it.article.copy(sourceStatus = KnowledgeSourceStatus.OUTDATED))
+        }
+        val mismatch = entry("c", "полосы").copy(personal = KnowledgePersonalRecord("other"))
+        val blank = entry("", "полосы")
+        assertTrue(identifyKnowledgeCandidates(listOf(valid, conflict, outdated, mismatch, blank),
+            "полосы", null, null).isEmpty())
+        assertEquals(listOf(valid), identifyKnowledgeCandidates(listOf(valid, valid),
+            "полосы", null, null).map { it.entry })
+    }
+
     @Test fun identifierKeepsStableLimitAndIgnoresWithdrawnEntries() {
         val withdrawn = entry("withdrawn", "полосы").let { it.copy(article = it.article.copy(sourceStatus = KnowledgeSourceStatus.WITHDRAWN)) }
         val items = (0..39).map { entry("id-" + it.toString().padStart(2, '0'), "полосы") }
