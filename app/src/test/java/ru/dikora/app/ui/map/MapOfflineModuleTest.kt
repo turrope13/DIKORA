@@ -64,6 +64,33 @@ class MapOfflineModuleTest {
         assertNull(catalog.snapshot().activeMapId)
     }
 
+    @Test
+    fun catalogRejectsInvalidCoverageWithoutRewritingIndex() = runBlocking {
+        val (catalog, file) = registeredMap()
+        val indexFile = File(file.parentFile, "catalog.properties")
+        val properties = Properties().apply { indexFile.inputStream().use { load(it) } }
+        properties.setProperty("entry.0.minLat", "NaN")
+        properties.setProperty("entry.0.maxLat", "60")
+        properties.setProperty("entry.0.minLon", "20")
+        properties.setProperty("entry.0.maxLon", "30")
+        indexFile.outputStream().use { properties.store(it, null) }
+        val original = indexFile.readBytes()
+        assertTrue(runCatching { catalog.snapshot() }.isFailure)
+        assertTrue(original.contentEquals(indexFile.readBytes()))
+        assertTrue(file.isFile)
+    }
+
+    @Test
+    fun coverageRequiresValidOrderedGeographicBounds() {
+        val valid = ru.dikora.app.data.map.OfflineMapCoverage(50.0, 20.0, 60.0, 30.0)
+        assertTrue(valid.isValid)
+        assertTrue(valid.contains(60.0, 30.0))
+        assertFalse(valid.contains(61.0, 30.0))
+        assertFalse(valid.copy(minLatitude = -100.0).contains(55.0, 25.0))
+        assertFalse(valid.copy(minLongitude = 31.0).isValid)
+        assertFalse(valid.copy(maxLatitude = Double.NaN).isValid)
+    }
+
     private fun registeredMap(): Pair<OfflineMapCatalog, File> {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val root = File(context.filesDir, "offline-map-catalog")
