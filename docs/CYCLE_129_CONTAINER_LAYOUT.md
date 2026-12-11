@@ -1,0 +1,3 @@
+# Cycle 129 — container-aware design system
+
+Section headings and information banners use actual available Compose constraints rather than device width. Narrow or large-text containers prioritize full-width labels and hide decorative artwork; click action and heading semantics preserved. Three regression tests for pure layout policies. Public parameter ordering unchanged: GitHub code search returned no matches even for known definitions, so call-site completeness could not be established. ModifierParameter lint warnings are not claimed fixed. No APK, dependencies or paid service. CI and device visual verification pending.

@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -216,21 +217,22 @@ fun DikoraPageHeading(title: String, subtitle: String, modifier: Modifier = Modi
 
 @Composable
 fun DikoraSectionHeading(title: String, caption: String = "", modifier: Modifier = Modifier) {
-    val stacked = preferStackedDikoraContent(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
-        androidx.compose.ui.platform.LocalDensity.current.fontScale)
-    if (stacked) {
-        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            if (caption.isNotBlank()) {
-                Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (stackDikoraSection(maxWidth.value, fontScale)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (caption.isNotBlank()) {
+                    Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-        }
-    } else {
-        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            if (caption.isNotBlank()) {
-                Spacer(Modifier.size(DikoraTokens.spaceSmall))
-                Text(caption, modifier = Modifier.weight(0.65f, fill = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (caption.isNotBlank()) {
+                    Spacer(Modifier.size(DikoraTokens.spaceSmall))
+                    Text(caption, modifier = Modifier.weight(0.65f, fill = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -588,8 +590,7 @@ fun SectionHeader(
     onActionClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val stacked = preferStackedDikoraContent(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
-        androidx.compose.ui.platform.LocalDensity.current.fontScale)
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val headingContent: @Composable () -> Unit = {
         Text(title, modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -607,16 +608,18 @@ fun SectionHeader(
             }
         }
     }
-    if (stacked) {
-        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceTight)) {
-            Column { headingContent() }
-            action()
-        }
-    } else {
-        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceTight)) { headingContent() }
-            if (actionText.isNotBlank()) Box(Modifier.weight(0.65f, fill = false), contentAlignment = Alignment.CenterEnd) { action() }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (stackDikoraSection(maxWidth.value, fontScale)) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceTight)) {
+                Column { headingContent() }
+                action()
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(DikoraTokens.spaceTight)) { headingContent() }
+                if (actionText.isNotBlank()) Box(Modifier.weight(0.65f, fill = false), contentAlignment = Alignment.CenterEnd) { action() }
+            }
         }
     }
 }
@@ -1001,32 +1004,43 @@ fun InformationBanner(
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val illustration = showDikoraBannerIllustration(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp,
-        androidx.compose.ui.platform.LocalDensity.current.fontScale)
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     val bannerModifier = modifier.fillMaxWidth().heightIn(min = 68.dp)
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     val content: @Composable ColumnScope.() -> Unit = {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = DikoraTokens.spaceSmall),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)
-        ) {
-            Box(Modifier.size(38.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape),
-                contentAlignment = Alignment.Center) {
-                LeafIcon(tint = MaterialTheme.colorScheme.primary)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = DikoraTokens.pageGutter, vertical = DikoraTokens.spaceSmall)) {
+            val stacked = stackDikoraSection(maxWidth.value, fontScale)
+            val illustration = showDikoraContainerIllustration(maxWidth.value, fontScale)
+            if (stacked) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary)
+                    if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (onClick != null) Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(DikoraTokens.spaceSmall)) {
+                    Box(Modifier.size(38.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        LeafIcon(tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary)
+                        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (illustration) {
+                        DikoraAssetImage(assetPath = assetPath, contentDescription = null,
+                            modifier = Modifier.size(width = 72.dp, height = 52.dp), shape = DikoraTokens.controlRadius)
+                    }
+                    if (onClick != null) Icon(Icons.Rounded.ChevronRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary)
-                if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (illustration) {
-                DikoraAssetImage(assetPath = assetPath, contentDescription = null,
-                    modifier = Modifier.size(width = 72.dp, height = 52.dp), shape = DikoraTokens.controlRadius)
-            }
-            if (onClick != null) Icon(Icons.Rounded.ChevronRight, contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }
     }
     if (onClick != null) Card(onClick = onClick, modifier = bannerModifier,
