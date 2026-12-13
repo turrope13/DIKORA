@@ -115,12 +115,12 @@ def open_tab(label,marker):
     tap(label,nav=True)
     wait_marker(marker,"open-"+str(len(results)))
 def find_visible(label, name, scroll=False):
-    for i in range(7 if scroll else 3):
+    for i in range(32 if scroll else 3):
         tree=ET.fromstring(dump())
         if any(matches(n,label) for n in tree.iter("node")):
             return tree
         if scroll:
-            adb("shell","input","swipe","540","1550","540","650","500")
+            adb("shell","input","swipe","540","1400","540","800","600")
         time.sleep(1.5)
     snapshot(name+"-missing")
     raise RuntimeError("Marker not visible: "+label)
@@ -197,7 +197,7 @@ def note():
 def reader_font():
     article_open()
     scroll_up()
-    expect("Размер основного текста: 100 процентов","font-before")
+    expect("Размер основного текста: 100 процентов","font-before",True)
     tap("Увеличить размер основного текста")
     tree=snapshot("font-increased")
     values=[n.get("content-desc","") for n in tree.iter("node")]
@@ -241,17 +241,23 @@ def offline(fn):
     adb("shell","svc","data","disable")
     try:
         # Capture actual connectivity evidence; don't infer solely from command success.
-        state=adb("shell","dumpsys","connectivity")
-        (OUT/("connectivity-"+str(len(results))+".txt")).write_text(state,encoding="utf-8")
-        if not re.search(r"Active default network: (?:none|null)",state,re.I):
-            raise RuntimeError("No-default-network status not confirmed")
+        for _ in range(20):
+            state=adb("shell","dumpsys","connectivity")
+            (OUT/("connectivity-"+str(len(results))+".txt")).write_text(state,encoding="utf-8")
+            if re.search(r"Active default network:\s*(?:none|null)\s*$",state,re.I|re.M): break
+            time.sleep(2)
+        else: raise RuntimeError("No-default-network status not confirmed after waiting")
         fn()
+        after=adb("shell","dumpsys","connectivity")
+        (OUT/("connectivity-after-"+str(len(results))+".txt")).write_text(after,encoding="utf-8")
+        if not re.search(r"Active default network:\s*(?:none|null)\s*$",after,re.I|re.M): raise RuntimeError("Network returned during offline scenario")
     finally:
         adb("shell","svc","wifi","enable")
         adb("shell","svc","data","enable")
 def offline_read():
     article_open()
     expect("В офлайн-коллекции","offline-collection-present",True)
+    scroll_up()
     expect("Краткое описание","offline-readable",True)
     expect(NOTE,"offline-note",True)
 try:
