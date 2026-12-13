@@ -29,6 +29,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/DALVETER_FINAL_01_BUILD_INPUT.zip" -d project
           test -f project/app/build.gradle.kts
           chmod +x project/gradlew
+          python3 lab/apply-compile-fixes.py project
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -59,10 +60,48 @@ jobs:
           mkdir -p output
           cp "$apk" output/DALVETER_FINAL_01.apk
           (cd output && sha256sum DALVETER_FINAL_01.apk > SHA256SUMS.txt)
-          printf '%s\n' 'FINAL-01-A993A3B3-BBB34867' 'Debug APK; native llama.cpp disabled; no device tests.' > output/BUILD_INFO.txt
+          printf '%s\n' 'FINAL-01-A993A3B3-BBB34867' 'Debug APK; native llama.cpp disabled; two screen compile fixes; see separate emulator job.' > output/BUILD_INFO.txt
       - uses: actions/upload-artifact@v4
         with:
           name: DALVETER_FINAL_01_APK
           path: output/
           retention-days: 3
           if-no-files-found: error
+  emulator-smoke:
+    needs: assemble
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: DALVETER_FINAL_01_APK
+          path: apk
+      - name: Verify APK identity
+        run: cd apk && sha256sum -c SHA256SUMS.txt
+      - name: Enable KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: false
+          packages: ''
+      - name: Android 15 emulator smoke tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 lab/smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DALVETER_ANDROID15_SMOKE
+          path: emulator-evidence/
+          retention-days: 3
+          if-no-files-found: warn
