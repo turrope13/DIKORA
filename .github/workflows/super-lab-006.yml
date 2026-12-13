@@ -1,0 +1,59 @@
+name: DALVETER SUPER LAB 006 - dependency probe
+on:
+  push:
+    branches: [lab/super-lab-006-dependency-probe]
+    paths: ['.github/workflows/super-lab-006.yml']
+permissions:
+  contents: read
+jobs:
+  dependency-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore already published FINAL 01 inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat build-input/part-0{0,1,2,3,4,5,6,7,8} > "$RUNNER_TEMP/input.zip"
+          echo "81bc2c1e9d4a0a051316d2fea77397c4d1b6d939a72534ee0933f7d6383b7778  $RUNNER_TEMP/input.zip" | sha256sum -c -
+          mkdir project
+          unzip -q "$RUNNER_TEMP/input.zip" -d project
+          chmod +x project/gradlew
+          python3 lab/apply-compile-fixes.py project
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check preinstalled Android SDK without accepting new licenses
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          ls "$ANDROID_HOME/build-tools"
+      - name: Resolve dependencies and compile existing public diagnostic variant
+        working-directory: project
+        run: ./gradlew --no-daemon --max-workers=2 -PdalveterNativeAi=false :app:assembleDebug --console=plain
+      - name: Offline rebuild
+        working-directory: project
+        run: ./gradlew --offline --no-daemon --max-workers=2 -PdalveterNativeAi=false :app:clean :app:assembleDebug --console=plain
+      - name: Report dependency cache inventory
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root=Path(os.environ.get("GRADLE_USER_HOME",str(Path.home()/".gradle")))/"caches/modules-2/files-2.1"
+          files=[p for p in root.rglob("*") if p.is_file()]
+          print("CACHE_FILES", len(files))
+          print("CACHE_BYTES", sum(p.stat().st_size for p in files))
+          for group in ("com.android.tools.build","org.jetbrains.kotlin","com.google.devtools.ksp","androidx.compose.ui","androidx.room","org.mapsforge"):
+              d=root/group
+              print(group, sum(1 for p in d.rglob("*") if p.is_file()))
+          PY
+      - name: Verify rebuilt debug APK
+        working-directory: project
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
