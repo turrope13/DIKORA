@@ -1,0 +1,92 @@
+name: DALVETER FULL LAB - All remaining checks
+on:
+  push:
+    branches: [build/dalveter-final-01]
+    paths:
+      - '.github/workflows/dalveter-full-lab.yml'
+      - 'lab/remaining-suites.py'
+      - 'lab/final-acceptance.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulator:
+    name: LAB ${{ matrix.stage }} API ${{ matrix.api }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { stage: '04-retest', api: 35 }
+          - { stage: '07', api: 35 }
+          - { stage: '08', api: 35 }
+          - { stage: '09', api: 35 }
+          - { stage: '10', api: 35 }
+          - { stage: '11', api: 26 }
+          - { stage: '11', api: 30 }
+          - { stage: '11', api: 35 }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: DALVETER_FINAL_01_APK
+          path: apk
+          run-id: 49097587377
+          github-token: ${{ github.token }}
+      - name: Verify unchanged APK
+        run: cd apk && sha256sum -c SHA256SUMS.txt
+      - name: Enable KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: false
+          packages: ''
+      - name: Run emulator suite
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 lab/remaining-suites.py '${{ matrix.stage }}' '${{ matrix.api }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DALVETER_FULL_${{ matrix.stage }}-api${{ matrix.api }}
+          path: emulator-evidence/
+          retention-days: 7
+          if-no-files-found: warn
+  acceptance:
+    name: LAB 12 - Consolidated acceptance
+    needs: emulator
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: DALVETER_FULL_*
+          path: evidence
+      - name: Consolidate results and enforce evidence gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 lab/final-acceptance.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DALVETER_LAB12_ACCEPTANCE
+          path: final-report/
+          retention-days: 7
+          if-no-files-found: warn
