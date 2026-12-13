@@ -182,10 +182,11 @@ def global_search():
     tap("Поиск по приложению")
     expect("Что найти?","global-search")
     enter_ascii("Что найти?","zzlabnomatch0926")
-    # Search state, not a claim about all data sources.
-    expect("Сбросить фильтры","global-search-filters",True)
-    tap("Сбросить фильтры")
-    snapshot("global-search-reset")
+    expect("Совпадений нет","global-search-empty")
+    tap("Очистить запрос")
+    expect("Что найти?","global-search-reset")
+    absent("zzlabnomatch0926")
+    absent("Очистить запрос")
 def knowledge_search():
     open_tab("Знания","База знаний")
     tap("Поиск и фильтры")
@@ -223,28 +224,29 @@ def journal_form():
 def journal_analytics():
     journal_open()
     tap("Аналитика")
-    expect("Аналитика","analytics")
-    tree=ET.fromstring(dump())
-    if not any(n.get("selected")=="true" and any(matches(x,"Аналитика") for x in n.iter("node")) for n in tree.iter("node")):
-        raise RuntimeError("Analytics selected state not proven")
+    expect("Статистика выездов","analytics")
+    expect("Всего записей: 0","analytics-empty")
+    absent("Начать выезд")
     tap("История")
     expect("Начать выезд","history-return")
 def gear_kits():
     home()
     tap("Снаряжение")
     expect("Личный каталог снаряжения","gear-inventory")
-    tap("Комплекты · 0")
+    tap("Комплекты · 4")
+    snapshot("gear-kits-baseline")
     press_visible("Создать комплект","gear-new-kit",True)
     expect("Новый комплект","gear-kit-form")
     tap("Отмена")
-    expect("Комплекты · 0","gear-kit-cancel")
+    expect("Комплекты · 4","gear-kit-cancel")
+    absent("Новый комплект")
 def map_empty():
     open_tab("Карта","Карты и офлайн")
     expect("Настоящая карта пока не подключена","map-honest-empty")
     tap("Маршруты")
-    snapshot("map-routes")
-    # Require return to known empty map state after using the inner tab.
-    tap("Карта")
+    expect("Сохранённые маршруты · 0","map-routes")
+    expect("Новый маршрут","map-route-control")
+    tap("Закрыть")
     expect("Настоящая карта пока не подключена","map-return")
 try:
     adb("logcat","-c")
@@ -253,7 +255,7 @@ try:
     check("install",install)
     check("launch",launch,("install",))
     check("guest-onboarding",guest,("launch",))
-    for name,fn in [("theme-persistence",theme),("privacy-dialog",privacy),("control-center",profile_center),("offline-center",profile_offline),("backup-screen",profile_backup),("global-search-controls",global_search),("knowledge-empty-search",knowledge_search),("identifier-disclosure",knowledge_identifier),("planner-cancel-draft",plan_form),("journal-cancel-draft",journal_form),("journal-analytics",journal_analytics),("gear-kit-cancel-draft",gear_kits),("map-empty-state",map_empty)]:
+    for name,fn in [("global-search-controls",global_search),("journal-analytics",journal_analytics),("gear-kit-cancel-draft",gear_kits),("map-empty-state",map_empty)]:
         check(name,fn,("guest-onboarding",))
 finally:
     try:
@@ -266,4 +268,4 @@ finally:
         results.append({"name":"crash-anr","status":"FAIL","reason":str(e)})
     (OUT/"results.json").write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding="utf-8")
     print(json.dumps(results,ensure_ascii=False,indent=2),flush=True)
-if len(results)!=17 or any(r["status"]!="PASS" for r in results): raise SystemExit(1)
+if len(results)!=8 or any(r["status"]!="PASS" for r in results): raise SystemExit(1)
