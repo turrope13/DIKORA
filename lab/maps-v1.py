@@ -208,7 +208,10 @@ def saved_place():
     field("Широта","55.75")
     field("Долгота","37.62")
     tap("Сохранить")
-    expect("Все · 1","place-count")
+    expect("LAB03Point","place-detail")
+    expect("55.750000° N, 37.620000° E","place-saved-coordinates",True)
+    tap("Закрыть")
+    expect("Все · 1","place-count",True)
     expect("LAB03Point","place-saved",True)
 def place_persist():
     places_open()
@@ -254,13 +257,14 @@ def empty_route():
     press_visible("Новый маршрут","route-new",True)
     expect("Редактор маршрута","route-editor")
     expect("Полная длина пока неизвестна","route-no-length")
-    tree=ET.fromstring(dump())
-    for n in tree.iter("node"):
-        if matches(n,"Сохранить"):
-            if n.get("enabled")=="false": break
-    else: raise RuntimeError("Disabled save not confirmed")
-    tap("Отмена")
-    expect("Сохранённые маршруты · 0","route-cancel")
+    field("Название","LAB03EmptyRoute")
+    snapshot("empty-route-before-save")
+    tap("Сохранить")
+    snapshot("empty-route-save-attempt")
+    # The outcome matters, not whether the accessibility node is disabled.
+    routes_open()
+    expect("Сохранённые маршруты · 0","empty-route-not-saved")
+    absent("LAB03EmptyRoute")
 def system_tap(label):
     for _ in range(6):
         tree=ET.fromstring(dump())
