@@ -1,0 +1,51 @@
+name: DALVETER LAB 05 - Journal lifecycle
+on:
+  push:
+    branches: [build/dalveter-final-01]
+    paths:
+      - '.github/workflows/dalveter-lab05.yml'
+      - 'lab/journal-v1.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulator-journal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: DALVETER_FINAL_01_APK
+          path: apk
+          run-id: 49097587377
+          github-token: ${{ github.token }}
+      - name: Verify unchanged APK
+        run: cd apk && sha256sum -c SHA256SUMS.txt
+      - name: Enable KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          accept-android-sdk-licenses: false
+          packages: ''
+      - name: Android 15 journal lifecycle
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 lab/journal-v1.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DALVETER_LAB05_JOURNAL
+          path: emulator-evidence/
+          retention-days: 7
+          if-no-files-found: warn
