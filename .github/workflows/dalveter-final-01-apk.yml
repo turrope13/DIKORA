@@ -1,0 +1,64 @@
+name: DALVETER FINAL 01 - Debug APK
+on:
+  push:
+    branches: [build/dalveter-final-01]
+    paths:
+      - 'build-input/**'
+      - '.github/workflows/dalveter-final-01-apk.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dalveter-final-01-apk
+  cancel-in-progress: true
+jobs:
+  assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore and verify FINAL 01 build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat build-input/part-0{0,1,2,3,4,5,6,7,8} > "$RUNNER_TEMP/DALVETER_FINAL_01_BUILD_INPUT.zip"
+          echo "81bc2c1e9d4a0a051316d2fea77397c4d1b6d939a72534ee0933f7d6383b7778  $RUNNER_TEMP/DALVETER_FINAL_01_BUILD_INPUT.zip" | sha256sum -c -
+          mkdir -p project
+          unzip -q "$RUNNER_TEMP/DALVETER_FINAL_01_BUILD_INPUT.zip" -d project
+          test -f project/app/build.gradle.kts
+          chmod +x project/gradlew
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Ensure Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0"
+      - name: Assemble test APK without unavailable native AI sources
+        working-directory: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --max-workers=2 -PdalveterNativeAi=false :app:assembleDebug --stacktrace --console=plain
+      - name: Verify and package signed debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=project/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk"
+          mkdir -p output
+          cp "$apk" output/DALVETER_FINAL_01.apk
+          (cd output && sha256sum DALVETER_FINAL_01.apk > SHA256SUMS.txt)
+          printf '%s\n' 'FINAL-01-A993A3B3-BBB34867' 'Debug APK; native llama.cpp disabled; no device tests.' > output/BUILD_INFO.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DALVETER_FINAL_01_APK
+          path: output/
+          retention-days: 3
+          if-no-files-found: error
